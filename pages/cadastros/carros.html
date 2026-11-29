@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carros · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611291833">
+</head>
+<body data-modulo="produtos" data-titulo="Carros">
+<main id="conteudo"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/js/supabase.js?v=202611291833"></script>
+<script src="../../assets/js/ui.js?v=202611291833"></script>
+<script src="../../assets/js/auth.js?v=202611291833"></script>
+<script src="../../assets/js/layout.js?v=202611291833"></script>
+<script src="../../assets/js/cadastro.js?v=202611291833"></script>
+<script>
+/* Carros: lista oficial usada na parte "Serve nos carros" do cadastro de produtos.
+   Cadastra-se o carro uma vez (marca + modelo/versão) e depois é só marcar nas peças. */
+let LIGACOES = [], PRODS = {};
+const usoDe = id => LIGACOES.filter(l => l.veiculo_id === id);
+montarCadastro({
+  textoNovo: '+ Novo carro',
+  tabela: 'veiculos', modulo: 'produtos', titulo: 'Carros', singular: 'carro', plural: 'carros',
+  subtitulo: 'Lista de carros usada em "Serve nos carros", no cadastro de produtos. Cadastre cada carro uma vez (marca e modelo/versão) e depois marque nas peças.',
+  dicaBusca: 'marca, modelo, produto…', ordem: 'marca', revisao: false,
+  abas: { campo: 'situacao', padrao: 'ativo', opcoes: [{ v: 'ativo', n: 'Ativos' }, { v: 'inativo', n: 'Inativos' }, { v: '', n: 'Todos' }] },
+  campos: [
+    { id: 'marca', label: 'Marca', obrig: true, maiusculo: true, lista: true, filtro: true, placeholder: 'ex.: FIAT', lista_sugestoes: ['FIAT', 'VOLKSWAGEN', 'CHEVROLET', 'FORD', 'TOYOTA', 'HONDA', 'HYUNDAI', 'RENAULT', 'BMW', 'JEEP'] },
+    { id: 'modelo', label: 'Modelo / versão', obrig: true, maiusculo: true, lista: true, col: 2, placeholder: 'ex.: FASTBACK 1.3' },
+    { id: 'anos', label: 'Anos', maiusculo: true, lista: true, placeholder: 'ex.: 2023 EM DIANTE' },
+    { id: 'situacao', label: 'Situação', tipo: 'select', opcoes: [{ v: 'ativo', n: 'Ativo' }, { v: 'inativo', n: 'Inativo' }], obrig: true, padrao: 'ativo' },
+    { id: 'observacoes', label: 'Observações', tipo: 'textarea', col: 4, placeholder: 'Opcional' }
+  ],
+  async carregarExtra() {
+    const [l, p] = await Promise.all([
+      buscarTodos(() => db.from('produto_veiculos').select('produto_id, veiculo_id')),
+      buscarTodos(() => db.from('produtos').select('id, codigo, descricao').neq('tipo', 'despesa'))]);
+    LIGACOES = l; PRODS = Object.fromEntries(p.map(x => [x.id, x]));
+    return {};
+  },
+  colunasExtras: [{ label: 'Produtos', texto: r => String(usoDe(r.id).length) }],
+  textoBuscaExtra: r => usoDe(r.id).map(l => (PRODS[l.produto_id] || {}).codigo || '').join(' '),
+  secaoExtra: r => { const us = usoDe(r.id); return `<div class="secao">Produtos que servem neste carro</div><div class="info">${us.length
+    ? us.map(l => { const p = PRODS[l.produto_id]; return p ? `<div><b>${esc(p.codigo || '')}</b> ${esc(p.descricao)}</div>` : ''; }).join('')
+    : '<div>Nenhum produto ligado ainda.</div>'}<div class="sub">Para ligar ou tirar uma peça deste carro, abra o produto e use a parte <b>Serve nos carros</b>.</div></div>`; },
+  acoesLote: [{ nome: 'Inativar', dados: { situacao: 'inativo' } }, { nome: 'Ativar', dados: { situacao: 'ativo' } }],
+  apagado: r => r.situacao === 'inativo',
+  tituloRegistro: r => `${r.marca} ${r.modelo}`,
+  msgDuplicado: 'Já existe um carro com esta marca e modelo'
+});
+</script>
+</body>
+</html>
