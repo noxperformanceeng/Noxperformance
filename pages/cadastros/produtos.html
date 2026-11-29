@@ -422,7 +422,7 @@ function desenhar() {
       <td class="nao-imprimir"><input type="checkbox" class="sel" data-id="${p.id}" ${selecionados.has(p.id) ? 'checked' : ''}></td>
       <td class="foto">${fotoLista(p.id)}</td>
       <td class="cod">${esc(p.codigo || '—')}</td>
-      <td class="desc">${esc(p.descricao)}${p.impressao_3d ? ' <span class="tg" style="background:#dbeafe;color:#1d4ed8" title="Peça feita na impressora 3D da NOX">IMPRESSÃO 3D</span>' : ''}${p.grupo || p.categoria_financeira_id ? `<small>${esc([p.grupo, catDe(p.categoria_financeira_id)?.nome].filter(Boolean).join(' · '))}</small>` : ''}</td>
+      <td class="desc">${esc(p.descricao)}${p.impressao_3d ? ' <span class="tg" style="background:#dbeafe;color:#1d4ed8" title="Peça produzida em impressão 3D">IMPRESSÃO 3D</span>' : ''}${p.grupo || p.categoria_financeira_id ? `<small>${esc([p.grupo, catDe(p.categoria_financeira_id)?.nome].filter(Boolean).join(' · '))}</small>` : ''}</td>
       ${tipoAtual ? '' : `<td>${esc(nomeOrigem(p))}</td>`}
       <td>${tgVendido(p.id)}</td>
       <td>${esc(p.unidade || '')}</td>
@@ -517,7 +517,7 @@ function abrirProduto(p) {
       ${ctx.admin ? ' <button type="button" class="btn fino primario" id="pAprovar">Aprovar cadastro</button> <button type="button" class="btn fino" id="pRecusar">Recusar…</button>' : ''}</div>` : ''}
     ${p.aprovacao === 'recusado' ? `<div style="background:#fdeceb;color:var(--erro);border-radius:8px;padding:8px 10px;font-size:12.5px;margin-bottom:8px"><b>Cadastro recusado pelo master:</b> ${esc(p.aprovacao_motivo || '')}${ctx.admin ? ' <button type="button" class="btn fino" id="pAprovar">Aprovar mesmo assim</button>' : ''}</div>` : ''}
     <div id="avisoDup"></div>
-    <label class="chk" style="display:flex;align-items:center;gap:8px;background:#dbeafe;border:1px solid #93c5fd;color:#1e3a8a;border-radius:8px;padding:9px 12px;margin:2px 0 10px;font-weight:600" title="Marque quando a peça é feita na impressora 3D da NOX (ex.: anel ou guarnição em TPU). Aparece com a etiqueta IMPRESSÃO 3D na lista."><input type="checkbox" id="pImp3d" ${p.impressao_3d ? 'checked' : ''} ${ro}> IMPRESSÃO 3D — peça feita na impressora 3D da NOX</label>
+    <label class="chk" style="display:flex;align-items:center;gap:8px;background:#dbeafe;border:1px solid #93c5fd;color:#1e3a8a;border-radius:8px;padding:9px 12px;margin:2px 0 10px;font-weight:600" title="Marque quando a peça é produzida em impressão 3D (ex.: anel ou guarnição em TPU). Aparece com a etiqueta IMPRESSÃO 3D na lista."><input type="checkbox" id="pImp3d" ${p.impressao_3d ? 'checked' : ''} ${ro}> Peça produzida em impressão 3D</label>
     <div class="grade-campos">
       <div class="campo"><label>Origem <span class="dica" tabindex="0" title="${esc(AJUDA_ORIGEM)}">?</span></label><select id="pTipo" data-simples ${ro}>${ORIGENS.map(o => `<option value="${o.id}"${o === origemDe(p) ? ' selected' : ''}>${o.nome}</option>`).join('')}${p.tipo && !origemDe(p) ? `<option value="" selected>${esc(p.tipo)}</option>` : ''}</select>
         ${p.id ? `<div style="margin-top:4px">${tgVendido(p.id, true)}</div>` : '<div class="sub" style="margin-top:4px">Vendido ou não: o sistema marca sozinho quando o produto tiver anúncio ou pedido de venda.</div>'}</div>
