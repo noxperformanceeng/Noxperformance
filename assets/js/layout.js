@@ -51,6 +51,7 @@ const MENU = [
     { id: 'locais',        nome: 'Locais de estoque', arquivo: 'pages/cadastros/locais.html', desc: 'Prateleiras, Full e terceiros' },
     { id: 'produtos',      nome: 'Produtos',          arquivo: 'pages/cadastros/produtos.html', desc: 'Cadastro com foto, tipo e categoria' },
     { id: 'produtos',      nome: 'Grupos de produtos', arquivo: 'pages/cadastros/grupos-produtos.html', desc: 'Organização do cadastro' },
+    { id: 'produtos',      nome: 'Carros',             arquivo: 'pages/cadastros/carros.html', desc: 'Em que carros cada peça serve' },
     { id: 'embalagem',     nome: 'Embalagem',          arquivo: null, desc: 'Caixas e materiais de envio' }
   ]},
   { grupo: 'Produção', slug: 'producao', icone: 'producao', itens: [

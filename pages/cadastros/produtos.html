@@ -65,6 +65,7 @@
     <div><label>Situação</label><select id="fSit"><option value="ativo">Ativos</option><option value="inativo">Inativos</option><option value="">Todos</option></select></div>
     <div><label>Revisão</label><select id="fRev"><option value="">Todas</option><option value="nao">Não revisado</option><option value="ok">Revisado</option><option value="alt">Alterado após revisão</option></select></div>
     <div><label>Unidade</label><select id="fUn"><option value="">Todas</option><option value="-">Sem unidade</option></select></div>
+    <div><label>Serve no carro</label><select id="fCarro"><option value="">Todos</option></select></div>
     <div><label>Impressão 3D</label><select id="fImp3d"><option value="">Todos</option><option value="sim">Só impressão 3D</option><option value="nao">Sem impressão 3D</option></select></div>
     <div><label>Vendido</label><select id="fVend"><option value="">Todos</option><option value="sim">Vendidos (anúncio ou pedido de venda)</option><option value="nao">Não vendidos</option></select></div>
     <div><label>Movimento no Tiny (desde 2025)</label><select id="fMov"><option value="">Todos</option><option value="sim">Com movimento</option><option value="nao">Sem movimento</option></select></div>
@@ -163,6 +164,8 @@ const PEND = [
 
 let ctx, podeEditar = false;
 let produtos = [], vinculos = [], fornecedores = [], nomes = {}, dups = {}, categorias = [], GRUPOS = [], VENDAS = {}, LOCAIS = null;
+let VEICULOS = [], LIGVEI = {};   // carros cadastrados e, por produto, os ids dos carros em que serve
+const nomeCarro = v => [v.marca, v.modelo, v.anos].filter(Boolean).join(' ');
 // etiqueta automática "Vendido": anúncio ou pedido de venda (ninguém informa)
 const vendaDe = id => VENDAS[id];
 const tgVendido = (id, longo) => { const v = vendaDe(id); if (!v) return '<span class="tg neutro" title="Sem anúncio e sem pedido de venda">Não vendido</span>';
@@ -184,7 +187,7 @@ let visiveis = [], selecionados = new Set();
 
   ligarBusca('fBusca', desenhar);
   ligarPainelFiltros(document.getElementById('conteudo'), 'produtos', () => { preencherFiltros(); desenhar(); });
-  ['fGrupo', 'fCat', 'fForn', 'fSit', 'fRev', 'fUn', 'fMov', 'fVend', 'fImp3d', 'fDe', 'fAte'].forEach(id => document.getElementById(id).addEventListener('change', desenhar));
+  ['fGrupo', 'fCat', 'fForn', 'fSit', 'fRev', 'fUn', 'fMov', 'fVend', 'fImp3d', 'fCarro', 'fDe', 'fAte'].forEach(id => document.getElementById(id).addEventListener('change', desenhar));
   document.getElementById('selTodos').onchange = e => {
     visiveis.forEach(p => e.target.checked ? selecionados.add(p.id) : selecionados.delete(p.id)); desenhar();
   };
@@ -233,6 +236,11 @@ async function carregar() {
     produtos.forEach(p => p._pend = pendencias(p));
     await carregarFotosLista();
     try { fichas = Object.fromEntries((await buscarTodos(() => db.from('produto_usinagem').select('*').order('produto_id'))).map(f => [f.produto_id, f])); } catch (e) { fichas = {}; }
+    try {
+      const [vc, lg] = await Promise.all([buscarTodos(() => db.from('veiculos').select('id, marca, modelo, anos, situacao').order('marca').order('modelo')),
+        buscarTodos(() => db.from('produto_veiculos').select('produto_id, veiculo_id'))]);
+      VEICULOS = vc; LIGVEI = {}; lg.forEach(l => (LIGVEI[l.produto_id] ||= []).push(l.veiculo_id));
+    } catch (e) { VEICULOS = []; LIGVEI = {}; }
     preencherFiltros();
     desenhar();
   } catch (e) {
@@ -337,6 +345,9 @@ function preencherFiltros() {
     el.value = [...el.options].some(o => o.value === atual) ? atual : '';
   };
   opc('fGrupo', [...new Set(base.map(p => p.grupo).filter(Boolean))].sort(), '<option value="">Todos</option>');
+  { const el = document.getElementById('fCarro'), atual = el.value;
+    el.innerHTML = '<option value="">Todos</option>' + VEICULOS.filter(v => v.situacao === 'ativo').map(v => `<option value="${v.id}">${esc(nomeCarro(v))}</option>`).join('');
+    el.value = [...el.options].some(o => o.value === atual) ? atual : ''; }
   document.getElementById('blFCat').hidden = !categorias.length;
   const cats = categorias.filter(c => base.some(p => p.categoria_financeira_id === c.id));
   const ec = document.getElementById('fCat'), ac = ec.value;
@@ -372,6 +383,7 @@ function filtrar(ignorarPend) {
     }
     if (v('fVend') && (v('fVend') === 'sim') !== !!vendaDe(p.id)) return false;
     if (v('fImp3d') && (v('fImp3d') === 'sim') !== !!p.impressao_3d) return false;
+    if (v('fCarro') && !(LIGVEI[p.id] || []).includes(Number(v('fCarro')))) return false;
     if (v('fMov')) {
       const teve = p.ref_tiny && ('entradas_2025' in p.ref_tiny);
       if ((v('fMov') === 'sim') !== !!teve) return false;
@@ -569,6 +581,14 @@ function abrirProduto(p) {
         <span class="sub">PDF = desenho técnico · imagem = foto (a primeira vira a principal)</span></div>` : ''}
     </div>`}
 
+    ${novo ? '<div class="sub" style="margin:10px 0">Depois de salvar o produto, aparece aqui a parte <b>Serve nos carros</b> (em que carros a peça serve).</div>' : `<div id="blCar">
+      <div class="secao">Serve nos carros</div>
+      <div id="carChips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px"></div>
+      ${podeEditar ? `<div class="add-forn">
+        <div><label>Carro ${ctx.pode('produtos', 'criar') ? `<a class="link-cad" data-link-cad href="${RAIZ}pages/cadastros/carros.html?novo=1">+ cadastrar carro</a>` : ''}</label><input id="carNovo" list="dlCar" placeholder="escolha da lista de carros"></div>
+        <button class="btn" type="button" id="carAdd">Adicionar</button></div><datalist id="dlCar"></datalist>` : ''}
+    </div>`}
+
     ${novo ? '' : `<div id="blEstr">
       <div class="secao">Componentes do conjunto <span style="text-transform:none;font-weight:400">· base da compra por conjunto</span></div>
       <table class="lista-mini"><tbody id="estrLista"></tbody></table>
@@ -746,6 +766,35 @@ function abrirProduto(p) {
       aviso('Arquivos anexados'); carregarArq(true);
     };
     carregarArq();
+  }
+
+  /* ---------- Serve nos carros (produto_veiculos) ---------- */
+  if (!novo) {
+    const carDe = id => VEICULOS.find(v => v.id === id);
+    const desenharCarros = () => {
+      const ids = LIGVEI[p.id] || [];
+      $('#carChips').innerHTML = ids.length ? ids.map(id => { const v = carDe(id);
+        return `<span class="tg neutro" style="font-size:12.5px;padding:3px 9px">${esc(v ? nomeCarro(v) : 'carro #' + id)}${podeEditar ? ` <a href="#" data-carrm="${id}" title="Tirar este carro" style="color:var(--erro);text-decoration:none;margin-left:4px">×</a>` : ''}</span>`; }).join('')
+        : '<span class="sub">Nenhum carro informado.</span>';
+      if (podeEditar) $('#dlCar').innerHTML = VEICULOS.filter(v => v.situacao === 'ativo' && !ids.includes(v.id)).map(v => `<option value="${esc(nomeCarro(v))}">`).join('');
+    };
+    desenharCarros();
+    m.querySelector('#blCar').addEventListener('click', async e => {
+      const rm = e.target.closest('[data-carrm]'); if (!rm) return; e.preventDefault();
+      const id = Number(rm.dataset.carrm);
+      const { error } = await db.from('produto_veiculos').delete().eq('produto_id', p.id).eq('veiculo_id', id);
+      if (error) return aviso('Não salvou: ' + error.message, true);
+      LIGVEI[p.id] = (LIGVEI[p.id] || []).filter(x => x !== id); desenharCarros(); desenhar();
+    });
+    if (podeEditar) $('#carAdd').onclick = async () => {
+      const v = $('#carNovo').value.trim(); if (!v) return aviso('Escolha o carro da lista', true);
+      const c = VEICULOS.find(x => nomeCarro(x) === v) || VEICULOS.find(x => nomeCarro(x).toUpperCase() === v.toUpperCase());
+      if (!c) return aviso('Carro não encontrado na lista. Use "+ cadastrar carro" para incluir.', true);
+      if ((LIGVEI[p.id] || []).includes(c.id)) return aviso('Esse carro já está na lista', true);
+      const { error } = await db.from('produto_veiculos').insert({ produto_id: p.id, veiculo_id: c.id });
+      if (error) return aviso('Não salvou: ' + error.message, true);
+      (LIGVEI[p.id] ||= []).push(c.id); $('#carNovo').value = ''; desenharCarros(); desenhar();
+    };
   }
 
   /* ---------- Componentes do conjunto (produto_estrutura) ---------- */
