@@ -65,6 +65,7 @@
     <div><label>Situação</label><select id="fSit"><option value="ativo">Ativos</option><option value="inativo">Inativos</option><option value="">Todos</option></select></div>
     <div><label>Revisão</label><select id="fRev"><option value="">Todas</option><option value="nao">Não revisado</option><option value="ok">Revisado</option><option value="alt">Alterado após revisão</option></select></div>
     <div><label>Unidade</label><select id="fUn"><option value="">Todas</option><option value="-">Sem unidade</option></select></div>
+    <div><label>Impressão 3D</label><select id="fImp3d"><option value="">Todos</option><option value="sim">Só impressão 3D</option><option value="nao">Sem impressão 3D</option></select></div>
     <div><label>Vendido</label><select id="fVend"><option value="">Todos</option><option value="sim">Vendidos (anúncio ou pedido de venda)</option><option value="nao">Não vendidos</option></select></div>
     <div><label>Movimento no Tiny (desde 2025)</label><select id="fMov"><option value="">Todos</option><option value="sim">Com movimento</option><option value="nao">Sem movimento</option></select></div>
     <div><label>Alterado de</label><input type="date" id="fDe"></div>
@@ -183,7 +184,7 @@ let visiveis = [], selecionados = new Set();
 
   ligarBusca('fBusca', desenhar);
   ligarPainelFiltros(document.getElementById('conteudo'), 'produtos', () => { preencherFiltros(); desenhar(); });
-  ['fGrupo', 'fCat', 'fForn', 'fSit', 'fRev', 'fUn', 'fMov', 'fVend', 'fDe', 'fAte'].forEach(id => document.getElementById(id).addEventListener('change', desenhar));
+  ['fGrupo', 'fCat', 'fForn', 'fSit', 'fRev', 'fUn', 'fMov', 'fVend', 'fImp3d', 'fDe', 'fAte'].forEach(id => document.getElementById(id).addEventListener('change', desenhar));
   document.getElementById('selTodos').onchange = e => {
     visiveis.forEach(p => e.target.checked ? selecionados.add(p.id) : selecionados.delete(p.id)); desenhar();
   };
@@ -370,6 +371,7 @@ function filtrar(ignorarPend) {
       if ((v('fRev') === 'nao' && c !== 'neutro') || (v('fRev') === 'ok' && c !== 'ok') || (v('fRev') === 'alt' && c !== 'alerta')) return false;
     }
     if (v('fVend') && (v('fVend') === 'sim') !== !!vendaDe(p.id)) return false;
+    if (v('fImp3d') && (v('fImp3d') === 'sim') !== !!p.impressao_3d) return false;
     if (v('fMov')) {
       const teve = p.ref_tiny && ('entradas_2025' in p.ref_tiny);
       if ((v('fMov') === 'sim') !== !!teve) return false;
@@ -420,7 +422,7 @@ function desenhar() {
       <td class="nao-imprimir"><input type="checkbox" class="sel" data-id="${p.id}" ${selecionados.has(p.id) ? 'checked' : ''}></td>
       <td class="foto">${fotoLista(p.id)}</td>
       <td class="cod">${esc(p.codigo || '—')}</td>
-      <td class="desc">${esc(p.descricao)}${p.grupo || p.categoria_financeira_id ? `<small>${esc([p.grupo, catDe(p.categoria_financeira_id)?.nome].filter(Boolean).join(' · '))}</small>` : ''}</td>
+      <td class="desc">${esc(p.descricao)}${p.impressao_3d ? ' <span class="tg" style="background:#dbeafe;color:#1d4ed8" title="Peça feita na impressora 3D da NOX">IMPRESSÃO 3D</span>' : ''}${p.grupo || p.categoria_financeira_id ? `<small>${esc([p.grupo, catDe(p.categoria_financeira_id)?.nome].filter(Boolean).join(' · '))}</small>` : ''}</td>
       ${tipoAtual ? '' : `<td>${esc(nomeOrigem(p))}</td>`}
       <td>${tgVendido(p.id)}</td>
       <td>${esc(p.unidade || '')}</td>
@@ -515,6 +517,7 @@ function abrirProduto(p) {
       ${ctx.admin ? ' <button type="button" class="btn fino primario" id="pAprovar">Aprovar cadastro</button> <button type="button" class="btn fino" id="pRecusar">Recusar…</button>' : ''}</div>` : ''}
     ${p.aprovacao === 'recusado' ? `<div style="background:#fdeceb;color:var(--erro);border-radius:8px;padding:8px 10px;font-size:12.5px;margin-bottom:8px"><b>Cadastro recusado pelo master:</b> ${esc(p.aprovacao_motivo || '')}${ctx.admin ? ' <button type="button" class="btn fino" id="pAprovar">Aprovar mesmo assim</button>' : ''}</div>` : ''}
     <div id="avisoDup"></div>
+    <label class="chk" style="display:flex;align-items:center;gap:8px;background:#dbeafe;border:1px solid #93c5fd;color:#1e3a8a;border-radius:8px;padding:9px 12px;margin:2px 0 10px;font-weight:600" title="Marque quando a peça é feita na impressora 3D da NOX (ex.: anel ou guarnição em TPU). Aparece com a etiqueta IMPRESSÃO 3D na lista."><input type="checkbox" id="pImp3d" ${p.impressao_3d ? 'checked' : ''} ${ro}> IMPRESSÃO 3D — peça feita na impressora 3D da NOX</label>
     <div class="grade-campos">
       <div class="campo"><label>Origem <span class="dica" tabindex="0" title="${esc(AJUDA_ORIGEM)}">?</span></label><select id="pTipo" data-simples ${ro}>${ORIGENS.map(o => `<option value="${o.id}"${o === origemDe(p) ? ' selected' : ''}>${o.nome}</option>`).join('')}${p.tipo && !origemDe(p) ? `<option value="" selected>${esc(p.tipo)}</option>` : ''}</select>
         ${p.id ? `<div style="margin-top:4px">${tgVendido(p.id, true)}</div>` : '<div class="sub" style="margin-top:4px">Vendido ou não: o sistema marca sozinho quando o produto tiver anúncio ou pedido de venda.</div>'}</div>
@@ -927,7 +930,7 @@ function abrirProduto(p) {
       unidade_compra: $('#pUnC').value && $('#pUnC').value !== $('#pUn').value ? $('#pUnC').value : null,
       fator_compra: $('#pUnC').value && $('#pUnC').value !== $('#pUn').value ? n('#pFator') : null,
       estoque_minimo: n('#pMin'), estoque_maximo: n('#pMax'), lead_time_dias: $('#pLead').value.trim() === '' ? null : Number($('#pLead').value.trim()),
-      controla_estoque: $('#pControla').checked, usinagem_terceiro: $('#pUsiTerc').checked, observacoes: $('#pObs').value.trim() || null
+      controla_estoque: $('#pControla').checked, usinagem_terceiro: $('#pUsiTerc').checked, impressao_3d: $('#pImp3d').checked, observacoes: $('#pObs').value.trim() || null
     };
     if (comLocal) dados.local_id = Number($('#pLocal').value) || null;
     if (COM_ENGENHARIA.includes(dados.tipo)) Object.assign(dados, {
