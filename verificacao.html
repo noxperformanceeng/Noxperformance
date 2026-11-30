@@ -19,8 +19,12 @@
     <div class="marca"><img src="assets/img/logo-nox.png" alt="NOX Performance Engineering"><span>Sistema de gestão</span></div>
 
     <form id="formCodigo">
-      <h2 style="margin:0 0 4px">Código de acesso</h2>
-      <p class="sub" id="onde" style="margin:0 0 12px">Preparando o envio do código…</p>
+      <h2 style="margin:0 0 10px">Código de verificação</h2>
+      <div style="background:rgba(192,57,67,.14);border:1px solid rgba(192,57,67,.55);padding:14px 16px;margin:0 0 14px;font-size:16px;line-height:1.45;font-weight:600">
+        Enviamos um código de verificação para o e-mail que você usa para entrar no sistema.<br>
+        Para acessar o sistema, digite esse código abaixo.
+      </div>
+      <p class="sub" id="onde" style="margin:0 0 12px">Enviando o código…</p>
       <div class="campo"><label for="codigo">Código de 6 números</label>
         <input id="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" required
                style="font-size:24px;letter-spacing:6px;text-align:center"></div>
@@ -54,7 +58,7 @@
     let erro = data?.erro;
     if (error) { erro = 'Não foi possível enviar o código. Tente de novo.'; try { erro = (await error.context.json()).erro || erro; } catch {} }
     if (erro) { msg(erro, true); if (/1 minuto/.test(erro)) contarEspera(60); return; }
-    $('onde').textContent = `Mandamos um código para ${data.email}. Confira também a caixa de spam.`;
+    $('onde').textContent = `E-mail: ${data.email}. Não chegou? Confira também a caixa de spam.`;
     msg(''); contarEspera(60); $('codigo').focus();
   }
 
