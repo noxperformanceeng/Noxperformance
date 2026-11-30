@@ -7,7 +7,7 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202611300017';
+const VERSAO_TELAS = '202611300028';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
@@ -213,6 +213,7 @@ async function iniciarTela() {
 
   let menuHtml = `<a class="marca" href="${RAIZ}inicio.html"><img src="${RAIZ}assets/img/logo-nox.png" alt="NOX"><span class="rotulo"><img class="marca-nome" src="${RAIZ}assets/img/marca-nox.png" alt="NOX Performance Engineering"><small>Sistema de gestão</small></span></a>
     <a class="item item-raiz${atual.endsWith('inicio.html') ? ' ativo' : ''}" href="${RAIZ}inicio.html" title="Dashboard" data-area="">${icone('mesa')}<span class="rotulo">Dashboard</span></a>
+    <a class="item item-raiz${atual.endsWith('pages/recados.html') ? ' ativo' : ''}" id="itemRecados" href="${RAIZ}pages/recados.html" title="Recados">${icone('recado')}<span class="rotulo">Recados</span></a>
     <a class="item item-raiz item-aprov" id="itemAprov" href="${RAIZ}pages/config/aprovacoes.html" title="Aprovações pendentes" hidden>${icone('aprovar')}<span class="rotulo">Aprovações</span><span class="n-aprov" id="nAprov"></span><span class="av-aprov pisca" id="avAprov" hidden>!</span></a>`;
   // Uma linha por área (só as que têm alguma tela liberada para a pessoa); cada uma abre a página de cartões da área.
   const linhaArea = g => `<a class="item item-raiz item-area${g.sistema ? ' item-sistema' : ''}" href="${RAIZ}pages/area.html?a=${g.slug}" data-area="${g.slug}" title="${esc(g.grupo)}">${icone(g.icone)}<span class="rotulo">${esc(g.grupo)}</span><span class="cont-area" hidden></span></a>`;
@@ -280,7 +281,7 @@ async function iniciarTela() {
   if (ctx.pode('perguntas_ml', 'alterar')) alertaPerguntasML(ctx.usuario?.perfil_id === 'comercial');
   // Avisos do analista do ML: contador no menu para quem vê o painel; faixa amarela + som para o analista (quem não é administrador)
   if (ctx.pode('painel_ml')) alertaAnalistaML(!ctx.admin);
-  // Recados e ordens de compra para receber: faixa azul no topo de qualquer tela + contador no Dashboard + som/aviso
+  // Recados e ordens de compra para receber: faixa azul no topo de qualquer tela + contador no item Recados do menu + som/aviso
   alertaRecados(ctx);
   // o navegador só mostra o aviso no canto da tela com permissão; pede no primeiro clique (exigência do navegador)
   try { if (window.Notification && Notification.permission === 'default')
@@ -649,7 +650,7 @@ function alertaRecados(ctx) {
     if (error) return;
     const ls = data || [], n = ls.length, oc = ls.filter(r => (r.link || '').includes('pedidos.html')).length, naoVistos = ls.filter(r => !r.visto_em).length;
     const novos = ls.filter(r => !vistos.has(r.id)); ls.forEach(r => vistos.add(r.id));
-    document.querySelectorAll('.menu a.item[data-area=""]').forEach(a => {
+    document.querySelectorAll('.menu #itemRecados').forEach(a => {
       a.querySelectorAll('.cont-perg').forEach(x => x.remove());
       if (n) a.insertAdjacentHTML('beforeend', `<span class="cont-perg n-aprov${naoVistos ? ' pisca' : ''}" title="${n} recado(s) para você">${n}</span>`);
     });
@@ -658,7 +659,7 @@ function alertaRecados(ctx) {
     const oQue = [oc ? `${oc} ordem${oc > 1 ? 'ns' : ''} de compra para receber` : '', outros ? `${outros} recado${outros > 1 ? 's' : ''} para você` : ''].filter(Boolean).join(' · ');
     faixa.innerHTML = `<span class="sino">${oc ? '📦' : '✉'}</span><b>${oQue}</b>
       <span class="ult">${naoVistos ? `${naoVistos} ainda não ${naoVistos > 1 ? 'vistos' : 'visto'} · ` : ''}${esc(String(ls[0].texto).slice(0, 110))}</span>
-      <a class="btn" href="${RAIZ}inicio.html">Ver no Dashboard</a>`;
+      <a class="btn" href="${RAIZ}pages/recados.html">Ver recados</a>`;
     faixa.classList.toggle('novo', naoVistos > 0);
     faixa.hidden = false; medirFaixas();
     if (novos.length && !primeira) { notificar(novos[0], n); SOM.tocar([[660, 0], [880, .18]], 'sine', .22, .2); }
