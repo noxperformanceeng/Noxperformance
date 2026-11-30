@@ -6,7 +6,7 @@
 <title>Pedidos de compra · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611292149">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611292249">
 <style>
   .pc-alertas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
   .pc-alertas button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 8px; padding: 6px 10px; font: 500 12.5px var(--fonte); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
@@ -52,12 +52,12 @@
 <body data-modulo="compras" data-titulo="Pedidos de compra" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611292149"></script>
-<script src="../../assets/js/ui.js?v=202611292149"></script>
-<script src="../../assets/js/auth.js?v=202611292149"></script>
-<script src="../../assets/js/layout.js?v=202611292149"></script>
-<script src="../../assets/js/destino-estoque.js?v=202611292149"></script>
-<script src="../../assets/js/cadastro.js?v=202611292149"></script>
+<script src="../../assets/js/supabase.js?v=202611292249"></script>
+<script src="../../assets/js/ui.js?v=202611292249"></script>
+<script src="../../assets/js/auth.js?v=202611292249"></script>
+<script src="../../assets/js/layout.js?v=202611292249"></script>
+<script src="../../assets/js/destino-estoque.js?v=202611292249"></script>
+<script src="../../assets/js/cadastro.js?v=202611292249"></script>
 <script>
 /* =====================================================================
    Pedidos de compra
@@ -107,6 +107,17 @@ const norm = t => String(t || '').trim().toLowerCase();
 // itens sem cadastro ainda não liberados pelo administrador (bloqueiam o envio para aprovação)
 const avulsosPendentes = r => (ex.itens?.[r.id] || []).filter(i => !i.produto_id && !i.servico_id && !((r.liberacao_avulso?.itens) || []).map(norm).includes(norm(i.descricao)));
 const possoLiberar = () => CTX.admin || ACOES.has('compras.liberar_avulso');
+/* ---------- Mercado Livre: a compra do comprador (conta NOXPEÇAS) se liga sozinha à OC aprovada ---------- */
+let ML = {}, ML_SEM_OC = [];
+const ehML = r => /^MERCADO LIVRE$/i.test((forn(r?.fornecedor_id)?.nome || '').trim());
+const POS_APROV = ['aprovado', 'enviado', 'recebido_parcial', 'recebido'];
+const ML_ENVIO = { pending: 'aguardando o vendedor', handling: 'vendedor preparando', ready_to_ship: 'pronto para envio', shipped: 'a caminho', delivered: 'entregue', not_delivered: 'não entregue', cancelled: 'cancelado' };
+const ML_PAG = { paid: 'pago', payment_required: 'aguardando pagamento', payment_in_process: 'pagamento em análise', confirmed: 'confirmado', cancelled: 'CANCELADO' };
+// "Para você resolver": aprovador vê o que precisa aprovar/liberar/conferir; comprador vê os rascunhos e recusados dele e as entregas atrasadas
+const paraVoce = r => r.origem !== 'tiny' && !FINAL.includes(r.situacao) && (possoAprovar(r)
+  || (possoLiberar() && EDITAVEL.includes(r.situacao) && avulsosPendentes(r).length > 0)
+  || ((CTX.admin || ACOES.has('compras.aprovar')) && !!ML[r.id]?.alerta)
+  || (!CTX.admin && CTX.pode('compras', 'criar') && ((EDITAVEL.includes(r.situacao) && [r.comprador_id, r.criado_por].includes(CTX.usuario.id)) || atrasado(r))));
 
 /* ---------- Escala de aprovação ---------- */
 const nivelAtual = r => (r.niveis_exigidos || []).filter(n => !(r.niveis_aprovados || []).includes(n)).sort((a, b) => a - b)[0];
@@ -628,7 +639,9 @@ function secaoPedido(r) {
   (r.niveis_exigidos || []).forEach(nv => etapas.push(`<span class="${aprov.includes(nv) ? 'ok' : nv === n && s === 'em_aprovacao' ? 'agora' : ''}">${esc(nomeNivel(r, nv))}${aprov.includes(nv) ? ' ✓' : ''}</span>`));
   if (!(r.niveis_exigidos || []).length && s !== 'recusado') etapas.push('<span>Aprovação</span>');
   const pos = ['aprovado', 'enviado', 'recebido_parcial', 'recebido'];
-  if (r.enviado_em) etapas.push('<span class="ok">Mandado ao fornecedor ✓</span>');
+  if (r.enviado_via === 'mercado_livre') etapas.push('<span class="ok">Comprado no ML ✓</span>');
+  else if (ehML(r) && pos.includes(s)) etapas.push(`<span class="${s === 'aprovado' ? 'agora' : ''}">Comprar no ML</span>`);
+  else if (r.enviado_em) etapas.push('<span class="ok">Mandado ao fornecedor ✓</span>');
   etapas.push(`<span class="${s === 'recebido' ? 'ok' : ['aprovado', 'enviado', 'recebido_parcial'].includes(s) ? 'agora' : ''}">Entrada da NF (almoxarifado)${s === 'recebido_parcial' ? ' (entregue parcial)' : s === 'recebido' ? (r.saldo_encerrado_em ? ' ✓ · saldo encerrado' : ' ✓') : ''}</span>`);
   const recsFin = ex.recebimentos[r.id] || [];
   if (recsFin.length) etapas.push(`<span class="${recsFin.some(x => x.situacao_financeiro === 'devolvido') ? 'erro' : recsFin.every(x => x.situacao_financeiro === 'lancado') ? 'ok' : 'agora'}">Financeiro lança${recsFin.every(x => x.situacao_financeiro === 'lancado') ? ' ✓' : ''}</span>`);
@@ -641,11 +654,11 @@ function secaoPedido(r) {
   if (EDITAVEL.includes(s) && podeCriar) acoes.push(btn('enviar_aprovacao', CTX.admin || ACOES.has('compras.aprovar') ? 'Aprovar e lançar a compra' : 'Enviar para aprovação', avulsosPendentes(r).length ? '' : 'primario'));
   if (s === 'em_aprovacao' && possoAprovar(r)) { acoes.push(btn('aprovar', 'Aprovar' + (n ? ' · ' + esc(nomeNivel(r, n)) : ''), 'primario')); acoes.push(btn('recusar', 'Recusar…')); }
   if (pos.includes(s) && s !== 'recebido') {
-    acoes.push(btn('imprimir', 'Imprimir pedido'), btn('pdf', 'Baixar PDF'));
     if (podeEntrada) acoes.push(btn('receber', 'Dar entrada da NF…', 'primario'));
-    if (podeCriar) acoes.push(btn('enviar_fornecedor', r.enviado_em ? 'Mandar de novo ao fornecedor…' : 'Mandar ao fornecedor (opcional)…', 'discreto'));
+    acoes.push(btn('imprimir', 'Imprimir / PDF'));
+    if (podeCriar && !ehML(r)) acoes.push(btn('enviar_fornecedor', r.enviado_em ? 'Mandar de novo ao fornecedor…' : 'Mandar ao fornecedor (opcional)…', 'discreto'));
   }
-  if (s === 'recebido') acoes.push(btn('imprimir', 'Imprimir pedido'), btn('pdf', 'Baixar PDF'));
+  if (s === 'recebido') acoes.push(btn('imprimir', 'Imprimir / PDF'));
   if (temDesenho(r)) acoes.push(btn('desenhos', 'Baixar desenhos (ZIP)'));
   if (s === 'recebido_parcial' && podeAlt) acoes.push(btn('encerrar', 'Encerrar saldo…'));
   if (['em_aprovacao', 'aprovado', 'enviado'].includes(s) && podeAlt && !Number(r.valor_recebido)) acoes.push(btn('reabrir', 'Alterar pedido…', s === 'em_aprovacao' ? 'discreto' : ''));
@@ -663,9 +676,19 @@ function secaoPedido(r) {
   if (pend.length && EDITAVEL.includes(s)) avisos.push(`<div class="aviso-box erro"><b>Item sem cadastro:</b> ${esc(pend.map(i => i.descricao).join(', '))}. Cadastre o produto e escolha-o no item, ou peça liberação ao administrador (compra ocasional, ex.: manutenção). Sem isso o pedido não vai para aprovação.</div>`);
   else if (r.liberacao_avulso && (ex.itens[r.id] || []).some(i => !i.produto_id && !i.servico_id)) avisos.push(`<div class="aviso-box">Item sem cadastro <b>liberado</b> por ${esc(usu(r.liberacao_avulso.por) || 'administrador')} em ${dataHoraBR(r.liberacao_avulso.em)} · ${esc(r.liberacao_avulso.motivo || '')}</div>`);
   const temUsi = (ex.itens[r.id] || []).some(i => i.tipo_item === 'servico_usinagem') && pos.includes(s);
+  const ml = ML[r.id];
+  if (ehML(r) && s === 'aprovado' && !ml) avisos.push('<div class="aviso-box">Aprovado · pode comprar no Mercado Livre pela conta <b>NOXPEÇAS</b>. Depois da compra, em até 30 minutos ela aparece aqui sozinha (pedido ML, valor pago e rastreio) · não precisa lançar nada.</div>');
+  if (ml?.alerta) avisos.push(`<div class="aviso-box erro"><b>⚠ Conferir a compra do ML:</b> ${esc(ml.alerta)}</div>`);
+  const mlHtml = !ml ? '' : `<div class="secao">Compra no Mercado Livre</div>
+    <table class="lista-mini"><tbody>
+      <tr><td>Pedido ML</td><td><b>${esc(String(ml.ml_order_id))}</b> · ${esc(ml.conta || '')} · ${dataHoraBR(ml.data_compra)}${ml.vinculo === 'automatico' ? ' <span class="tg ok">ligado sozinho</span>' : ''}</td></tr>
+      <tr><td>Vendedor</td><td>${esc(ml.vendedor || '')}</td></tr>
+      <tr><td>Pago</td><td>${reais(ml.valor_total)}${Number(ml.frete) ? ` (frete ${reais(ml.frete)})` : ''} · ${esc(ml.forma_pagamento || '')}${ml.parcelas > 1 ? ` · ${ml.parcelas}x` : ''} · <span class="tg ${ml.status === 'paid' ? 'ok' : ml.status === 'cancelled' ? 'erro' : 'alerta'}">${esc(ML_PAG[ml.status] || ml.status || '')}</span></td></tr>
+      <tr><td>Entrega</td><td><span class="tg ${ml.envio_status === 'delivered' ? 'ok' : 'pc'}">${esc(ML_ENVIO[ml.envio_status] || ml.envio_status || 'sem envio')}</span>${ml.previsao ? ` · previsão ${dataCurta(ml.previsao)}` : ''}${ml.rastreio ? ` · rastreio <b>${esc(ml.rastreio)}</b>` : ''}</td></tr>
+    </tbody></table>`;
   return `<div class="secao">Andamento</div>
     <div class="fluxo-pc">${etapas.join('<i>›</i>')}</div><div id="pcPend"></div>${avisos.join('')}
-    <div class="acoes-pc">${acoes.join('')}</div>
+    <div class="acoes-pc">${acoes.join('')}</div>${mlHtml}
     ${r.origem !== 'tiny' ? '<div class="secao">Solicitação de compra</div><div id="pcSol"><p class="sub" style="margin:0">Carregando…</p></div>' : ''}
     ${temUsi ? '<div class="secao">Material na usinagem</div><div id="pcMat"><p class="sub" style="margin:0">Carregando…</p></div>' : ''}
     <div class="secao">Anexos</div><div id="pcAnx"><p class="sub" style="margin:0">Carregando…</p></div>
@@ -713,8 +736,7 @@ async function executarAcao(r, a, m) {
   else if (a === 'encerrar') { const fl = (ex.itens[r.id] || []).filter(falta).map(i => `${num(falta(i))} ${i.unidade || 'un'} ${i.descricao}`).join('; ');
     const c = await pedirTexto('Encerrar saldo de ' + r.numero, `Motivo (fica cancelado, não será entregue: ${fl})`, true, 'Encerrar'); if (!c) return;
     const { error } = await db.rpc('pedido_compra_encerrar', { p_id: r.id, p_motivo: c }); if (error) return aviso('Não deu: ' + error.message, true); fim('Saldo encerrado · projeção removida'); }
-  else if (a === 'pdf') { const d = await gerarPdf(r, true); if (d) aviso('PDF gerado'); }
-  else if (a === 'imprimir') imprimirPdf(r);
+  else if (a === 'pdf') { const d = await gerarPdf(r, true); if (d) aviso('PDF gerado'); }  else if (a === 'imprimir') imprimirPdf(r);
   else if (a === 'desenhos') await baixarDesenhos(r);
   else if (a === 'enviar_fornecedor') abrirEnvio(r, m);
   else if (a === 'receber') abrirRecebimento(r, m);
@@ -1259,24 +1281,78 @@ function abrirSugestao() {
   });
 }
 
+/* ---------- Aprovar direto da lista (também no celular): vê fornecedor, itens e total sem abrir o pedido ---------- */
+function abrirAprovacaoRapida(r) {
+  const its = ex.itens[r.id] || [], pend = (r._pend || []).map(p => cfg.pendencias.find(x => x.id === p)).filter(Boolean);
+  const m = abrirModal(`<h2>Aprovar ${esc(r.numero)}?</h2>
+    <p style="margin:0 0 6px"><b>${esc(nomeComFantasia(forn(r.fornecedor_id)))}</b> · ${esc(EMPRESAS.find(e => e.id === r.empresa_id)?.nome || '')} · comprador ${esc(usu(r.comprador_id) || usu(r.criado_por))}</p>
+    <div class="sub-ed" style="max-height:44vh;overflow:auto"><table><thead><tr><th>Item</th><th class="num">Qtd</th><th class="num">Unitário</th><th class="num">Total</th></tr></thead><tbody>
+      ${its.map(i => { const u = historico(i.produto_id, i.servico_id, false, r.id)[0], subiu = u && Number(i.valor_unitario) > Number(u.valor_unitario) + 0.005;
+        return `<tr><td>${esc(nomeItemLista(i))}${subiu ? ` <span class="tg alerta" title="Última compra: ${esc(reais(u.valor_unitario))}">subiu (antes ${esc(reais(u.valor_unitario))})</span>` : ''}</td><td class="num">${num(i.quantidade)} ${esc(i.unidade || '')}</td><td class="num">${reais(i.valor_unitario)}</td><td class="num">${reais(i.valor_total ?? Number(i.quantidade) * Number(i.valor_unitario))}</td></tr>`; }).join('')}
+    </tbody></table></div>
+    <div class="tot-ped"><span>Frete <b>${reais(r.frete)}</b></span><span>Total <b>${reais(r.valor_total)}</b></span><span>Pagamento <b>${esc(FORMAS.find(f => f.id === r.forma_pagamento_id)?.nome || '—')}</b>${r.pagamento_antecipado ? ' · antecipado' : ''}</span></div>
+    ${pend.length ? `<div class="aviso-box">${pend.map(p => esc(p.nome)).join(' · ')}</div>` : ''}
+    <div class="campo" style="margin-top:8px"><label>Comentário (opcional; obrigatório para recusar)</label><textarea id="arC" rows="2"></textarea></div>
+    <div class="acoes"><button class="btn" id="arX">Fechar</button><button class="btn" id="arA">Abrir o pedido</button><button class="btn" id="arR">Recusar</button><button class="btn primario" id="arS">Aprovar</button></div>`);
+  m.querySelector('.modal').style.maxWidth = '760px';
+  const q = s => m.querySelector(s), coment = () => q('#arC').value.trim();
+  q('#arX').onclick = () => m.remove();
+  q('#arA').onclick = () => { m.remove(); document.querySelector(`#cLista tr[data-id="${r.id}"]`)?.click(); };
+  q('#arR').onclick = async () => { if (!coment()) return aviso('Escreva o motivo da recusa no comentário', true);
+    if (await acao(r, 'recusar', coment())) { m.remove(); aviso(r.numero + ' recusado · volta para o comprador ajustar'); cfg.recarregar(); } };
+  q('#arS').onclick = async () => { q('#arS').disabled = true; const s = await acao(r, 'aprovar', coment() || null);
+    if (!s) { q('#arS').disabled = false; return; }
+    m.remove(); aviso(s === 'aprovado' ? r.numero + ' aprovado' : r.numero + ' aprovado neste nível · segue para o próximo'); cfg.recarregar(); };
+}
+// clique no botão "Aprovar…" da lista não abre o pedido inteiro
+document.addEventListener('click', e => { const b = e.target.closest('[data-aprova-rapido]'); if (!b) return;
+  e.stopPropagation(); e.preventDefault(); const r = ex.porId?.[Number(b.dataset.aprovaRapido)]; if (r) abrirAprovacaoRapida(r); }, true);
+
+/* ---------- Compras do comprador no Mercado Livre que não acharam OC aprovada ---------- */
+function abrirMlSemOc() {
+  const dir = CTX.admin || ACOES.has('compras.aprovar'), podeLigar = CTX.admin || CTX.pode('compras', 'alterar');
+  const ligadas = new Set(Object.keys(ML).map(Number));
+  const ocs = Object.values(ex.porId || {}).filter(r => ehML(r) && POS_APROV.includes(r.situacao) && r.origem !== 'tiny' && !ligadas.has(r.id))
+    .sort((a, b) => b.id - a.id);
+  const optOc = ocs.map(r => `<option value="${r.id}">${esc(r.numero)} · ${reais(r.valor_total)} · ${esc(((ex.itens[r.id] || [])[0]?.descricao || '').slice(0, 40))}</option>`).join('');
+  const m = abrirModal(`<h2>Compras no Mercado Livre sem OC aprovada</h2>
+    <p class="sub" style="margin:0 0 8px">Compras feitas pelo comprador na conta NOXPEÇAS que o sistema não conseguiu ligar sozinho a uma OC aprovada (sem OC, OC ainda não aprovada ou valor diferente). Toda compra precisa de OC aprovada <b>antes</b> de comprar.</p>
+    ${!ML_SEM_OC.length ? '<p class="sub">Nenhuma. ✓</p>' : `<div class="sub-ed" style="max-height:52vh;overflow:auto"><table><thead><tr><th>Data</th><th>Itens</th><th>Vendedor</th><th class="num">Valor</th><th>Comprador</th><th></th></tr></thead><tbody>
+      ${ML_SEM_OC.map(c => `<tr data-ml="${c.ml_order_id}"><td>${dataHoraBR(c.data_compra)}<div class="ro">ML ${esc(String(c.ml_order_id))}</div></td><td>${esc(c.itens || '')}${c.status !== 'paid' ? ` <span class="tg alerta">${esc(ML_PAG[c.status] || c.status || '')}</span>` : ''}</td>
+        <td>${esc(c.vendedor || '')}</td><td class="num">${reais(c.valor_total)}</td><td>${esc(c.comprador || '')}</td>
+        <td style="min-width:250px">${podeLigar && ocs.length ? `<select data-oc><option value="">— ligar à OC… —</option>${optOc}</select> <button type="button" class="btn fino" data-ligar>Ligar</button>` : ''}
+          ${dir ? ' <button type="button" class="btn fino discreto" data-ignorar>Ignorar…</button>' : ''}</td></tr>`).join('')}
+    </tbody></table></div>`}
+    <div class="acoes"><button class="btn" id="msX">Fechar</button></div>`);
+  m.querySelector('.modal').style.maxWidth = '1040px';
+  m.querySelector('#msX').onclick = () => m.remove();
+  const resolver = async (tr, p) => { const { error } = await db.rpc('ml_compra_resolver', { p_ml: tr.dataset.ml, ...p });
+    if (error) return aviso('Não deu: ' + error.message, true);
+    ML_SEM_OC = ML_SEM_OC.filter(c => String(c.ml_order_id) !== tr.dataset.ml); tr.remove();
+    aviso(p.p_acao === 'ligar' ? 'Compra ligada à OC' : 'Compra ignorada'); cfg.recarregar(); };
+  m.querySelectorAll('[data-ligar]').forEach(b => b.onclick = () => { const tr = b.closest('tr'), oc = Number(tr.querySelector('[data-oc]').value);
+    if (!oc) return aviso('Escolha a OC', true); resolver(tr, { p_acao: 'ligar', p_pedido: oc }); });
+  m.querySelectorAll('[data-ignorar]').forEach(b => b.onclick = async () => {
+    const mot = await pedirTexto('Ignorar compra do ML', 'Motivo (ex.: compra pessoal, devolvida, já lançada em outra OC)', true, 'Ignorar'); if (mot) resolver(b.closest('tr'), { p_acao: 'ignorar', p_motivo: mot }); });
+}
+
 function desenharAlertas(linhas) {
   let box = document.getElementById('pcAlertas');
   if (!box) { const alvo = document.querySelector('#cAbas')?.closest('div')?.parentElement || document.querySelector('#conteudo'); box = document.createElement('div'); box.id = 'pcAlertas'; box.className = 'pc-alertas'; alvo.parentElement.insertBefore(box, alvo); }
   const hoje = hojeISO(), emp = CTX.empresa;
   const ls = linhas.filter(r => (!emp || r.empresa_id === emp) && r.origem !== 'tiny');   // ordens do Tiny ficam fora dos alertas
+  // Poucos avisos, só o que pede ação: aprovar · comprar · compra do ML sem OC · ajustar/liberar · atrasados
+  const nAprovar = ls.filter(possoAprovar).length, nVoce = ls.filter(paraVoce).length - nAprovar;
   const a = [
-    { aba: 'minha', n: ls.filter(possoAprovar).length, t: 'aguardando a sua aprovação', cls: 'erro' },
-    { acao: 'fila', n: FILA.length, t: 'item(ns) de solicitação aprovada aguardando compra', cls: 'erro' },
-    { acao: 'sugestao', n: SUG.length, t: 'produto(s) abaixo do mínimo ou faltando para vendas · sugestão de compra', cls: 'alerta' },
-    ...(possoLiberar() ? [{ aba: 'liberar', n: ls.filter(r => EDITAVEL.includes(r.situacao) && avulsosPendentes(r).length).length, t: 'com item sem cadastro para liberar', cls: 'erro' }] : []),
-    { aba: 'recusados', n: ls.filter(r => r.situacao === 'recusado').length, t: 'recusado(s) para ajustar', cls: 'erro' },
-    { aba: 'aprovacao', n: ls.filter(r => r.situacao === 'em_aprovacao').length, t: 'em aprovação', cls: 'alerta' },
-    { aba: 'atrasados', n: ls.filter(atrasado).length, t: 'com entrega atrasada', cls: 'erro' },
-    { aba: 'receber', n: ls.filter(r => ['aprovado', 'enviado', 'recebido_parcial'].includes(r.situacao)).length, t: 'aguardando entrega/NF', cls: 'info' }
-  ].filter(x => x.n);
+    { aba: 'voce', n: nAprovar, t: 'aguardando a sua aprovação', cls: 'erro' },
+    { acao: 'fila', n: FILA.length, t: 'item(ns) aprovado(s) aguardando compra', cls: 'erro' },
+    { acao: 'mlsemoc', n: ML_SEM_OC.length, t: 'compra(s) no Mercado Livre sem OC aprovada', cls: 'erro' },
+    { aba: 'voce', n: nVoce, t: 'para você resolver (ajustar, liberar, conferir, atrasado)', cls: 'alerta' },
+    { aba: 'atrasados', n: CTX.admin ? ls.filter(atrasado).length : 0, t: 'com entrega atrasada', cls: 'alerta' }
+  ].filter(x => x.n > 0);
   box.innerHTML = a.map(x => `<button type="button" class="${x.cls}" ${x.acao ? `data-acao="${x.acao}"` : `data-aba="${x.aba}"`}><b>${x.n}</b> ${esc(x.t)}</button>`).join('');
-  box.querySelector('[data-acao=sugestao]')?.addEventListener('click', abrirSugestao);
   box.querySelector('[data-acao=fila]')?.addEventListener('click', abrirFila);
+  box.querySelector('[data-acao=mlsemoc]')?.addEventListener('click', abrirMlSemOc);
   if (CTX.pode('compras', 'criar') && !document.getElementById('btnSugestao')) {
     const novo = document.getElementById('cNovo'), b = document.createElement('button');
     b.className = 'btn'; b.id = 'btnSugestao'; b.textContent = 'Sugestão de compra'; b.onclick = abrirSugestao;
@@ -1293,19 +1369,14 @@ function desenharAlertas(linhas) {
 const cfg = {
   textoNovo: '+ Novo pedido',
   tabela: 'pedidos_compra', modulo: 'compras', titulo: 'Pedidos de compra', singular: 'pedido', plural: 'pedidos',
-  subtitulo: 'Pedido → aprovação (escala por valor) → envio ao fornecedor → recebimento da NF. Aprovado já entra no contas a pagar e no fluxo como previsão.',
+  subtitulo: 'Pedido → aprovação → compra → entrada da NF. Compra do Mercado Livre se liga sozinha à OC aprovada.',
   dicaBusca: 'nº do pedido, fornecedor, item, NF…', ordem: 'data_pedido', revisao: false, porEmpresa: true,
   abas: { campo: 'situacao', padrao: 'andamento', opcoes: [
-    { v: 'andamento', n: 'Em andamento', teste: r => !FINAL.includes(r.situacao) && r.origem !== 'tiny' },
-    { v: 'minha', n: 'Minha aprovação', teste: r => possoAprovar(r) },
-    { v: 'aprovacao', n: 'Em aprovação', teste: r => r.situacao === 'em_aprovacao' },
-    { v: 'liberar', n: 'Item sem cadastro', teste: r => EDITAVEL.includes(r.situacao) && avulsosPendentes(r).length > 0 },
-    { v: 'recusados', n: 'Recusados', teste: r => r.situacao === 'recusado' },
-    { v: 'pendencia', n: '⚠ Com pendência', teste: r => !FINAL.includes(r.situacao) && r.origem !== 'tiny' && [...(r._pend || [])].some(x => x !== 'nao_revisado') },
-    { v: 'receber', n: 'Aguardando entrega', teste: r => ['aprovado', 'enviado', 'recebido_parcial'].includes(r.situacao) },
-    { v: 'atrasados', n: 'Atrasados', teste: atrasado },
-    { v: 'historico', n: 'Histórico (recebidos e cancelados)', teste: r => FINAL.includes(r.situacao) },
-    { v: 'tiny', n: 'Do Tiny', teste: r => r.origem === 'tiny' },
+    { v: 'andamento', n: 'Em aberto', teste: r => !FINAL.includes(r.situacao) && r.origem !== 'tiny' },
+    { v: 'voce', n: 'Para você resolver', teste: r => paraVoce(r) },
+    { v: 'receber', n: 'Aguardando entrega', teste: r => ['aprovado', 'enviado', 'recebido_parcial'].includes(r.situacao) && r.origem !== 'tiny' },
+    { v: 'atrasados', n: 'Atrasados', teste: r => r.origem !== 'tiny' && atrasado(r) },
+    { v: 'historico', n: 'Histórico', teste: r => FINAL.includes(r.situacao) || r.origem === 'tiny' },
     { v: '', n: 'Todos' }] },
   totais: ['valor_total'],
   valorTotal: (r, c) => r.situacao === 'cancelado' ? 0 : r[c],
@@ -1314,7 +1385,9 @@ const cfg = {
   campos: [
     { id: 'numero', label: 'Nº', somenteLeitura: true, lista: true,
       listaHtml: r => (r.origem === 'tiny' ? `<span class="tg alerta" title="Ordem de compra feita no Tiny (${esc(r.numero)} no sistema)">TINY ${esc(r.numero_tiny || '')}</span>` : esc(r.numero || ''))
-        + (r.pagamento_antecipado ? ` <span class="tg ${r.pagamento_urgente ? 'erro' : 'alerta'}" title="Pagamento antecipado: na aprovação vai para o contas a pagar${r.pagamento_data ? ', pagar até ' + dataCurta(r.pagamento_data) : ''}">${r.pagamento_urgente ? 'URGENTE · ' : ''}pagto antecipado</span>` : '') },
+        + (r.pagamento_antecipado ? ` <span class="tg ${r.pagamento_urgente ? 'erro' : 'alerta'}" title="Pagamento antecipado: na aprovação vai para o contas a pagar${r.pagamento_data ? ', pagar até ' + dataCurta(r.pagamento_data) : ''}">${r.pagamento_urgente ? 'URGENTE · ' : ''}pagto antecipado</span>` : '')
+        + (ML[r.id] ? ` <span class="tg ${ML[r.id].alerta ? 'erro' : 'ok'}" title="Pedido ML ${ML[r.id].ml_order_id} · ${esc(ML_ENVIO[ML[r.id].envio_status] || '')}${ML[r.id].alerta ? ' · ' + esc(ML[r.id].alerta) : ''}">${ML[r.id].alerta ? '⚠ ' : ''}comprado no ML</span>`
+          : ehML(r) && r.situacao === 'aprovado' ? ' <span class="tg alerta" title="Aprovado: falta comprar no Mercado Livre (a compra se liga sozinha)">falta comprar no ML</span>' : '') },
     { id: 'data_pedido', label: 'Data', tipo: 'data', obrig: true, lista: true, padrao: () => hojeISO() },
     { id: 'empresa_id', label: 'Empresa (CNPJ)', tipo: 'empresa', obrig: true, lista: true, opcoes: ctx => ctx.empresas.map(e => ({ v: e.id, n: e.nome })), padrao: ctx => ctx.empresa || ctx.empresas[0]?.id },
     { id: 'situacao', label: 'Situação', tipo: 'select', opcoes: SIT, somenteLeitura: true, lista: true, filtro: true, padrao: 'rascunho',
@@ -1335,9 +1408,9 @@ const cfg = {
     { id: 'pagamento_pix', label: 'Pix (chave ou copia e cola)', col: 2 },
     { id: 'pagamento_codigo_barras', label: 'Boleto: código de barras / linha digitável', col: 2 },
     { id: 'pagamento_link', label: 'Link de pagamento (ex.: Mercado Livre)', col: 2 },
-    { id: 'contato_fornecedor', label: 'Contato no fornecedor', secao: 'Contato para envio' },
-    { id: 'email_fornecedor', label: 'E-mail', tipo: 'email' },
-    { id: 'whatsapp_fornecedor', label: 'WhatsApp', tipo: 'tel' },
+    { id: 'contato_fornecedor', label: 'Contato no fornecedor', secao: 'Contato para envio', oculto: r => ehML(r) },
+    { id: 'email_fornecedor', label: 'E-mail', tipo: 'email', oculto: r => ehML(r) },
+    { id: 'whatsapp_fornecedor', label: 'WhatsApp', tipo: 'tel', oculto: r => ehML(r) },
     { id: 'motivo_recusa', label: 'Motivo da recusa', col: 4, somenteLeitura: true, oculto: r => r.situacao !== 'recusado', secao: 'Observações' },
     { id: 'motivo_cancelamento', label: 'Motivo do cancelamento', col: 4, somenteLeitura: true, oculto: r => r.situacao !== 'cancelado' },
     { id: 'instrucao_almox', label: 'Instrução para o almoxarifado (onde deixar, para quem, cuidados) · aparece no Recebimento', tipo: 'textarea', col: 4, secao: 'Observações', ajuda: 'Ex.: COMPRADO PELO PAULO · APÓS A CONFERÊNCIA, DEIXAR NA GARAGEM' },
@@ -1383,6 +1456,11 @@ const cfg = {
     rc.forEach(x => (recebimentos[x.pedido_id] ||= []).push(x));
     ti.forEach(x => (titulos[x.pedido_compra_id] ||= []).push(x));
     ex = { itens, eventos, recebimentos, titulos, todosItens: it, porId: Object.fromEntries(linhas.map(r => [r.id, r])) };
+    // Mercado Livre: compras ligadas às OCs e compras do comprador ainda sem OC
+    const idsML = linhas.filter(r => ehML(r) && r.origem !== 'tiny').map(r => r.id);
+    const [mlc, mls] = await Promise.all([idsML.length ? db.rpc('pc_ml_compras', { p_pedidos: idsML }) : { data: [] },
+      ctx.admin || ctx.pode('compras', 'criar') ? db.rpc('ml_compras_sem_oc') : { data: [] }]);
+    ML = Object.fromEntries((mlc.data || []).map(x => [x.pedido_id, x])); ML_SEM_OC = mls.data || [];
     return ex;
   },
   depoisCarregar: linhas => { desenharAlertas(linhas); carregarFila().then(() => desenharAlertas(linhas)).catch(() => {});
@@ -1393,13 +1471,16 @@ const cfg = {
       html: (r, e) => { const l = e.itens[r.id] || [], t = l.map(i => `${num(i.quantidade)}× ${nomeItemLista(i)}`).join(', ');
         return `<span class="texto-curto" style="max-width:340px" title="${esc(t)}">${esc(t)}</span>${avulsosPendentes(r).length && EDITAVEL.includes(r.situacao) ? ' <span class="tg erro">sem cadastro · liberar</span>' : l.some(i => !i.produto_id && !i.servico_id) ? ' <span class="tg neutro">avulso liberado</span>' : ''}`; } },
     { label: 'Comprador', texto: r => usu(r.comprador_id) },
-    { label: 'Aprovação', texto: r => r.situacao === 'em_aprovacao' ? `${(r.niveis_aprovados || []).length}/${(r.niveis_exigidos || []).length} · ${nomeNivel(r, nivelAtual(r))}` : '' }
+    { label: 'Aprovação', texto: r => r.situacao === 'em_aprovacao' ? `${(r.niveis_aprovados || []).length}/${(r.niveis_exigidos || []).length} · ${nomeNivel(r, nivelAtual(r))}` : '',
+      html: r => r.situacao !== 'em_aprovacao' ? '' : possoAprovar(r) ? `<button type="button" class="btn fino primario" data-aprova-rapido="${r.id}" title="Ver itens e total e aprovar sem abrir o pedido">Aprovar…</button>`
+        : esc(`${(r.niveis_aprovados || []).length}/${(r.niveis_exigidos || []).length} · ${nomeNivel(r, nivelAtual(r))}`) }
   ],
   textoBuscaExtra: (r, e) => [nomeComFantasia(forn(r.fornecedor_id)), ...(e.itens[r.id] || []).flatMap(i => [i.descricao, i.codigo_fornecedor, prod(i.produto_id)?.codigo]),
     ...(e.recebimentos[r.id] || []).map(x => 'NF ' + x.nf_numero)].filter(Boolean).join(' '),
   subtituloLinha: (r, e) => [r.enviado_em ? `enviado ${dataCurta(r.enviado_em)} por ${r.enviado_via || ''}` : '', Number(r.valor_recebido) ? 'recebido ' + reais(r.valor_recebido) : '',
     r.situacao === 'recebido_parcial' ? `falta entregar ${(e.itens[r.id] || []).filter(falta).length} de ${(e.itens[r.id] || []).length} item(ns)` : '', r.saldo_encerrado_em ? 'saldo encerrado' : ''].filter(Boolean).join(' · '),
   pendencias: [
+    { id: 'ml_alerta', nome: 'Conferir compra do ML', cor: 'erro', teste: r => r.situacao !== 'cancelado' && !!ML[r.id]?.alerta },
     { id: 'sem_cad', nome: 'Item sem cadastro aguardando liberação', cor: 'erro', teste: r => EDITAVEL.includes(r.situacao) && avulsosPendentes(r).length > 0 },
     { id: 'sem_cat', nome: 'Item sem categoria financeira', cor: 'erro', teste: (r, e) => !FINAL.includes(r.situacao) && (e.itens[r.id] || []).some(i => !i.categoria_financeira_id) },
     { id: 'sem_itens', nome: 'Sem itens', cor: 'erro', teste: (r, e) => r.situacao !== 'cancelado' && !(e.itens[r.id] || []).length },
