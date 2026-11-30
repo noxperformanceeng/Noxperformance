@@ -26,6 +26,7 @@
 <script>
 /* Recados (tabela recados: cada um vê só os que mandou e os que recebeu). Antes ficavam no Dashboard. */
 const $ = id => document.getElementById(id);
+const hojeISO = () => new Date().toLocaleDateString('sv-SE');
 const dm = d => d ? String(d).slice(0, 10).split('-').reverse().slice(0, 2).join('/') : '';
 const dhm = d => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
 let CTX, PESSOAS = null, FILTRO = 'abertos';
