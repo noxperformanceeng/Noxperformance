@@ -63,7 +63,8 @@ async function gravarPack(db: Db, conta: Conta, pack: string, marcarLida = false
   const bloqueada = status?.status === 'blocked';
   await db.from('ml_conversas').upsert({
     id: pack, canal_id: conta.canal_id, order_id: pv?.numero_externo ?? null, pedido_venda_id: pv?.id ?? null,
-    comprador_id: doComprador?.de_usuario ?? null,   // só responde quem já escreveu (iniciar conversa é pelo ML) comprador_nome: pv?.cliente_nome ?? null, produto,
+    comprador_id: doComprador?.de_usuario ?? null,   // só responde quem já escreveu (iniciar conversa é pelo ML)
+    comprador_nome: pv?.cliente_nome ?? null, produto,
     ultima_msg_id: ultima?.id ?? null, ultima_msg_em: ultima?.enviada_em ?? null, ultima_msg_texto: (ultima?.texto ?? '').slice(0, 500),
     aguardando: !!ultima && !ultima.de_loja && recente && !resolvidaDepois && !bloqueada,
     nao_lidas: linhas.filter(m => !m.de_loja && !m.lida_em).length,

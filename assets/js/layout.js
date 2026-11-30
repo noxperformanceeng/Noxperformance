@@ -7,7 +7,7 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202611301423';
+const VERSAO_TELAS = '202611301441';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
@@ -20,8 +20,8 @@ const MENU = [
     { id: 'compatibilidade', nome: 'Compatibilidade', arquivo: 'pages/comercial/compatibilidade.html', desc: 'Qual peça serve em qual carro' },
     { id: 'chat_shopee_pos', nome: 'Chat da Shopee', arquivo: 'pages/comercial/chat-shopee.html', esconde: 'chat_shopee', desc: 'Conversas de quem já comprou na Shopee' },
     { id: 'mensagens_ml',  nome: 'Mensagens pós-venda do ML', arquivo: 'pages/comercial/mensagens-ml.html', desc: 'Conversas com o comprador depois da compra' },
-    { id: 'reclamacoes',   nome: 'Reclamações',       arquivo: null, desc: 'Reclamações do Mercado Livre e da Shopee' },
-    { id: 'devolucoes',    nome: 'Devoluções',        arquivo: null, desc: 'Produtos voltando do comprador' }
+    { id: 'reclamacoes',   nome: 'Reclamações',       arquivo: 'pages/comercial/reclamacoes.html', desc: 'Reclamações do Mercado Livre e da Shopee' },
+    { id: 'devolucoes',    nome: 'Devoluções',        arquivo: 'pages/comercial/devolucoes.html', desc: 'Produtos voltando do comprador' }
   ]},
   { grupo: 'Vendas', slug: 'vendas', icone: 'vendas', itens: [
     { id: 'pedidos',       nome: 'Pedidos de venda',  arquivo: 'pages/comercial/pedidos-venda.html', desc: 'Marketplaces, distribuidores e venda direta' },
@@ -110,7 +110,7 @@ const MENU = [
 ];
 // Telas que a pessoa pode abrir numa área (e as "em breve", só para o administrador)
 // Cartões do Dashboard → tela (módulo) a que se referem (para os contadores das áreas)
-const MODULO_CARTAO = { perg: 'perguntas_ml', shopee: 'chat_shopee', avisos: 'painel_ml', exped: 'separacao', sol: 'solicitacoes_compra', solap: 'solicitacoes_compra',
+const MODULO_CARTAO = { perg: 'perguntas_ml', shopee: 'chat_shopee', msgpv: 'mensagens_ml', recl: 'reclamacoes', devol: 'devolucoes', avisos: 'painel_ml', exped: 'separacao', sol: 'solicitacoes_compra', solap: 'solicitacoes_compra',
   cot: 'cotacoes_compra', receb: 'compras', desp: 'despesas', pagar: 'pagar', conc: 'conciliacao', aprov: '' };
 function areaDoModulo(mod) { if (mod === undefined) return null; const g = MENU.find(g => g.itens.some(i => i.id === mod && i.arquivo)); return g ? g.slug : null; }
 function areaDoCaminho(c) {
