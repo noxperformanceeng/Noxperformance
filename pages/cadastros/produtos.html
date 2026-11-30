@@ -6,7 +6,7 @@
 <title>Produtos · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611301325">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611301406">
 <style>
   td.foto { width: 64px; padding: 4px 8px; }
   td.foto img { display: block; width: 52px; height: 52px; object-fit: contain; background: #fff; border: 1px solid var(--linha); border-radius: 6px; cursor: zoom-in; }
@@ -47,7 +47,8 @@
 <main id="conteudo">
   <div class="cab-tela">
     <div><h1>Produtos</h1><p class="sub">Base de tudo: estoque, ficha técnica, compras, produção e vendas. Revise e confirme cada cadastro.</p></div>
-    <button class="btn primario" id="btnNovo" hidden>+ Novo produto</button>
+    <div style="display:flex;gap:8px;align-items:flex-start"><button class="btn" id="btnKitIntake" hidden title="Cadastra todas as versões de um kit intake de uma vez, com o SKU gerado pelo sistema (ITK…)">+ Novo kit intake</button>
+    <button class="btn primario" id="btnNovo" hidden>+ Novo produto</button></div>
   </div>
 
   <div class="barra-ferr">
@@ -99,11 +100,11 @@
 <datalist id="dlForn"></datalist>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611301325"></script>
-<script src="../../assets/js/ui.js?v=202611301325"></script>
-<script src="../../assets/js/padrao-descricao.js?v=202611301325"></script>
-<script src="../../assets/js/auth.js?v=202611301325"></script>
-<script src="../../assets/js/layout.js?v=202611301325"></script>
+<script src="../../assets/js/supabase.js?v=202611301406"></script>
+<script src="../../assets/js/ui.js?v=202611301406"></script>
+<script src="../../assets/js/padrao-descricao.js?v=202611301406"></script>
+<script src="../../assets/js/auth.js?v=202611301406"></script>
+<script src="../../assets/js/layout.js?v=202611301406"></script>
 <script>
 /* ===================== CONFIGURAÇÃO ===================== */
 /* "Origem" = como a peça chega na NOX (quem cadastra sabe olhando a peça, o desenho ou a nota de compra).
@@ -184,6 +185,8 @@ let visiveis = [], selecionados = new Set();
   podeEditar = ctx.pode('produtos', 'editar');
   document.getElementById('btnNovo').hidden = !podeEditar;
   document.getElementById('btnNovo').onclick = () => abrirProduto(null);
+  document.getElementById('btnKitIntake').hidden = !podeEditar;
+  document.getElementById('btnKitIntake').onclick = () => abrirKitIntake();
 
   ligarBusca('fBusca', desenhar);
   ligarPainelFiltros(document.getElementById('conteudo'), 'produtos', () => { preencherFiltros(); desenhar(); });
@@ -895,6 +898,7 @@ function abrirProduto(p) {
       ['#nfNome', '#nfCod', '#nfUn', '#nfFator', '#nfPreco', '#nfIpi', '#nfIcms', '#nfData', '#nfRef'].forEach(x => $(x).value = ''); $('#nfPref').checked = false; desenharForn();
     };
     $('#pGerar').onclick = async () => {
+      if ($('#pGrupo').value === 'Intake') return aviso('Kit intake: feche esta janela e use o botão "+ Novo kit intake" (o SKU sai sozinho)', true);
       const { data, error } = await db.rpc('produtos_proximo_codigo', { p_tipo: tipoSel(), p_grupo: $('#pGrupo').value || null });
       if (error || !data) return aviso('Este tipo não tem sequência automática; informe o código.', true);
       $('#pCodigo').value = data;
@@ -1054,6 +1058,94 @@ function abrirProduto(p) {
   };
   $('#mSalvar').onclick = () => salvar(false);
   $('#mRevisar').onclick = () => salvar(true);
+}
+
+/* ===================== NOVO KIT INTAKE (SKU automático, SQL 203) =====================
+   Quem cadastra informa só o carro/motor, se tem defletor e as versões de filtro.
+   O sistema escolhe o número (o mesmo em todas as versões) e monta SKU e descrição no padrão:
+   ITK / ITKF (filtro NOX) / ITKD (defletor) / ITKFD (filtro NOX + defletor) + nº + KN (filtro K&N). */
+async function abrirKitIntake() {
+  const { data: fams } = await db.rpc('intake_familias');
+  const m = abrirModal(`
+    <h2>Novo kit intake</h2>
+    ${!ctx.admin ? '<div class="aviso-dup" style="background:#fff4e5;color:#92400e;border-radius:8px;padding:8px 10px;font-size:12.5px;margin-bottom:8px">O cadastro vai para <b>aprovação do master</b>. O SKU é gerado pelo sistema — não precisa digitar.</div>' : ''}
+    <div class="grade-campos">
+      <div class="campo l4"><label>Carro / motor</label><input id="kiCarro" placeholder="Ex.: CHEVROLET SONIC 1.6 16V" autocomplete="off"></div>
+      <div class="campo l2"><label>Defletor</label><select id="kiDef"><option value="1">Com defletor</option><option value="0">Sem defletor</option></select></div>
+      <div class="campo l2"><label>É um carro novo?</label><select id="kiNum"><option value="">Sim — próximo número livre</option>
+        ${(fams || []).map(f => `<option value="${f.numero}">Não — acrescentar versão ao nº ${String(f.numero).padStart(3, '0')} · ${esc(f.descricao)}</option>`).join('')}</select></div>
+      <div class="campo l4"><label>Versões que vão ser vendidas</label>
+        <div style="display:flex;gap:18px;flex-wrap:wrap;padding-top:4px">
+          <label class="chk"><input type="checkbox" class="kiV" value="sem" checked> Sem filtro</label>
+          <label class="chk"><input type="checkbox" class="kiV" value="nox" checked> Com filtro NOX</label>
+          <label class="chk"><input type="checkbox" class="kiV" value="kn" checked> Com filtro K&amp;N</label></div></div>
+    </div>
+    <div id="kiParecido"></div>
+    <div class="secao">SKUs que serão criados · anexe a foto de cada versão</div>
+    <table class="lista-mini"><tbody id="kiPrevia"><tr><td class="sub">Informe o carro / motor.</td></tr></tbody></table>
+    <div class="acoes" style="margin-top:18px"><button class="btn" id="kiFechar">Cancelar</button><button class="btn primario" id="kiSalvar" disabled>Cadastrar</button></div>`);
+  m.querySelector('.modal').classList.add('produto');
+  const $ = s => m.querySelector(s), fotos = {};
+  let previa = [], seq = 0, tempo;
+  const params = () => ({ p_carro: $('#kiCarro').value, p_defletor: $('#kiDef').value === '1',
+    p_versoes: [...m.querySelectorAll('.kiV:checked')].map(x => x.value), p_numero: $('#kiNum').value ? Number($('#kiNum').value) : null });
+  const desenhar = () => {
+    const novos = previa.filter(r => r.situacao === 'novo');
+    $('#kiPrevia').innerHTML = previa.map(r => `<tr>
+      <td class="cod" style="white-space:nowrap"><b>${esc(r.codigo)}</b></td><td>${esc(r.descricao)}</td>
+      <td style="text-align:right;white-space:nowrap">${r.situacao === 'novo'
+        ? `<label class="btn fino" style="cursor:pointer">${fotos[r.codigo] ? '✓ ' + esc(fotos[r.codigo].name.slice(0, 22)) : 'Anexar foto'}<input type="file" accept="image/*" data-foto="${esc(r.codigo)}" hidden></label>`
+        : '<span class="tg neutro">já existe</span>'}</td></tr>`).join('') || '<tr><td class="sub">Nada a criar.</td></tr>';
+    $('#kiSalvar').disabled = !novos.length;
+    m.querySelectorAll('[data-foto]').forEach(i => i.onchange = () => { const f = i.files[0]; if (f) { fotos[i.dataset.foto] = f; desenhar(); } });
+  };
+  const atualizar = async () => {
+    const p = params(), meu = ++seq;
+    if (p.p_carro.trim().length < 3 || !p.p_versoes.length) { previa = []; $('#kiPrevia').innerHTML = `<tr><td class="sub">${p.p_versoes.length ? 'Informe o carro / motor.' : 'Marque ao menos uma versão.'}</td></tr>`; $('#kiSalvar').disabled = true; return; }
+    const [{ data, error }, par] = await Promise.all([db.rpc('produtos_kit_intake', p),
+      p.p_numero ? { data: [] } : db.rpc('produtos_parecidos', { p_descricao: 'INTAKE ' + p.p_carro, p_tipo: 'acabado', p_ignorar: null })]);
+    if (meu !== seq) return;   // já digitou outra coisa
+    if (error) { previa = []; $('#kiPrevia').innerHTML = `<tr><td style="color:var(--erro)">${esc(error.message)}</td></tr>`; $('#kiSalvar').disabled = true; return; }
+    previa = data || []; desenhar();
+    const pr = (par.data || []).filter(x => /^ITK/i.test(x.codigo || ''));
+    $('#kiParecido').innerHTML = pr.length ? `<div class="aviso-dup" style="margin-top:10px"><b>Atenção:</b> já existe intake parecido — se for o mesmo carro, escolha "acrescentar versão" no campo acima:<br>${pr.slice(0, 6).map(x => `${esc(x.codigo)} · ${esc(x.descricao)}${x.situacao === 'inativo' ? ' (inativo)' : ''}`).join('<br>')}</div>` : '';
+  };
+  const agendar = () => { clearTimeout(tempo); tempo = setTimeout(atualizar, 350); };
+  $('#kiCarro').addEventListener('input', agendar);
+  ['#kiDef', '#kiNum'].forEach(s => $(s).addEventListener('change', atualizar));
+  m.querySelectorAll('.kiV').forEach(c => c.addEventListener('change', atualizar));
+  $('#kiNum').addEventListener('change', () => {   // acrescentar versão: traz o carro do intake escolhido
+    const f = (fams || []).find(x => String(x.numero) === $('#kiNum').value);
+    if (f && !$('#kiCarro').value.trim()) $('#kiCarro').value = f.descricao.replace(/^INTAKE\s+/i, '').replace(/\s*(\+\s*DEFLETOR)?\s*-\s*(SEM FILTRO|FILTRO.*|RS|KN)$/i, '').trim();
+    if (f) $('#kiDef').value = /ITKF?D\d/i.test(f.skus) ? '1' : '0';
+    atualizar();
+  });
+  $('#kiFechar').onclick = () => m.remove();
+  setTimeout(() => $('#kiCarro').focus(), 50);
+
+  $('#kiSalvar').onclick = async () => {
+    const novos = previa.filter(r => r.situacao === 'novo');
+    const falta = novos.filter(r => !fotos[r.codigo]);
+    if (falta.length) return aviso('Anexe a foto de: ' + falta.map(r => r.codigo).join(', '), true);
+    $('#kiSalvar').disabled = true;
+    const { data, error } = await db.rpc('produtos_kit_intake', { ...params(), p_criar: true });
+    if (error) { $('#kiSalvar').disabled = false; return aviso('Não salvou: ' + error.message, true); }
+    let errosFoto = [];
+    const versao = c => c.replace(/\d+/, '#');   // se outro cadastro pegou o número antes, casa a foto pela versão (ITKFD#KN…)
+    for (const r of (data || []).filter(x => x.produto_id)) {
+      const foto = fotos[r.codigo] || fotos[previa.find(x => versao(x.codigo) === versao(r.codigo))?.codigo];
+      if (!foto) { errosFoto.push(r.codigo); continue; }
+      const limpo = foto.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9._-]+/gi, '_');
+      const caminho = `${r.produto_id}/${Date.now()}_${limpo}`;
+      const up = await db.storage.from('produtos').upload(caminho, foto, { contentType: foto.type || undefined });
+      const ins = up.error ? up : await db.from('produto_arquivos').insert({ produto_id: r.produto_id, tipo: 'foto', nome: foto.name, caminho, mime: foto.type || null, tamanho: foto.size, principal: true });
+      if (ins.error) errosFoto.push(r.codigo);
+    }
+    m.remove(); carregar();
+    const cods = (data || []).filter(x => x.produto_id).map(x => x.codigo).join(', ');
+    if (errosFoto.length) aviso(`Cadastrado (${cods}), mas a foto não subiu em: ${errosFoto.join(', ')} — abra o cadastro e anexe de novo`, true);
+    else aviso('Cadastrado: ' + cods);
+  };
 }
 </script>
 </body>
