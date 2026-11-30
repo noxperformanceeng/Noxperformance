@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guias e vencimentos · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611301545">
+<style>
+  .barra-ferr .ferr select { width: auto; padding: 6px 10px; font-size: 13px; }
+  tr.mes td { background: var(--fundo); font-weight: 650; font-size: 12.5px; text-transform: uppercase; letter-spacing: .03em; color: var(--texto-suave); padding-top: 10px; }
+  tr.mes td span { float: right; text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--texto); }
+  .desc { max-width: 380px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--texto-suave); font-size: 12.5px; }
+  .guia a { display: inline-block; font-size: 12px; margin-right: 6px; white-space: nowrap; }
+  .revisar { display: inline-block; background: #fff4d6; color: #7a5600; border-radius: 10px; padding: 0 7px; font-size: 11px; margin-left: 4px; white-space: nowrap; }
+  .tipo { font-size: 12px; color: var(--texto-suave); }
+  .alerta-box { border-left: 4px solid #e0a100; margin-bottom: 18px; }
+  .alerta-box h2 { font-size: 14.5px; margin: 0; padding: 12px 14px 4px; display: flex; gap: 6px; align-items: center; }
+  .alerta-box p { margin: 0; padding: 0 14px 8px; font-size: 12.5px; color: var(--texto-suave); }
+</style>
+</head>
+<body data-modulo="fiscal" data-titulo="Guias e vencimentos" data-empresa="sim">
+<main id="conteudo">
+  <div class="cab-tela"><div><h1>Guias e vencimentos</h1>
+    <p class="sub">Todas as guias de imposto do contas a pagar (DAS, DARF, DARE, GNRE, parcelas de parcelamento e cotas de IRPJ/CSLL), com a situação e o PDF da guia no Drive. A guia continua sendo lançada e paga pelo contas a pagar; esta tela só mostra.</p></div>
+  </div>
+  <div class="barra-ferr">
+    <div class="periodo"><div><label for="fDe">De</label><input type="month" id="fDe"></div><div><label for="fAte">Até</label><input type="month" id="fAte"></div></div>
+    <div class="ferr">
+      <select id="fTipo" title="Tipo"><option value="">Todos os tipos</option><option>Guia do mês</option><option>Parcelamento</option><option>Cota trimestral</option></select>
+      <select id="fSit" title="Situação"><option value="">Todas as situações</option><option value="pendente">Em aberto + vencidas</option><option value="vencido">Vencidas</option><option value="aberto">A vencer</option><option value="pago">Pagas</option></select>
+      <select id="fTrib" title="Imposto"><option value="">Todos os impostos</option></select>
+      <input id="fBusca" class="busca" placeholder="Buscar na descrição…">
+      <span id="rel"></span>
+    </div>
+  </div>
+  <div id="kpis" class="kpis"></div>
+  <div id="semTitulo"></div>
+  <div class="cartao tabela-rolagem"><table><thead><tr><th>Vencimento</th><th>Empresa</th><th>Imposto</th><th>Tipo</th><th>Parcela</th><th>Descrição no contas a pagar</th><th class="num">Valor</th><th>Situação</th><th>Guia (PDF)</th></tr></thead>
+    <tbody id="corpo"><tr><td colspan="9" class="vazio">Carregando…</td></tr></tbody></table></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/js/supabase.js?v=202611301545"></script>
+<script src="../../assets/js/ui.js?v=202611301545"></script>
+<script src="../../assets/js/auth.js?v=202611301545"></script>
+<script src="../../assets/js/layout.js?v=202611301545"></script>
+<script>
+/* Fiscal › Guias e vencimentos: lê fiscal_guias e fiscal_guias_sem_titulo (rpc, SQL 206). Só leitura. */
+const $ = s => document.querySelector(s);
+const R$ = v => v == null ? '' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const DRIVE = id => `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`;
+const SIT = { pago: ['ok', 'Paga'], aberto: ['aguardando', 'A vencer'], vencido: ['erro', 'Vencida'] };
+let CTX, LINHAS = [], SEM = [];
+const nomeEmp = id => { const e = CTX.empresas.find(x => x.id === id); return e ? curtoEmpresa(e) : ''; };
+const mesIso = (d, n) => { const x = new Date(d.getFullYear(), d.getMonth() + n, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; };
+const fimMes = m => { const [a, b] = m.split('-').map(Number); return new Date(a, b, 0).toISOString().slice(0, 10); };
+
+async function carregar() {
+  if (!$('#fDe').value) { $('#fDe').value = mesIso(new Date(), -1); $('#fAte').value = mesIso(new Date(), 2); }
+  const [g, s] = await Promise.all([
+    db.rpc('fiscal_guias', { p_desde: $('#fDe').value + '-01', p_ate: fimMes($('#fAte').value) }),
+    db.rpc('fiscal_guias_sem_titulo')]);
+  if (g.error) { $('#corpo').innerHTML = `<tr><td colspan="9" class="vazio">${esc(g.error.message)}</td></tr>`; return; }
+  LINHAS = g.data || []; SEM = s.data || [];
+  const fT = $('#fTrib'), atual = fT.value, tribs = [...new Set(LINHAS.map(x => x.tributo))].sort();
+  fT.innerHTML = '<option value="">Todos os impostos</option>' + tribs.map(t => `<option${t === atual ? ' selected' : ''}>${esc(t)}</option>`).join('');
+  desenhar();
+}
+
+function filtradas() {
+  const tipo = $('#fTipo').value, sit = $('#fSit').value, trib = $('#fTrib').value, q = semAcento($('#fBusca').value.trim().toLowerCase());
+  return LINHAS.filter(x => (!CTX.empresa || x.empresa_id === CTX.empresa) && (!tipo || x.tipo === tipo) && (!trib || x.tributo === trib)
+    && (!sit || (sit === 'pendente' ? x.situacao !== 'pago' : x.situacao === sit))
+    && (!q || semAcento(`${x.descricao} ${x.tributo} ${x.parcelamento || ''}`.toLowerCase()).includes(q)));
+}
+
+function desenhar() {
+  const xs = filtradas(), hoje = new Date().toISOString().slice(0, 10), em30 = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
+  const soma = a => a.reduce((t, x) => t + Number(x.situacao === 'pago' ? (x.valor_pago ?? x.valor) : x.valor || 0), 0);
+  const venc = xs.filter(x => x.situacao === 'vencido'), prox = xs.filter(x => x.situacao === 'aberto' && x.vencimento <= em30), pagas = xs.filter(x => x.situacao === 'pago');
+  const sem = SEM.filter(x => !CTX.empresa || x.empresa_id === CTX.empresa), revisar = xs.filter(x => !x.categoria_ok);
+  const k = (tit, valor, ctx, alerta) => `<div class="kpi"><div class="kpi-tit">${tit}</div><div class="kpi-valor${alerta ? ' alerta-txt' : ''}">${valor}</div><div class="kpi-ctx">${ctx}</div></div>`;
+  $('#kpis').innerHTML = k('Vencidas sem baixa', R$(soma(venc)), `${venc.length} guia(s) no período`, venc.length)
+    + k('A vencer em 30 dias', R$(soma(prox)), `${prox.length} guia(s) até ${dataBR(em30 + 'T12:00')}`)
+    + k('Pagas no período', R$(soma(pagas)), `${pagas.length} guia(s)`)
+    + k('Para conferir', String(sem.length + revisar.length), `${sem.length} guia(s) da contabilidade fora do contas a pagar · ${revisar.length} com categoria a revisar`, sem.length);
+  $('#semTitulo').innerHTML = sem.length ? `<div class="cartao alerta-box"><h2>${icone('alerta', 16)} Guias que a contabilidade mandou e que não estão no contas a pagar</h2>
+    <p>Lance no contas a pagar para não esquecer de pagar (ou confira se foi lançada com outro vencimento).</p>
+    <div class="tabela-rolagem" style="max-height:220px"><table><thead><tr><th>Vencimento</th><th>Empresa</th><th>Guia</th><th>Chegou em</th></tr></thead><tbody>
+    ${sem.map(x => `<tr><td class="nw"><b>${dataBR(x.vencimento + 'T12:00')}</b></td><td>${etiquetaEmpresa(x.empresa_id, nomeEmp(x.empresa_id))}</td>
+      <td class="guia">${x.drive_id ? `<a href="${DRIVE(x.drive_id)}" target="_blank" rel="noopener">${esc(x.nome)}</a>` : esc(x.nome)}</td><td class="nw">${dataBR(x.recebido_em)}</td></tr>`).join('')}
+    </tbody></table></div></div>` : '';
+  if (!xs.length) { $('#corpo').innerHTML = '<tr><td colspan="9" class="vazio">Nenhuma guia com esses filtros.</td></tr>'; return; }
+  let html = '', mes = '';
+  for (const x of xs) {
+    const m = x.vencimento.slice(0, 7);
+    if (m !== mes) {
+      mes = m; const doMes = xs.filter(y => y.vencimento.startsWith(m));
+      html += `<tr class="mes"><td colspan="9">${MESES[Number(m.slice(5)) - 1]} de ${m.slice(0, 4)} <span>${doMes.length} guia(s) · ${R$(doMes.reduce((t, y) => t + Number(y.valor || 0), 0))}</span></td></tr>`;
+    }
+    const [cls, rot] = SIT[x.situacao] || ['', x.situacao];
+    html += `<tr><td class="nw"><b>${dataBR(x.vencimento + 'T12:00')}</b></td><td>${etiquetaEmpresa(x.empresa_id, nomeEmp(x.empresa_id))}</td>
+      <td class="nw"><b>${esc(x.tributo)}</b>${x.categoria_ok ? '' : `<span class="revisar" title="Categoria no contas a pagar: ${esc(x.categoria || 'sem categoria')}. ${x.tipo === 'Parcelamento' ? 'Parcela de parcelamento deveria estar no grupo Parcelamento de impostos (não entra no imposto do mês).' : ''}">categoria a revisar</span>`}</td>
+      <td class="tipo nw" title="${esc(x.parcelamento || '')}">${esc(x.tipo)}</td><td class="nw">${esc(x.parcela || '')}</td>
+      <td><div class="desc" title="${esc(x.descricao)}">${esc(x.descricao)}</div></td>
+      <td class="num">${R$(x.valor)}</td>
+      <td class="nw"><span class="selo ${cls}">${rot}</span>${x.data_pagamento ? `<small class="sub2"> em ${dataBR(x.data_pagamento + 'T12:00')}</small>` : ''}</td>
+      <td class="guia">${(x.documentos || []).map(d => `<a href="${DRIVE(d.drive_id)}" target="_blank" rel="noopener" title="${esc(d.nome)}">PDF</a>`).join('') || '<span class="sub">—</span>'}</td></tr>`;
+  }
+  $('#corpo').innerHTML = html;
+}
+
+(async () => {
+  CTX = await iniciarTela(); if (!CTX) return;
+  ['#fDe', '#fAte'].forEach(s => $(s).onchange = carregar);
+  ['#fTipo', '#fSit', '#fTrib'].forEach(s => $(s).onchange = desenhar);
+  ligarBusca($('#fBusca'), desenhar);
+  window.addEventListener('empresa', desenhar);
+  botoesRelatorio('rel', () => ({ titulo: 'Guias de impostos', arquivo: 'guias-impostos',
+    colunas: ['Vencimento', 'Empresa', 'Imposto', 'Tipo', 'Parcela', 'Parcelamento', 'Descrição', 'Valor', 'Situação', 'Pago em', 'Categoria', 'Guia no Drive'],
+    linhas: filtradas().map(x => [dataBR(x.vencimento + 'T12:00'), nomeEmp(x.empresa_id), x.tributo, x.tipo, x.parcela || '', x.parcelamento || '', x.descricao,
+      Number(x.valor), (SIT[x.situacao] || [, x.situacao])[1], x.data_pagamento ? dataBR(x.data_pagamento + 'T12:00') : '', x.categoria || '',
+      (x.documentos || []).map(d => DRIVE(d.drive_id)).join(' ')]) }));
+  await carregar();
+})();
+</script>
+</body>
+</html>

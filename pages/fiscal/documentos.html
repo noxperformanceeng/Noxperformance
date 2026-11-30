@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Documentos da contabilidade · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611301545">
+<style>
+  .barra-ferr .ferr select { width: auto; padding: 6px 10px; font-size: 13px; }
+  .pastas { display: flex; flex-wrap: wrap; gap: 8px; margin: -6px 0 14px; font-size: 13px; }
+  .pastas a { background: var(--superficie); border: 1px solid var(--linha); border-radius: 8px; padding: 5px 10px; text-decoration: none; }
+  .orig { font-size: 11.5px; color: var(--texto-suave); max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body data-modulo="fiscal" data-titulo="Documentos da contabilidade" data-empresa="sim">
+<main id="conteudo">
+  <div class="cab-tela"><div><h1>Documentos da contabilidade</h1>
+    <p class="sub">Tudo que chegou da contabilidade (portal Onvio e e-mails da Tributo Certo): guias, demonstrativos, extratos do Simples, relatórios. Cada um já está salvo no Google Drive, na pasta da empresa e do mês.</p></div>
+  </div>
+  <div class="pastas" id="pastas"></div>
+  <div class="barra-ferr"><div></div>
+    <div class="ferr">
+      <select id="fAno" title="Ano de chegada"></select>
+      <select id="fOrig" title="Origem"><option value="">Onvio e e-mail</option><option value="onvio">Só Onvio</option><option value="email">Só e-mail</option></select>
+      <input id="fBusca" class="busca" placeholder="Buscar pelo nome (DAS, PGDAS, ICMS…)">
+      <span id="rel"></span>
+    </div>
+  </div>
+  <div class="cartao tabela-rolagem"><table><thead><tr><th>Chegou em</th><th>Empresa</th><th>Competência</th><th>Documento</th><th class="num">Tamanho</th><th>Drive</th></tr></thead>
+    <tbody id="corpo"><tr><td colspan="6" class="vazio">Carregando…</td></tr></tbody></table></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/js/supabase.js?v=202611301545"></script>
+<script src="../../assets/js/ui.js?v=202611301545"></script>
+<script src="../../assets/js/auth.js?v=202611301545"></script>
+<script src="../../assets/js/layout.js?v=202611301545"></script>
+<script>
+/* Fiscal › Documentos da contabilidade: lista documentos_contabeis (SQL 165), preenchida pela tarefa automática
+   que lê o Onvio e os e-mails da contabilidade e salva no Drive. Só leitura. */
+const $ = s => document.querySelector(s);
+const DRIVE = id => `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`;
+const PASTA = id => `https://drive.google.com/drive/folders/${id}`;
+// pastas de impostos no Drive (os ids não mudam quando a pasta é movida ou renomeada)
+const PASTAS = [['Impostos e guias (todas)', '1njo6uEuqwZb_SwIYOgglnLWIrQpnjxAY'], ['NOX 30', '1uoIiRG228oaBlf5u1h4kdEHT-C6xBTPG'], ['NOX 37', '1fUQuLhW1LR7EXK3pZYRz39B6IHDZ6MvV']];
+let CTX, DOCS = [];
+const nomeEmp = id => { const e = CTX.empresas.find(x => x.id === id); return e ? curtoEmpresa(e) : ''; };
+const kb = n => n == null ? '' : n > 1048576 ? (n / 1048576).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' MB' : Math.round(n / 1024) + ' KB';
+const comp = c => c ? c.slice(5, 7) + '/' + c.slice(0, 4) : '';
+
+async function carregar() {
+  const fA = $('#fAno'); if (!fA.options.length) { const a = new Date().getFullYear(); fA.innerHTML = [a, a - 1].map(x => `<option>${x}</option>`).join(''); }
+  const ano = Number(fA.value);
+  const { data, error } = await db.from('documentos_contabeis')
+    .select('id, origem, origem_id, empresa_id, competencia, nome_original, nome_padrao, tamanho, drive_id, recebido_em')
+    .gte('recebido_em', `${ano}-01-01`).lt('recebido_em', `${ano + 1}-01-01`).order('recebido_em', { ascending: false });
+  if (error) { $('#corpo').innerHTML = `<tr><td colspan="6" class="vazio">${esc(error.message)}</td></tr>`; return; }
+  DOCS = data || []; desenhar();
+}
+
+function filtrados() {
+  const o = $('#fOrig').value, q = semAcento($('#fBusca').value.trim().toLowerCase());
+  return DOCS.filter(d => (!CTX.empresa || d.empresa_id === CTX.empresa) && (!o || (o === 'email') === /^email/i.test(d.origem_id || ''))
+    && (!q || semAcento(`${d.nome_padrao || ''} ${d.nome_original}`.toLowerCase()).includes(q)));
+}
+
+function desenhar() {
+  const xs = filtrados();
+  $('#corpo').innerHTML = xs.length ? xs.map(d => `<tr><td class="nw">${dataBR(d.recebido_em)}</td>
+      <td>${d.empresa_id ? etiquetaEmpresa(d.empresa_id, nomeEmp(d.empresa_id)) : ''}</td><td class="nw">${comp(d.competencia)}</td>
+      <td><b>${esc(d.nome_padrao || d.nome_original)}</b>${d.nome_padrao && d.nome_padrao !== d.nome_original ? `<div class="orig" title="${esc(d.nome_original)}">original: ${esc(d.nome_original)}</div>` : ''}</td>
+      <td class="num">${kb(d.tamanho)}</td>
+      <td class="nw">${d.drive_id ? `<a href="${DRIVE(d.drive_id)}" target="_blank" rel="noopener">abrir</a>` : '<span class="selo aguardando">indo para o Drive</span>'}</td></tr>`).join('')
+    : '<tr><td colspan="6" class="vazio">Nenhum documento com esses filtros.</td></tr>';
+}
+
+(async () => {
+  CTX = await iniciarTela(); if (!CTX) return;
+  $('#pastas').innerHTML = 'Pastas no Drive: ' + PASTAS.map(([n, id]) => `<a href="${PASTA(id)}" target="_blank" rel="noopener">${esc(n)}</a>`).join('');
+  $('#fAno').onchange = carregar; $('#fOrig').onchange = desenhar;
+  ligarBusca($('#fBusca'), desenhar);
+  window.addEventListener('empresa', desenhar);
+  botoesRelatorio('rel', () => ({ titulo: 'Documentos da contabilidade', arquivo: 'documentos-contabilidade',
+    colunas: ['Chegou em', 'Empresa', 'Competência', 'Documento', 'Nome original', 'Link no Drive'],
+    linhas: filtrados().map(d => [dataBR(d.recebido_em), nomeEmp(d.empresa_id), comp(d.competencia), d.nome_padrao || d.nome_original, d.nome_original, d.drive_id ? DRIVE(d.drive_id) : '']) }));
+  await carregar();
+})();
+</script>
+</body>
+</html>

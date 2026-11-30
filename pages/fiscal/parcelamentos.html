@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parcelamentos · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611301545">
+</head>
+<body data-modulo="fiscal" data-titulo="Parcelamentos" data-empresa="sim">
+<main id="conteudo"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/js/supabase.js?v=202611301545"></script>
+<script src="../../assets/js/ui.js?v=202611301545"></script>
+<script src="../../assets/js/auth.js?v=202611301545"></script>
+<script src="../../assets/js/layout.js?v=202611301545"></script>
+<script src="../../assets/js/cadastro.js?v=202611301545"></script>
+<script>
+/* Fiscal › Parcelamentos: cadastro de cada parcelamento de imposto (SQL 206). As parcelas pagas / em aberto vêm do
+   contas a pagar, pelos títulos cuja descrição tem o "texto que identifica" (fiscal_parcelamentos_resumo). */
+let RES = new Map();
+const R$ = v => v == null ? '' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const res = r => RES.get(r.id) || {};
+const pagasTxt = r => { const x = res(r); if (!x.titulos) return ''; const n = x.ultima_parcela_paga || x.pagas; return `${n}${r.parcelas ? ' de ' + r.parcelas : ''}`; };
+const faltam = r => { const x = res(r); const n = x.ultima_parcela_paga || x.pagas || 0; return r.parcelas ? Math.max(r.parcelas - n, 0) : null; };
+const saldoContrato = r => { const f = faltam(r); return f != null && r.valor_parcela ? f * Number(r.valor_parcela) : null; };
+
+montarCadastro({
+  tabela: 'fiscal_parcelamentos', modulo: 'fiscal', titulo: 'Parcelamentos', singular: 'parcelamento', plural: 'parcelamentos',
+  subtitulo: 'Cada parcelamento de imposto (Receita Federal, PGFN, SEFAZ, PGE). As parcelas pagas e em aberto vêm do contas a pagar, pelo texto que aparece na descrição das parcelas.',
+  dicaBusca: 'imposto, órgão, nº do termo…', ordem: 'empresa_id', revisao: false, porEmpresa: true,
+  abas: { campo: 'situacao', padrao: 'ativo', opcoes: [{ v: 'ativo', n: 'Ativos' }, { v: 'quitado', n: 'Quitados' }, { v: 'rescindido', n: 'Rescindidos' }, { v: '', n: 'Todos' }] },
+  campos: [
+    { id: 'tributo', label: 'Imposto', obrig: true, lista: true, maiusculo: true, lista_sugestoes: ['SIMPLES NACIONAL', 'ICMS', 'IRPJ', 'CSLL', 'PIS', 'COFINS', 'INSS'] },
+    { id: 'empresa_id', label: 'Empresa', tipo: 'empresa', obrig: true, lista: true },
+    { id: 'orgao', label: 'Órgão', obrig: true, lista: true, maiusculo: true, lista_sugestoes: ['RECEITA FEDERAL', 'PGFN', 'SEFAZ-SP', 'PGE-SP', 'PREFEITURA'] },
+    { id: 'numero', label: 'Nº do termo / processo', lista: true, maiusculo: true },
+    { id: 'situacao', label: 'Situação', tipo: 'select', opcoes: [{ v: 'ativo', n: 'Ativo' }, { v: 'quitado', n: 'Quitado' }, { v: 'rescindido', n: 'Rescindido' }], obrig: true, padrao: 'ativo' },
+    { id: 'data_adesao', label: 'Data da adesão', tipo: 'data' },
+    { id: 'parcelas', label: 'Nº de parcelas', tipo: 'numero' },
+    { id: 'valor_parcela', label: 'Valor da parcela', tipo: 'moeda', lista: true },
+    { id: 'valor_entrada', label: 'Entrada', tipo: 'moeda' },
+    { id: 'valor_total', label: 'Valor consolidado na adesão', tipo: 'moeda' },
+    { id: 'identificador', label: 'Texto que identifica as parcelas no contas a pagar', col: 4,
+      ajuda: 'Um trecho que aparece na descrição de todas as parcelas no contas a pagar (ex.: o nº do termo 50164812). Variações separadas por | (barra vertical).' },
+    { id: 'link_contrato', label: 'Link do termo / contrato no Drive', col: 4, placeholder: 'https://drive.google.com/…' },
+    { id: 'descricao', label: 'Do que é a dívida', tipo: 'textarea', col: 4, placeholder: 'ex.: ICMS de jan, fev, mar, mai e jun/2026' },
+    { id: 'observacoes', label: 'Observações', tipo: 'textarea', col: 4 }
+  ],
+  subtituloLinha: r => r.descricao,
+  async carregarExtra() {
+    const { data } = await db.rpc('fiscal_parcelamentos_resumo');
+    RES = new Map((data || []).map(x => [x.parcelamento_id, x]));
+    return {};
+  },
+  colunasExtras: [
+    { label: 'Pagas', texto: pagasTxt, html: r => { const x = res(r); return x.titulos ? `<b>${esc(pagasTxt(r))}</b>${x.vencidas ? ` <span class="selo erro">${x.vencidas} vencida(s)</span>` : ''}` : '<span class="sub" title="Nenhum título do contas a pagar com o texto que identifica">sem títulos ligados</span>'; } },
+    { label: 'Próxima parcela', texto: r => res(r).proxima_venc ? dataBR(res(r).proxima_venc + 'T12:00') : '', html: r => { const x = res(r); return x.proxima_venc ? `<span class="nw">${dataBR(x.proxima_venc + 'T12:00')}</span> <small class="sub2">${R$(x.proxima_valor)}</small>` : ''; } },
+    { label: 'Falta pagar (pelo contrato)', texto: r => saldoContrato(r) ?? '', html: r => { const s = saldoContrato(r); return s == null ? '' : `<span class="nw">${R$(s)}</span> <small class="sub2">${faltam(r)} parcela(s)</small>`; } },
+    { label: 'Lançado no contas a pagar', texto: r => res(r).saldo ?? '', html: r => { const x = res(r); return x.titulos ? `<span class="nw">${R$(x.saldo)}</span> <small class="sub2">${x.em_aberto} em aberto, até ${x.ultima_venc ? dataBR(x.ultima_venc + 'T12:00') : '—'}</small>` : ''; } },
+    { label: 'Termo', texto: r => r.link_contrato || '', html: r => r.link_contrato ? `<a href="${esc(r.link_contrato)}" target="_blank" rel="noopener">abrir</a>` : '<span class="sub">—</span>' }
+  ],
+  textoBuscaExtra: r => `${r.descricao || ''} ${r.identificador || ''}`,
+  secaoExtra: r => { const x = res(r); return `<div class="secao">No contas a pagar</div><div class="info">${x.titulos
+      ? `<div>${x.titulos} parcela(s) lançada(s): <b>${x.pagas} paga(s)</b> (${R$(x.valor_pago)}), <b>${x.em_aberto} em aberto</b> (${R$(x.saldo)})${x.vencidas ? `, <b style="color:var(--erro)">${x.vencidas} vencida(s)</b>` : ''}.</div>
+         <div>Última parcela paga: ${x.ultima_parcela_paga || '—'}${r.parcelas ? ' de ' + r.parcelas : ''}${x.ultima_paga ? ' (venc. ' + dataBR(x.ultima_paga + 'T12:00') + ')' : ''}. Lançadas até ${x.ultima_venc ? dataBR(x.ultima_venc + 'T12:00') : '—'}.</div>`
+      : '<div>Nenhum título do contas a pagar tem o texto que identifica. Confira o campo acima.</div>'}
+    <div class="sub">As guias de cada parcela aparecem em Fiscal › Guias e vencimentos (tipo Parcelamento).</div></div>`; },
+  validar: d => { if (d.identificador) { try { new RegExp(d.identificador, 'i'); } catch { return 'O texto que identifica tem um caractere especial inválido'; } } return null; },
+  chaveHistorico: r => `${r.tributo} ${r.numero || ''}`,
+  tituloRegistro: r => `${r.tributo} · ${r.orgao}${r.numero ? ' · ' + r.numero : ''}`
+});
+</script>
+</body>
+</html>

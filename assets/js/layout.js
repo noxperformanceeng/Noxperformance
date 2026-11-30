@@ -7,7 +7,7 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202611301516';
+const VERSAO_TELAS = '202611301545';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
@@ -66,12 +66,17 @@ const MENU = [
     { id: 'despesas',      nome: 'Despesas sem pedido', arquivo: 'pages/financeiro/despesas.html', desc: 'Lançamentos avulsos com aprovação' },
     { id: 'fluxo',         nome: 'Fluxo de caixa',    arquivo: 'pages/financeiro/fluxo-caixa.html', desc: 'Saldo previsto por dia' },
     { id: 'conciliacao',   nome: 'Extratos e conciliação', arquivo: 'pages/financeiro/conciliacao.html', desc: 'Mercado Pago e bancos' },
-    { id: 'impostos',      nome: 'Impostos',          arquivo: 'pages/financeiro/impostos.html', desc: '% de imposto de cada empresa por mês' },
     { id: 'ind_financeiro', nome: 'Indicadores financeiros', arquivo: null, desc: 'Resultado do mês (DRE)' },
     { id: 'contas_bancarias', nome: 'Contas bancárias', arquivo: 'pages/financeiro/contas-bancarias.html', sub: 'Configurações' },
     { id: 'categorias_fin', nome: 'Categorias financeiras', arquivo: 'pages/cadastros/categorias-financeiras.html', sub: 'Configurações' },
     { id: 'condicoes_pagamento', nome: 'Formas de pagamento', arquivo: 'pages/financeiro/formas-pagamento.html', sub: 'Configurações' },
     { id: 'condicoes_pagamento', nome: 'Condições de pagamento', arquivo: 'pages/financeiro/condicoes-pagamento.html', sub: 'Configurações' }
+  ]},
+  { grupo: 'Fiscal', slug: 'fiscal', icone: 'fiscal', itens: [
+    { id: 'fiscal',        nome: 'Guias e vencimentos', arquivo: 'pages/fiscal/guias.html', desc: 'DAS, DARF, DARE, parcelas e cotas, pagas e em aberto' },
+    { id: 'fiscal',        nome: 'Parcelamentos',      arquivo: 'pages/fiscal/parcelamentos.html', desc: 'Termos, parcelas pagas e o que falta' },
+    { id: 'fiscal',        nome: 'Documentos da contabilidade', arquivo: 'pages/fiscal/documentos.html', desc: 'Guias, demonstrativos e relatórios no Drive' },
+    { id: 'impostos',      nome: 'Impostos do mês',    arquivo: 'pages/financeiro/impostos.html', desc: '% de imposto de cada empresa por mês' }
   ]},
   { grupo: 'RH', slug: 'rh', icone: 'pessoas', itens: [
     { id: 'funcionarios',  nome: 'Colaboradores',     arquivo: 'pages/cadastros/funcionarios.html', sub: 'Pessoas', desc: 'Cadastro e histórico' },
