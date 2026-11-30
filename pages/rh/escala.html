@@ -6,7 +6,7 @@
 <title>Escala · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611300044">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611300913">
 <style>
   .cab-tela .acoes-cab { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .cab-tela input[type=month] { width: 150px; padding: 6px 8px; }
@@ -30,12 +30,12 @@
 <body data-modulo="escala" data-titulo="Escala" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611300044"></script>
-<script src="../../assets/js/ui.js?v=202611300044"></script>
-<script src="../../assets/js/auth.js?v=202611300044"></script>
-<script src="../../assets/js/layout.js?v=202611300044"></script>
-<script src="../../assets/js/cadastro.js?v=202611300044"></script>
-<script src="../../assets/js/rh.js?v=202611300044"></script>
+<script src="../../assets/js/supabase.js?v=202611300913"></script>
+<script src="../../assets/js/ui.js?v=202611300913"></script>
+<script src="../../assets/js/auth.js?v=202611300913"></script>
+<script src="../../assets/js/layout.js?v=202611300913"></script>
+<script src="../../assets/js/cadastro.js?v=202611300913"></script>
+<script src="../../assets/js/rh.js?v=202611300913"></script>
 <script>
 /* =====================================================================
    Escala de trabalho
@@ -96,7 +96,7 @@ function desenhar() {
   }
   const ds = dias(), fs = visiveis();
   const cel = (f, d) => { const x = f ? diaDaEscala(f, d) : diaGeral(d);
-    return `<td class="d d-${x.tipo}${x.excecao ? ' d-exc' : ''}" data-f="${f?.id || ''}" data-d="${d}" title="${esc(x.excecao?.observacao || (x.h ? textoDia(x.h) : x.tipo))}">${SIGLA[x.tipo]}</td>`; };
+    return `<td class="d d-${x.tipo}${x.excecao ? ' d-exc' : ''}" data-f="${f?.id || ''}" data-d="${d}" title="${esc(x.excecao?.observacao || (x.feriado && !x.excecao ? 'Feriado: ' + x.feriado : '') || (x.h ? textoDia(x.h) : x.tipo))}">${SIGLA[x.tipo]}</td>`; };
   area.innerHTML = `<div class="legenda"><span><i class="d-trabalho"></i>T trabalho</span><span><i class="d-folga"></i>F folga</span><span><i class="d-feriado"></i>FE feriado</span><span><i class="d-compensacao"></i>C compensação</span><span><i class="d-exc" style="background:#fff"></i>alterado no dia</span></div>
     <div class="cartao tabela-rolagem"><table class="cal"><thead><tr><th class="nome">Funcionário</th>${ds.map(d => { const w = diaSemana(d);
       return `<th class="${w >= 6 ? 'fds' : ''}">${+d.slice(8)}<small>${'SSTQQSSD'[w]}</small></th>`; }).join('')}<th>Dias</th></tr></thead>
@@ -107,7 +107,8 @@ function desenhar() {
 // Linha "Todos": só mostra exceções gerais (feriado etc.); o resto é dia útil seg-sex
 function diaGeral(d) {
   const exc = EXCECOES.find(x => x.data === d && !x.funcionario_id && (!CTX.empresa || !x.empresa_id || x.empresa_id === CTX.empresa));
-  return { tipo: exc ? exc.tipo : diaSemana(d) >= 6 ? 'folga' : 'trabalho', excecao: exc };
+  const fer = feriado(d);   // calendário automático (rh.js)
+  return { tipo: exc ? exc.tipo : fer ? 'feriado' : diaSemana(d) >= 6 ? 'folga' : 'trabalho', excecao: exc, feriado: fer };
 }
 
 function editarDia(fid, d) {
