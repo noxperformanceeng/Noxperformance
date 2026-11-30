@@ -7,7 +7,7 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202611301406';
+const VERSAO_TELAS = '202611301423';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
@@ -25,8 +25,7 @@ const MENU = [
   ]},
   { grupo: 'Vendas', slug: 'vendas', icone: 'vendas', itens: [
     { id: 'pedidos',       nome: 'Pedidos de venda',  arquivo: 'pages/comercial/pedidos-venda.html', desc: 'Marketplaces, distribuidores e venda direta' },
-    { id: 'separacao',     nome: 'Expedição',          arquivo: 'pages/expedicao/separacao.html', desc: 'Separar e embalar as vendas' },
-    { id: 'clientes',      nome: 'Clientes',          arquivo: 'pages/cadastros/clientes.html', desc: 'Clientes finais e representantes' }
+    { id: 'separacao',     nome: 'Expedição',          arquivo: 'pages/expedicao/separacao.html', desc: 'Separar e embalar as vendas' }
   ]},
   { grupo: 'Marketplaces', slug: 'marketplaces', icone: 'loja', itens: [
     { id: 'painel_ml',     nome: 'Painel do Mercado Livre', arquivo: 'pages/comercial/painel-ml.html', desc: 'Vendas, visitas, ADS, curva ABC e avisos do analista' },
@@ -41,8 +40,6 @@ const MENU = [
     { id: 'cotacoes_compra', nome: 'Cotações de fornecedores', arquivo: 'pages/compras/cotacoes.html', desc: 'Comparar preços e prazos' },
     { id: 'compras',       nome: 'Pedidos de compra', arquivo: 'pages/compras/pedidos.html', desc: 'Aprovação, envio ao fornecedor e recebimento' },
     { id: 'notas',         nome: 'Notas fiscais de entrada', arquivo: 'pages/financeiro/notas-fiscais.html', desc: 'XML das notas ligado ao pedido' },
-    { id: 'fornecedores',  nome: 'Fornecedores',      arquivo: 'pages/cadastros/fornecedores.html', desc: 'Cadastro e histórico de preços' },
-    { id: 'compras',       nome: 'Serviços terceirizados', arquivo: 'pages/cadastros/servicos.html', desc: 'Usinagem, pintura, corte e dobra' },
     { id: 'compras',       nome: 'Histórico de compras do Tiny', arquivo: 'pages/compras/historico-tiny.html', desc: 'Ordens de compra antigas do Tiny (só consulta)' }
   ]},
   { grupo: 'Estoque', slug: 'estoque', icone: 'estoque', itens: [
@@ -50,9 +47,6 @@ const MENU = [
     { id: 'estoque',       nome: 'Posição de estoque', arquivo: 'pages/estoque/posicao.html', desc: 'Saldo por produto e local' },
     { id: 'inventario',    nome: 'Inventário',        arquivo: 'pages/estoque/inventario.html', desc: 'Contagem e ajuste do estoque' },
     { id: 'locais',        nome: 'Locais de estoque', arquivo: 'pages/cadastros/locais.html', desc: 'Prateleiras, Full e terceiros' },
-    { id: 'produtos',      nome: 'Produtos',          arquivo: 'pages/cadastros/produtos.html', desc: 'Cadastro com foto, tipo e categoria' },
-    { id: 'produtos',      nome: 'Grupos de produtos', arquivo: 'pages/cadastros/grupos-produtos.html', desc: 'Organização do cadastro' },
-    { id: 'produtos',      nome: 'Carros',             arquivo: 'pages/cadastros/carros.html', desc: 'Em que carros cada peça serve' },
     { id: 'embalagem',     nome: 'Embalagem',          arquivo: null, desc: 'Caixas e materiais de envio' }
   ]},
   { grupo: 'Produção', slug: 'producao', icone: 'producao', itens: [
@@ -95,6 +89,14 @@ const MENU = [
     { id: 'faltas',        nome: 'Faltas',            arquivo: 'pages/rh/faltas.html', sub: 'Jornada' },
     { id: 'ferias',        nome: 'Férias',            arquivo: 'pages/rh/ferias.html', sub: 'Jornada' },
     { id: 'rh_relatorios', nome: 'Relatórios do RH',  arquivo: 'pages/rh/relatorios.html', sub: 'Relatórios' }
+  ]},
+  { grupo: 'Cadastros', slug: 'cadastros', icone: 'cadastros', itens: [
+    { id: 'produtos',      nome: 'Produtos',          arquivo: 'pages/cadastros/produtos.html', desc: 'Cadastro com foto, tipo e categoria' },
+    { id: 'produtos',      nome: 'Grupos de produtos', arquivo: 'pages/cadastros/grupos-produtos.html', desc: 'Organização do cadastro' },
+    { id: 'produtos',      nome: 'Carros',             arquivo: 'pages/cadastros/carros.html', desc: 'Em que carros cada peça serve' },
+    { id: 'clientes',      nome: 'Clientes',          arquivo: 'pages/cadastros/clientes.html', desc: 'Clientes finais e representantes' },
+    { id: 'fornecedores',  nome: 'Fornecedores',      arquivo: 'pages/cadastros/fornecedores.html', desc: 'Cadastro e histórico de preços' },
+    { id: 'compras',       nome: 'Serviços terceirizados', arquivo: 'pages/cadastros/servicos.html', desc: 'Usinagem, pintura, corte e dobra' }
   ]},
   { grupo: 'Sistema', slug: 'sistema', icone: 'sistema', sistema: true, itens: [
     { id: '',              nome: 'Aprovações',         arquivo: 'pages/config/aprovacoes.html', desc: 'Tudo que espera sua decisão' },
