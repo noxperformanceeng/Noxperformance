@@ -6,7 +6,7 @@
 <title>Benefícios do mês · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611292312">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611292326">
 <style>
   .modal.largo { max-width: 1100px; }
   .gerar-cab { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 12px; margin: 8px 0 10px; align-items: end; }
@@ -23,12 +23,12 @@
 <body data-modulo="beneficios" data-titulo="Benefícios do mês" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611292312"></script>
-<script src="../../assets/js/ui.js?v=202611292312"></script>
-<script src="../../assets/js/auth.js?v=202611292312"></script>
-<script src="../../assets/js/layout.js?v=202611292312"></script>
-<script src="../../assets/js/cadastro.js?v=202611292312"></script>
-<script src="../../assets/js/rh.js?v=202611292312"></script>
+<script src="../../assets/js/supabase.js?v=202611292326"></script>
+<script src="../../assets/js/ui.js?v=202611292326"></script>
+<script src="../../assets/js/auth.js?v=202611292326"></script>
+<script src="../../assets/js/layout.js?v=202611292326"></script>
+<script src="../../assets/js/cadastro.js?v=202611292326"></script>
+<script src="../../assets/js/rh.js?v=202611292326"></script>
 <script>
 /* =====================================================================
    Benefícios do mês — prêmio assiduidade (cartão Flash) e cesta básica
@@ -38,6 +38,7 @@
        · proporcional aos dias do mês (admissão, desligamento e férias, mês comercial de 30 dias);
        · perde o prêmio e a cesta: advertência ou suspensão (Documentos e advertências) ou
          falta injustificada, atraso, saída antecipada ou suspensão (Faltas) no mês;
+       · 2 atestados ou mais no mês: perde só o prêmio (a cesta segue a regra dos 15 dias);
        · cesta só com 15 dias ou mais no mês.
      O RH confere, muda o que precisar (sempre com o motivo) e grava como "previsto".
    - Aprovar: prêmio e cesta entram, cada um somado num título, no contas a pagar (sem nomes).
@@ -161,7 +162,7 @@ async function gerarMes() {
   const m = abrirModal(`<h2>Gerar benefícios do mês</h2>
     <p class="regras"><b>Regras:</b> prêmio cheio do cadastro, proporcional aos dias (admissão, desligamento, férias) ·
       <b>perde prêmio e cesta</b> com advertência ou suspensão (Documentos e advertências) ou falta injustificada, atraso, saída antecipada ou suspensão (Faltas) no mês ·
-      cesta só com <b>15 dias ou mais</b>. Tudo pode ser mudado aqui; escreva o motivo.</p>
+      <b>2 atestados ou mais</b> no mês: perde só o prêmio · cesta só com <b>15 dias ou mais</b>. Tudo pode ser mudado aqui; escreva o motivo.</p>
     <div class="gerar-cab"><div><label>Competência</label><input type="month" id="gComp" value="${lerCompetencia()}"></div>
       <div><label>Pagamento (vencimento)</label><input type="date" id="gPag"></div></div>
     <div id="gAviso"></div>
@@ -199,18 +200,23 @@ async function gerarMes() {
     q('#gPag').value = somaMes(comp, 1) + '-05';
     const [ja, docs, fal, fer] = await Promise.all([
       db.from('rh_beneficios').select('funcionario_id').eq('competencia', ini).neq('situacao', 'cancelado'),
-      db.from('rh_documentos').select('funcionario_id, tipo, data, data_fim').in('tipo', ['advertencia', 'suspensao']).eq('situacao', 'ativo').lte('data', fim),
-      db.from('rh_faltas').select('funcionario_id, tipo, data').in('tipo', Object.keys(TIPO_FALTA)).neq('situacao', 'cancelado').gte('data', ini).lte('data', fim),
+      db.from('rh_documentos').select('id, funcionario_id, tipo, data, data_fim').in('tipo', ['advertencia', 'suspensao', 'atestado']).eq('situacao', 'ativo').lte('data', fim),
+      db.from('rh_faltas').select('funcionario_id, tipo, data, documento_id').in('tipo', [...Object.keys(TIPO_FALTA), 'atestado']).neq('situacao', 'cancelado').gte('data', ini).lte('data', fim),
       db.from('rh_ferias').select('funcionario_id, gozo_inicio, gozo_fim, situacao').lte('gozo_inicio', fim).gte('gozo_fim', ini)]);
     const falhou = [docs.error && 'Documentos e advertências', fal.error && 'Faltas', fer.error && 'Férias'].filter(Boolean);
     q('#gAviso').innerHTML = falhou.length ? `<div class="aviso-b">Sem acesso a: ${falhou.join(', ')}. As regras dessas telas não foram aplicadas; confira à mão.</div>` : '';
     const jaSet = new Set((ja.data || []).map(x => x.funcionario_id));
     linhas = ativosNoMes(comp, CTX.empresa).filter(f => Number(f.premio_assiduidade) > 0 || Number(f.cesta_basica) > 0).map(f => {
       const motivos = [];
-      (docs.data || []).filter(d => d.funcionario_id === f.id && (dentro(d.data, ini, fim) || (d.data < ini && d.data_fim && d.data_fim >= ini)))
+      (docs.data || []).filter(d => d.funcionario_id === f.id && TIPO_DOC[d.tipo] && (dentro(d.data, ini, fim) || (d.data < ini && d.data_fim && d.data_fim >= ini)))
         .forEach(d => motivos.push(`${TIPO_DOC[d.tipo]} ${dataCurta(d.data).slice(0, 5)}`));
-      (fal.data || []).filter(x => x.funcionario_id === f.id).forEach(x => motivos.push(`${TIPO_FALTA[x.tipo]} ${dataCurta(x.data).slice(0, 5)}`));
-      const perde = motivos.length > 0;
+      (fal.data || []).filter(x => x.funcionario_id === f.id && TIPO_FALTA[x.tipo]).forEach(x => motivos.push(`${TIPO_FALTA[x.tipo]} ${dataCurta(x.data).slice(0, 5)}`));
+      // atestados no mês: os da tela Documentos (com data no mês) + os da tela Faltas que não apontam para um desses documentos
+      const atDocs = (docs.data || []).filter(d => d.funcionario_id === f.id && d.tipo === 'atestado' && dentro(d.data, ini, fim));
+      const atFal = (fal.data || []).filter(x => x.funcionario_id === f.id && x.tipo === 'atestado' && !atDocs.some(d => d.id === x.documento_id));
+      const atestados = atDocs.length + new Set(atFal.map(x => x.documento_id || x.data)).size;
+      const perde = motivos.length > 0, perdeAtestado = !perde && atestados >= 2;
+      if (perdeAtestado) motivos.push(`${atestados} ATESTADOS NO MÊS`);
       let dias = diasNoMesComercial(f, comp); const prop = [];
       if (f.data_admissao?.slice(0, 7) === comp) prop.push(`ADMISSÃO ${dataCurta(f.data_admissao)}`);
       if (f.data_demissao?.slice(0, 7) === comp) prop.push(`DESLIGAMENTO ${dataCurta(f.data_demissao)}`);
@@ -218,8 +224,8 @@ async function gerarMes() {
       if (df) { dias = Math.max(dias - df, 0); prop.push(`FÉRIAS ${df} DIA(S)`); }
       if (f.situacao === 'afastado') { dias = 0; prop.push('AFASTADO'); }
       const base = Number(f.premio_assiduidade || 0);
-      const l = { f, base, dias, perde, cesta: !perde && dias >= 15 && Number(f.cesta_basica) > 0, ja: jaSet.has(f.id), ok: !jaSet.has(f.id),
-        motivo: perde ? motivos.join(' · ') : prop.length ? 'PROPORCIONAL: ' + prop.join(' · ') + ` (${dias} DIAS)` : '' };
+      const l = { f, base, dias, perde: perde || perdeAtestado, cesta: !perde && dias >= 15 && Number(f.cesta_basica) > 0, ja: jaSet.has(f.id), ok: !jaSet.has(f.id),
+        motivo: [motivos.join(' · '), prop.length ? 'PROPORCIONAL: ' + prop.join(' · ') + ` (${dias} DIAS)` : ''].filter(Boolean).join(' · ') };
       calc(l); return l;
     }).sort((a, b) => a.f.nome.localeCompare(b.f.nome));
     desenhar();
