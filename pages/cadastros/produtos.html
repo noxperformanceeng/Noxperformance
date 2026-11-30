@@ -6,7 +6,7 @@
 <title>Produtos · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611301442">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611301516">
 <style>
   td.foto { width: 64px; padding: 4px 8px; }
   td.foto img { display: block; width: 52px; height: 52px; object-fit: contain; background: #fff; border: 1px solid var(--linha); border-radius: 6px; cursor: zoom-in; }
@@ -100,11 +100,11 @@
 <datalist id="dlForn"></datalist>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611301442"></script>
-<script src="../../assets/js/ui.js?v=202611301442"></script>
-<script src="../../assets/js/padrao-descricao.js?v=202611301442"></script>
-<script src="../../assets/js/auth.js?v=202611301442"></script>
-<script src="../../assets/js/layout.js?v=202611301442"></script>
+<script src="../../assets/js/supabase.js?v=202611301516"></script>
+<script src="../../assets/js/ui.js?v=202611301516"></script>
+<script src="../../assets/js/padrao-descricao.js?v=202611301516"></script>
+<script src="../../assets/js/auth.js?v=202611301516"></script>
+<script src="../../assets/js/layout.js?v=202611301516"></script>
 <script>
 /* ===================== CONFIGURAÇÃO ===================== */
 /* "Origem" = como a peça chega na NOX (quem cadastra sabe olhando a peça, o desenho ou a nota de compra).
@@ -536,7 +536,7 @@ function abrirProduto(p) {
     <div class="grade-campos">
       <div class="campo"><label>Origem <span class="dica" tabindex="0" title="${esc(AJUDA_ORIGEM)}">?</span></label><select id="pTipo" data-simples ${ro}>${ORIGENS.map(o => `<option value="${o.id}"${o === origemDe(p) ? ' selected' : ''}>${o.nome}</option>`).join('')}${p.tipo && !origemDe(p) ? `<option value="" selected>${esc(p.tipo)}</option>` : ''}</select>
         ${p.id ? `<div style="margin-top:4px">${tgVendido(p.id, true)}</div>` : '<div class="sub" style="margin-top:4px">Vendido ou não: o sistema marca sozinho quando o produto tiver anúncio ou pedido de venda.</div>'}</div>
-      <div class="campo"><label>Código</label><div class="linha-cod"><input id="pCodigo" value="${esc(p.codigo || '')}" ${ro}>${podeEditar ? '<button class="btn" type="button" id="pGerar" title="Sugere o próximo código livre pela origem: matéria-prima, adquirido pronto e insumo 4000xxx; semiacabado – usinagem NX; outros semiacabados (corte a laser, fabricado na NOX) 2000xxx; ferramenta, dispositivo e gabarito F; desenvolvimento (P&amp;D) PD; produto pronto dos grupos Defletor DF-, Tubo d&#39;água NXTD, Pressurização PRESS e Downpipe NOXDP. Kit intake: use o botão + Novo kit intake.">Gerar</button>' : ''}</div></div>
+      <div class="campo"><label>Código</label><div class="linha-cod"><input id="pCodigo" value="${esc(p.codigo || '')}" ${ro}>${podeEditar ? '<button class="btn" type="button" id="pGerar" title="Sugere o próximo código livre pela origem: matéria-prima, adquirido pronto e insumo 4000xxx; semiacabado – usinagem NX; outros semiacabados (corte a laser, fabricado na NOX) 2000xxx; ferramenta, dispositivo e gabarito F; desenvolvimento (P&amp;D) PD; produto pronto dos grupos Defletor DF-, Tubo d&#39;água NXTD, Pressurização PRESS e Downpipe NOXDP; ponteira e abafador pelas medidas. Kit intake: use o botão + Novo kit intake.">Gerar</button>' : ''}</div></div>
       <div class="campo"><label>Situação</label><select id="pSit" ${ro}><option value="ativo"${p.situacao === 'ativo' ? ' selected' : ''}>Ativo</option><option value="inativo"${p.situacao === 'inativo' ? ' selected' : ''}>Inativo</option></select></div>
       <div class="campo"><label>Unid. de estoque / uso</label><select id="pUn" ${ro}><option value="">— escolher —</option>${unidades.map(u => `<option${u === p.unidade ? ' selected' : ''}>${u}</option>`).join('')}</select></div>
       <div class="campo l4"><label>Descrição <span class="dica" tabindex="0" title="Padrão: tudo em maiúscula, medida colada na unidade e o material no final depois de ' - '. Ex.: ABRAÇADEIRA ROSCA SEM FIM 19-27MM FITA 9MM - AÇO CARBONO. O sistema corrige sozinho ao sair do campo.">?</span></label><input id="pDesc" value="${esc(p.descricao || '')}" ${ro}><div id="descPadrao" class="desc-padrao"></div></div>
@@ -899,8 +899,12 @@ function abrirProduto(p) {
     };
     $('#pGerar').onclick = async () => {
       if ($('#pGrupo').value === 'Intake') return aviso('Kit intake: feche esta janela e use o botão "+ Novo kit intake" (o SKU sai sozinho)', true);
+      if (['Ponteira', 'Abafador'].includes($('#pGrupo').value)) return montarSkuMedidas($('#pGrupo').value, r => {
+        $('#pCodigo').value = r.codigo;
+        if (!$('#pDesc').value.trim() || confirm('Trocar a descrição pela do padrão?\n\n' + r.descricao)) { $('#pDesc').value = r.descricao; $('#pDesc').dispatchEvent(new Event('blur')); }
+      });
       const { data, error } = await db.rpc('produtos_proximo_codigo', { p_tipo: tipoSel(), p_grupo: $('#pGrupo').value || null });
-      if (error || !data) return aviso('Este tipo não tem sequência automática (ponteira e abafador levam as medidas no código); informe o código.', true);
+      if (error || !data) return aviso('Este tipo não tem sequência automática; informe o código.', true);
       $('#pCodigo').value = data;
     };
   }
@@ -1146,6 +1150,67 @@ async function abrirKitIntake() {
     if (errosFoto.length) aviso(`Cadastrado (${cods}), mas a foto não subiu em: ${errosFoto.join(', ')} — abra o cadastro e anexe de novo`, true);
     else aviso('Cadastrado: ' + cods);
   };
+}
+/* ===================== SKU POR MEDIDAS: PONTEIRA E ABAFADOR =====================
+   O código leva as medidas (padrão NOX): meia polegada vira "12" → 2,5" = 212 · 3,5" = 312 · 4,5" = 412.
+   Ponteira: NXP + D (dupla) + saída + comprimento (só longa) + CD (chapa dupla) + CH (chanfrada)
+             + RECDIR/RECESQ (recuada) + BL (black) + 3 (entrada 3"; sem nada = 2,5").   Ex.: NXPD312CDCHRECESQBL
+   Abafador intermediário: NXI + corpo + comprimento + 3 (entrada 3") + OV (oval).            Ex.: NXI53003OV
+   Abafador com saída: NX (reta) / NXC (chanfrada) + saída + corpo + comprimento (só se ≠ 300)
+             + 3 (entrada 3") + L (saída longa).                                            Ex.: NXC4125, NX563L */
+function montarSkuMedidas(grupo, aoEscolher) {
+  const pol = v => v.replace(',5', '12').replace(',', '');            // 3,5 → 312
+  const sel = (id, ops, rot) => `<div class="campo"><label>${rot}</label><select id="${id}">${ops.map(o => `<option value="${o[0]}">${o[1]}</option>`).join('')}</select></div>`;
+  const diam = l => l.map(v => [v, v + '"']);
+  const ponteira = grupo === 'Ponteira';
+  const m = abrirModal(`<h2>Código ${ponteira ? 'da ponteira' : 'do abafador'}</h2>
+    <p class="sub" style="margin-top:-4px">Escolha as medidas: o código e a descrição saem no padrão NOX.</p>
+    <div class="grade-campos">${ponteira
+      ? sel('sTipo', [['', 'Simples'], ['D', 'Dupla']], 'Tipo') + sel('sSaida', diam(['2,5', '3', '3,5', '4', '4,5', '5']), 'Diâmetro da saída')
+        + sel('sEnt', [['2,5', '2,5"'], ['3', '3"']], 'Entrada') + sel('sChapa', [['', 'Chapa simples'], ['CD', 'Chapa dupla']], 'Chapa')
+        + sel('sPonta', [['', 'Reta'], ['CH', 'Chanfrada']], 'Ponta') + sel('sRec', [['', 'Não'], ['RECDIR', 'Recuada direita'], ['RECESQ', 'Recuada esquerda']], 'Recuada')
+        + sel('sCor', [['', 'Inox polido'], ['BL', 'Black']], 'Acabamento')
+        + '<div class="campo"><label>Comprimento (mm)</label><input id="sComp" inputmode="numeric" placeholder="só se for longa"></div>'
+      : sel('sMod', [['I', 'Intermediário'], ['', 'Com saída reta'], ['C', 'Com saída chanfrada']], 'Modelo') + sel('sCorpo', diam(['3,5', '4', '5', '6']), 'Diâmetro do corpo')
+        + sel('sComp', [['300', '300mm'], ['200', '200mm'], ['400', '400mm'], ['500', '500mm']], 'Comprimento do corpo') + sel('sEnt', [['2,5', '2,5"'], ['3', '3"']], 'Entrada')
+        + `<div class="campo" id="blSaida">${sel('sSaida', diam(['3', '3,5', '4', '4,5', '5']), 'Diâmetro da saída').replace(/^<div class="campo">|<\/div>$/g, '')}</div>`
+        + sel('sExtra', [['', 'Normal'], ['OV', 'Corpo oval (intermediário)'], ['L', 'Saída longa']], 'Variação')}
+    </div>
+    <div style="margin:12px 0;padding:10px 12px;border-radius:8px;background:var(--fundo-suave,#f4f5f7)"><div>Código: <b id="sCod" style="font-size:16px"></b></div><div class="sub" id="sDesc"></div><div id="sAviso" style="color:var(--erro);font-size:12.5px"></div></div>
+    <p class="sub">${ponteira ? 'Ponteira tripla, oval, coração e formatos especiais' : 'Abafador de saída dupla e formatos especiais'}: feche e digite o código.</p>
+    <div class="acoes"><button class="btn" id="sFechar">Cancelar</button><button class="btn primario" id="sUsar">Usar este código</button></div>`);
+  m.querySelector('.modal').classList.add('produto');
+  const $ = s => m.querySelector(s), v = id => $('#' + id)?.value || '';
+  const montar = () => {
+    let cod, desc;
+    const e3 = v('sEnt') === '3' ? '3' : '';
+    if (ponteira) {
+      const comp = v('sComp').replace(/\D/g, '');
+      cod = 'NXP' + v('sTipo') + pol(v('sSaida')) + comp + v('sChapa') + v('sPonta') + v('sRec') + v('sCor') + e3;
+      desc = `PONTEIRA ${v('sTipo') ? 'DUPLA' : 'SIMPLES'} ${v('sPonta') ? 'CHANFRADA' : 'RETA'} ${v('sSaida')}" CHAPA ${v('sChapa') ? 'DUPLA' : 'SIMPLES'} ENTRADA ${v('sEnt')}"`
+        + (v('sRec') ? ' RECUADA ' + (v('sRec') === 'RECDIR' ? 'DIREITA' : 'ESQUERDA') : '') + (comp ? ` LONGA ${comp}MM` : '') + (v('sCor') ? ' BLACK' : '') + ' - INOX';
+    } else {
+      const inter = v('sMod') === 'I', extra = v('sExtra');
+      $('#blSaida').style.display = inter ? 'none' : '';
+      if (inter && extra === 'L' || !inter && extra === 'OV') { $('#sExtra').value = ''; return montar(); }
+      if (inter) {
+        cod = 'NXI' + pol(v('sCorpo')) + v('sComp') + e3 + extra;
+        desc = `ABAFADOR INTERMEDIÁRIO${extra ? ' OVAL' : ''} CORPO ${v('sCorpo')}" X ${v('sComp')}MM ENTRADA ${v('sEnt')}" - INOX`;
+      } else {
+        cod = 'NX' + v('sMod') + pol(v('sSaida')) + pol(v('sCorpo')) + (v('sComp') === '300' ? '' : v('sComp')) + e3 + extra;
+        desc = `ABAFADOR CORPO ${v('sCorpo')}" X ${v('sComp')}MM SAÍDA ${v('sSaida')}"${extra ? ' LONGA' : ''} ${v('sMod') ? 'CHANFRADA' : 'RETA'} ENTRADA ${v('sEnt')}" - INOX`;
+      }
+    }
+    const ja = produtos.find(x => (x.codigo || '').toUpperCase() === cod);
+    $('#sCod').textContent = cod; $('#sDesc').textContent = desc;
+    $('#sAviso').textContent = ja ? `Já existe: ${ja.descricao}${ja.situacao === 'inativo' ? ' (inativo — peça para reativar em vez de cadastrar de novo)' : ''}` : '';
+    $('#sUsar').disabled = !!ja;
+    return { codigo: cod, descricao: desc };
+  };
+  m.querySelectorAll('select, input').forEach(c => c.addEventListener('input', montar));
+  montar();
+  $('#sFechar').onclick = () => m.remove();
+  $('#sUsar').onclick = () => { const r = montar(); m.remove(); aoEscolher(r); };
 }
 </script>
 </body>
