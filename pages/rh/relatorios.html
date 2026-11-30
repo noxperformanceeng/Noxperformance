@@ -6,7 +6,7 @@
 <title>Relatórios do RH · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611292149">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611292329">
 <style>
   .cab-tela .acoes-cab { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .cab-tela input[type=month], .cab-tela select { padding: 6px 8px; }
@@ -31,12 +31,12 @@
 <body data-modulo="rh_relatorios" data-titulo="Relatórios do RH" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611292149"></script>
-<script src="../../assets/js/ui.js?v=202611292149"></script>
-<script src="../../assets/js/auth.js?v=202611292149"></script>
-<script src="../../assets/js/layout.js?v=202611292149"></script>
-<script src="../../assets/js/cadastro.js?v=202611292149"></script>
-<script src="../../assets/js/rh.js?v=202611292149"></script>
+<script src="../../assets/js/supabase.js?v=202611292329"></script>
+<script src="../../assets/js/ui.js?v=202611292329"></script>
+<script src="../../assets/js/auth.js?v=202611292329"></script>
+<script src="../../assets/js/layout.js?v=202611292329"></script>
+<script src="../../assets/js/cadastro.js?v=202611292329"></script>
+<script src="../../assets/js/rh.js?v=202611292329"></script>
 <script>
 /* =====================================================================
    Relatórios do RH — tudo vem da tela Lançamentos (que recebe adiantamento, férias, VT, 13º,
@@ -55,7 +55,7 @@ const PAGO_A_PARTE = ['ferias', 'decimo_terceiro'];          // telas com pagame
     <div class="cab-tela"><div><h1>Relatórios do RH</h1><p class="sub">Tudo calculado a partir da tela Lançamentos da competência.</p></div>
       <div class="acoes-cab"><input type="month" id="comp" title="Competência"><select id="func" hidden></select></div></div>
     <div class="barra-ferr">
-      <div class="abas" id="abas"><button class="aba ativa" data-v="resumo">Resumo da folha</button><button class="aba" data-v="compara">Mês anterior × atual</button><button class="aba" data-v="historico">Histórico do colaborador</button></div>
+      <div class="abas" id="abas"><button class="aba ativa" data-v="resumo">Resumo da folha</button><button class="aba" data-v="compara">Mês anterior × atual</button><button class="aba" data-v="historico">Histórico do colaborador</button><button class="aba" data-v="cargos">Cargos e salários</button></div>
       <div class="ferr"><input id="busca" class="busca" type="search" placeholder="Buscar colaborador…"><label id="soMud" style="font-size:13px;display:none;gap:4px;align-items:center"><input type="checkbox" id="soMudCk" checked> só o que mudou</label><div id="rel"></div></div>
     </div>
     <div id="topo"></div>
@@ -84,6 +84,8 @@ async function carregar() {
   document.getElementById('func').hidden = visao !== 'historico';
   document.getElementById('soMud').style.display = visao === 'compara' ? 'flex' : 'none';
   document.getElementById('busca').hidden = visao === 'historico';
+  document.getElementById('comp').hidden = visao === 'cargos';
+  if (visao === 'cargos') return desenhar();
   if (visao === 'historico') {
     const s = document.getElementById('func');
     if (!s.options.length) {
@@ -184,6 +186,35 @@ function desenhar() {
     tab.innerHTML = `<thead><tr><th>Evento</th><th>Tipo</th><th class="num">${mesBR(ant)}</th><th class="num">${mesBR(COMP)}</th><th class="num">Diferença</th></tr></thead><tbody>${html || '<tr><td colspan="5" class="vazio">Nada mudou entre os dois meses.</td></tr>'}</tbody>`;
     leg.innerHTML = '<span class="novo">novo no mês</span><span class="mudou">valor mudou</span><span class="saiu">não veio neste mês</span>';
     EXPORT = { arquivo: `comparativo_folha_${ant}_${COMP}`, colunas: ['Colaborador', 'Evento', 'Tipo', mesBR(ant), mesBR(COMP), 'Diferença'], linhas: exp };
+  } else if (visao === 'cargos') {
+    // Cargos e salários (substitui a planilha "CARGOS E SALÁRIOS"): cadastro atual de quem não está desligado
+    const anos = d => { if (!d) return ''; const a = (Date.now() - new Date(d + 'T12:00:00')) / 31557600000; return a < 1 ? Math.max(Math.floor(a * 12), 0) + ' m' : a.toFixed(1).replace('.', ',') + ' a'; };
+    const ls = FUNCS.filter(f => f.situacao !== 'desligado' && (!CTX.empresa || f.empresa_id === CTX.empresa))
+      .filter(f => combinaBusca([f.nome, f.cargo, f.setor, f.matricula].join(' '), document.getElementById('busca').value))
+      .map(f => { const v = k => Number(f[k] || 0);
+        const fixo = v('salario_base') + v('insalubridade') + v('gratificacao_confianca');
+        return { f, fixo, total: fixo + v('vale_transporte') + v('premio_assiduidade') + v('cesta_basica') }; })
+      .sort((a, b) => (a.f.area_custo || '').localeCompare(b.f.area_custo || '') || (a.f.setor || '').localeCompare(b.f.setor || '') || a.f.nome.localeCompare(b.f.nome));
+    const K = ['salario_base', 'insalubridade', 'gratificacao_confianca', 'vale_transporte', 'premio_assiduidade', 'cesta_basica'];
+    const soma = {}; K.forEach(k => soma[k] = ls.reduce((s, x) => s + Number(x.f[k] || 0), 0));
+    const sf = ls.reduce((s, x) => s + x.fixo, 0), st = ls.reduce((s, x) => s + x.total, 0);
+    const AREA = { producao: 'Produção', administrativo: 'Administrativo', comercial: 'Comercial' };
+    const porArea = {}; ls.forEach(x => { const a = AREA[x.f.area_custo] || x.f.area_custo || 'Sem área'; porArea[a] = (porArea[a] || 0) + x.total; });
+    topo.innerHTML = `<div class="resumo-topo"><span>${ls.length} colaborador(es)</span><span>Salários + adicionais <b>${reais(sf)}</b></span><span>Com benefícios <b>${reais(st)}</b>/mês</span>
+      ${Object.entries(porArea).map(([a, v]) => `<span>${esc(a)} <b>${reais(v)}</b></span>`).join('')}</div>`;
+    tab.innerHTML = `<thead><tr><th>Colaborador</th><th>Setor</th><th>Admissão</th><th class="num">Salário base</th><th class="num">Insalubridade</th><th class="num">Gratificação</th><th class="num sep">Salário + adicionais</th><th class="num">VT (mês)</th><th class="num">Prêmio (Flash)</th><th class="num">Cesta</th><th class="num liq">Total/mês</th></tr></thead>
+      <tbody>${ls.map(({ f, fixo, total }) => `<tr><td class="nome">${esc(f.nome)}<small>${esc(f.cargo || '')}${f.situacao === 'afastado' ? ' · afastado' : ''}</small></td>
+        <td>${esc(f.setor || '')}<small class="sub2">${esc(AREA[f.area_custo] || f.area_custo || '')}</small></td>
+        <td class="nw">${dataCurta(f.data_admissao)}<small class="sub2">${anos(f.data_admissao)}</small></td>
+        ${['salario_base', 'insalubridade', 'gratificacao_confianca'].map(k => `<td class="num">${Number(f[k]) ? num2(f[k]) : ''}</td>`).join('')}
+        <td class="num sep">${num2(fixo)}</td>${['vale_transporte', 'premio_assiduidade', 'cesta_basica'].map(k => `<td class="num">${Number(f[k]) ? num2(f[k]) : ''}</td>`).join('')}
+        <td class="num liq"><b>${num2(total)}</b></td></tr>`).join('') || '<tr><td colspan="11" class="vazio">Nenhum colaborador.</td></tr>'}
+      ${ls.length ? `<tr class="total"><td colspan="3">Total</td>${['salario_base', 'insalubridade', 'gratificacao_confianca'].map(k => `<td class="num">${num2(soma[k])}</td>`).join('')}
+        <td class="num sep">${num2(sf)}</td>${['vale_transporte', 'premio_assiduidade', 'cesta_basica'].map(k => `<td class="num">${num2(soma[k])}</td>`).join('')}<td class="num liq">${num2(st)}</td></tr>` : ''}</tbody>`;
+    leg.textContent = 'Valores do cadastro de Colaboradores hoje (sem encargos). Para mudar um salário ou benefício, altere o cadastro do colaborador.';
+    EXPORT = { arquivo: 'cargos_e_salarios', colunas: ['Colaborador', 'Cargo', 'Setor', 'Área', 'Admissão', 'Salário base', 'Insalubridade', 'Gratificação', 'Salário + adicionais', 'VT (mês)', 'Prêmio (Flash)', 'Cesta', 'Total/mês'],
+      linhas: ls.map(({ f, fixo, total }) => [f.nome, f.cargo || '', f.setor || '', AREA[f.area_custo] || f.area_custo || '', dataCurta(f.data_admissao),
+        ...['salario_base', 'insalubridade', 'gratificacao_confianca'].map(k => num2(f[k])), num2(fixo), ...['vale_transporte', 'premio_assiduidade', 'cesta_basica'].map(k => num2(f[k])), num2(total)]) };
   } else {
     const fid = +document.getElementById('func').value, meses = [...Array(12)].map((_, i) => somaMes(COMP, i - 11));
     const g = {}; HIST.forEach(l => { const m = l.competencia.slice(0, 7); ((g[l.evento_id] ||= {})[m] ||= 0); g[l.evento_id][m] += Number(l.valor); });

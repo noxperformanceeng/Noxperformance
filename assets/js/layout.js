@@ -7,13 +7,14 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202611292149';
+const VERSAO_TELAS = '202611292329';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
 // sistema: true = área de administração, separada no rodapé do menu.
 const MENU = [
   { grupo: 'Atendimento', slug: 'atendimento', icone: 'chat', itens: [
+    { id: 'crm',           nome: 'CRM · Leads',       arquivo: 'pages/comercial/crm.html', desc: 'Contatos de clientes até a venda e o pós-venda' },
     { id: 'perguntas_ml',  nome: 'Perguntas do Mercado Livre', arquivo: 'pages/comercial/perguntas-ml.html', desc: 'Responder compradores com a sugestão da IA' },
     { id: 'chat_shopee',   nome: 'Chat da Shopee',   arquivo: 'pages/comercial/chat-shopee.html', desc: 'Conversas abertas com compradores' },
     { id: 'compatibilidade', nome: 'Compatibilidade', arquivo: 'pages/comercial/compatibilidade.html', desc: 'Qual peça serve em qual carro' },
@@ -86,6 +87,7 @@ const MENU = [
     { id: 'holerites',     nome: 'Holerites',         arquivo: 'pages/rh/holerites.html', sub: 'Folha' },
     { id: 'rh_eventos',    nome: 'Eventos da folha',  arquivo: 'pages/rh/eventos.html', sub: 'Folha' },
     { id: 'adiantamento',  nome: 'Adiantamento salarial', arquivo: 'pages/rh/adiantamento.html', sub: 'Benefícios' },
+    { id: 'beneficios',    nome: 'Benefícios do mês', arquivo: 'pages/rh/beneficios.html', sub: 'Benefícios', desc: 'Prêmio assiduidade (Flash) e cesta básica' },
     { id: 'vale_transporte', nome: 'Vale-transporte', arquivo: 'pages/rh/vale-transporte.html', sub: 'Benefícios' },
     { id: 'decimo_terceiro', nome: '13º salário',     arquivo: 'pages/rh/decimo-terceiro.html', sub: 'Benefícios' },
     { id: 'ponto',         nome: 'Ponto',             arquivo: 'pages/rh/ponto.html', sub: 'Jornada' },

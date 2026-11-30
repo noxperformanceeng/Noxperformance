@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benefícios do mês · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611292329">
+<style>
+  .modal.largo { max-width: 1100px; }
+  .gerar-cab { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 12px; margin: 8px 0 10px; align-items: end; }
+  .gerar-cab label { font-size: 11px; margin-bottom: 2px; }
+  .gerar-cab input { padding: 6px 8px; }
+  td input.v { width: 70px; padding: 4px 6px; text-align: right; }
+  td input.mot { width: 100%; min-width: 220px; padding: 4px 6px; }
+  .regras { font-size: 12px; color: var(--texto-suave); margin: 0 0 8px; line-height: 1.5; }
+  .regras b { color: var(--texto); }
+  .aviso-b { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 0 0 8px; }
+  tr.perde td { background: color-mix(in srgb, var(--erro) 7%, transparent); }
+</style>
+</head>
+<body data-modulo="beneficios" data-titulo="Benefícios do mês" data-empresa="sim">
+<main id="conteudo"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/js/supabase.js?v=202611292329"></script>
+<script src="../../assets/js/ui.js?v=202611292329"></script>
+<script src="../../assets/js/auth.js?v=202611292329"></script>
+<script src="../../assets/js/layout.js?v=202611292329"></script>
+<script src="../../assets/js/cadastro.js?v=202611292329"></script>
+<script src="../../assets/js/rh.js?v=202611292329"></script>
+<script>
+/* =====================================================================
+   Benefícios do mês — prêmio assiduidade (cartão Flash) e cesta básica
+   (substitui a planilha "CONTROLE DE BENEFÍCIOS")
+   - "Gerar benefícios do mês" sugere para cada colaborador ativo, pelas regras:
+       · valor cheio = prêmio assiduidade do cadastro do colaborador;
+       · proporcional aos dias do mês (admissão, desligamento e férias, mês comercial de 30 dias);
+       · perde o prêmio e a cesta: advertência ou suspensão (Documentos e advertências) ou
+         falta injustificada, atraso, saída antecipada ou suspensão (Faltas) no mês;
+       · 2 atestados ou mais no mês: perde só o prêmio (a cesta segue a regra dos 15 dias);
+       · cesta só com 15 dias ou mais no mês.
+     O RH confere, muda o que precisar (sempre com o motivo) e grava como "previsto".
+   - Aprovar: prêmio e cesta entram, cada um somado num título, no contas a pagar (sem nomes).
+   ===================================================================== */
+let CTX = null, PAGOS = {};
+const SIT = [{ v: 'previsto', n: 'Previsto · aguardando aprovação' }, { v: 'aprovado', n: 'Aprovado · no contas a pagar' }, { v: 'cancelado', n: 'Cancelado' }];
+const totalLinha = r => Number(r.premio_valor || 0) + (r.cesta ? Number(r.cesta_valor || 0) : 0);
+// situação no financeiro dos dois títulos (prêmio e cesta) da linha
+const financeiro = r => { const p = PAGOS[r.id] || []; if (r.situacao !== 'aprovado') return '';
+  if (!p.length) return 'no contas a pagar'; return p.every(x => x.situacao === 'pago') ? 'pago' : p.some(x => x.situacao === 'pago') ? 'pago em parte' : 'a pagar'; };
+
+const cfg = {
+  textoNovo: '+ Lançar um colaborador',
+  tabela: 'rh_beneficios', modulo: 'beneficios', titulo: 'Benefícios do mês', singular: 'benefício', plural: 'benefícios',
+  subtitulo: 'Prêmio assiduidade (Flash) e cesta básica. Gere o mês, confira os motivos e aprove: o total vai para o contas a pagar.',
+  dicaBusca: 'colaborador, motivo…', ordem: 'competencia', ordemDesc: true, revisao: false, porEmpresa: true,
+  abas: { campo: 'situacao', padrao: '', opcoes: [{ v: 'previsto', n: 'Aguardando aprovação' }, { v: 'aprovado', n: 'Aprovados' }, { v: 'cancelado', n: 'Cancelados' }, { v: '', n: 'Todos' }] },
+  periodos: [{ campo: 'competencia', label: 'Competência' }, { campo: 'data_pagamento', label: 'Pagamento' }],
+  campos: [
+    campoFuncionario(),
+    { id: 'competencia', label: 'Competência', tipo: 'mes', obrig: true, lista: true, filtro: true, padrao: () => lerCompetencia() + '-01', opcoes: [] },
+    { id: 'dias', label: 'Dias no mês', tipo: 'numero', obrig: true, padrao: 30, lista: true, ajuda: 'Mês comercial de 30 dias, já sem os dias de férias.' },
+    { id: 'premio_base', label: 'Prêmio cheio (R$)', tipo: 'moeda', ajuda: 'Valor do cadastro do colaborador (prêmio assiduidade).' },
+    { id: 'perde_premio', label: 'Perdeu o prêmio', tipo: 'bool', textoBool: 'Sim, não recebe o prêmio neste mês', lista: true },
+    { id: 'premio_valor', label: 'Prêmio Flash (R$)', tipo: 'moeda', lista: true, ajuda: 'Em branco = prêmio cheio × dias ÷ 30. Zero se perdeu.' },
+    { id: 'cesta', label: 'Cesta', tipo: 'bool', textoBool: 'Recebe a cesta básica', padrao: true, lista: true },
+    { id: 'cesta_valor', label: 'Valor da cesta (R$)', tipo: 'moeda', ajuda: 'Em branco = valor da cesta no cadastro.' },
+    { id: 'motivo', label: 'Motivo', maiusculo: true, lista: true, col: 2, ajuda: 'Por que perdeu ou recebe proporcional (ex.: ADVERTÊNCIA 03/08).' },
+    { id: 'data_pagamento', label: 'Pagamento', tipo: 'data', lista: true, ajuda: 'Vencimento no contas a pagar. Em branco = dia 5 do mês seguinte.' },
+    { id: 'situacao', label: 'Situação', tipo: 'select', opcoes: SIT, obrig: true, padrao: 'previsto', lista: true },
+    { id: 'observacao', label: 'Observação', tipo: 'textarea', maiusculo: true, col: 4 }
+  ],
+  colunasExtras: [{ label: 'Financeiro', texto: r => financeiro(r) }],
+  ordenarPor: { competencia: r => r.competencia + (funcionario(r.funcionario_id)?.nome || '') },
+  totais: ['premio_valor'],
+  pendencias: [
+    { id: 'perde', nome: 'Perdeu o prêmio', cor: 'erro', teste: r => r.perde_premio && r.situacao !== 'cancelado' },
+    { id: 'prop', nome: 'Proporcional', cor: 'alerta', teste: r => !r.perde_premio && Number(r.dias) < 30 && r.situacao !== 'cancelado' },
+    { id: 'semcesta', nome: 'Sem cesta', cor: 'neutro', teste: r => !r.cesta && r.situacao !== 'cancelado' }
+  ],
+  async carregarExtra(linhas, ctx) {
+    CTX = ctx; await carregarFuncionarios(); window.__bLinhas = linhas; window.__bAtualizar?.();
+    cfg.campos[1].opcoes = [...new Set(linhas.map(r => r.competencia))].sort().reverse().map(v => ({ v, n: mesBR(v) }));
+    PAGOS = {};
+    if (linhas.some(r => r.situacao === 'aprovado')) {
+      const { data } = await db.rpc('rh_titulos', { p_competencia: null, p_funcionario: null });
+      (data || []).filter(t => ['premio_assiduidade', 'cesta_basica'].includes(t.origem)).forEach(t => (PAGOS[t.origem_id] ||= []).push(t));
+    }
+    return {};
+  },
+  aoAbrir(m, r) {
+    const q = s => m.querySelector(s);
+    const calc = () => { if (q('#f_perde_premio').checked) { q('#f_premio_valor').value = num2(0); return; }
+      const b = lerNumero(q('#f_premio_base').value) || 0, d = Math.min(lerNumero(q('#f_dias').value) || 0, 30);
+      q('#f_premio_valor').value = num2(Math.round(b * d / 30 * 100) / 100); };
+    ['dias', 'premio_base', 'perde_premio'].forEach(id => q('#f_' + id).addEventListener('change', calc));
+    q('#f_funcionario_id').addEventListener('change', () => { const f = funcionario(q('#f_funcionario_id').value); if (!f) return;
+      if (!q('#f_premio_base').value) q('#f_premio_base').value = num2(f.premio_assiduidade || 0);
+      if (!q('#f_cesta_valor').value && f.cesta_basica) q('#f_cesta_valor').value = num2(f.cesta_basica); calc(); });
+  },
+  secaoExtra: r => !r.id ? '' : `<div class="secao">Aprovação e financeiro</div>
+    ${r.situacao === 'previsto' ? `<div class="aviso-b">Ainda <b>não está no contas a pagar</b>. Confira e aprove para enviar ao financeiro (vencimento ${dataCurta(r.data_pagamento)}).</div>
+      ${CTX?.pode('beneficios', 'editar') ? `<button type="button" class="btn primario" onclick="aprovar([${r.id}])">Aprovar e enviar ao contas a pagar</button>` : ''}`
+    : r.situacao === 'aprovado' ? `<p class="sub" style="margin:0">Aprovado: prêmio ${reais(r.premio_valor)}${r.cesta ? ` e cesta ${reais(r.cesta_valor)}` : ''} somados nos títulos do RH do contas a pagar (${financeiro(r)}).</p>`
+    : '<p class="sub" style="margin:0">Cancelado.</p>'}`,
+  acoesLote: [{ nome: 'Aprovar e enviar ao contas a pagar', executar: sel => aprovar(sel.map(r => r.id)) },
+    { nome: 'Voltar para previsto', dados: { situacao: 'previsto' } }, { nome: 'Cancelar', dados: { situacao: 'cancelado' } }],
+  apagado: r => r.situacao === 'cancelado',
+  msgDuplicado: 'Este colaborador já tem benefício nesta competência'
+};
+
+// Aprovação: previsto → aprovado (o banco soma prêmio e cesta nos títulos do RH no contas a pagar)
+async function aprovar(ids) {
+  const ls = (window.__bLinhas || []).filter(r => ids.includes(r.id) && r.situacao === 'previsto');
+  if (!ls.length) return aviso('Nenhum benefício aguardando aprovação', true);
+  const sp = ls.reduce((s, r) => s + Number(r.premio_valor || 0), 0), sc = ls.reduce((s, r) => s + (r.cesta ? Number(r.cesta_valor || 0) : 0), 0);
+  const m = abrirModal(`<h2>Aprovar ${ls.length} benefício(s)</h2>
+    <p class="sub" style="margin:0 0 8px">Ao aprovar, o prêmio vai somado num título "Prêmio assiduidade (Flash)" e a cesta num título "Cesta básica" no <b>contas a pagar</b> (por empresa e vencimento, sem nomes).</p>
+    <div class="tabela-rolagem" style="max-height:50vh"><table class="lista-mini"><thead><tr><th>Colaborador</th><th>Competência</th><th class="num">Prêmio</th><th>Cesta</th><th>Motivo</th></tr></thead><tbody>
+    ${ls.map(r => `<tr><td>${esc(funcionario(r.funcionario_id)?.nome || '')}</td><td>${mesBR(r.competencia)}</td><td class="num">${reais(r.premio_valor)}</td>
+      <td>${r.cesta ? 'Sim' : 'Não'}</td><td>${esc(r.motivo || '')}</td></tr>`).join('')}</tbody></table></div>
+    <p style="margin:8px 0 0">Prêmio (Flash): <b>${reais(sp)}</b> · Cestas: <b>${reais(sc)}</b> · Total: <b>${reais(sp + sc)}</b></p>
+    <div class="acoes"><button class="btn" id="aN">Voltar</button><button class="btn primario" id="aS">Aprovar e enviar</button></div>`);
+  m.querySelector('.modal').classList.add('largo');
+  m.querySelector('#aN').onclick = () => m.remove();
+  m.querySelector('#aS').onclick = async () => {
+    m.querySelector('#aS').disabled = true;
+    const { error } = await db.from('rh_beneficios').update({ situacao: 'aprovado' }).in('id', ls.map(r => r.id));
+    if (error) { m.querySelector('#aS').disabled = false; return aviso('Não aprovou: ' + error.message, true); }
+    aviso(`${ls.length} aprovado(s) · ${reais(sp + sc)} no contas a pagar`); m.remove(); document.querySelector('.modal-fundo')?.remove(); cfg.recarregar();
+  };
+}
+
+(async () => {
+  await montarCadastro(cfg);
+  if (!CTX?.pode('beneficios', 'editar')) return;
+  const cab = document.querySelector('.cab-tela');
+  const ap = document.createElement('button'); ap.className = 'btn primario fino';
+  const pend = () => (window.__bLinhas || []).filter(r => r.situacao === 'previsto' && (!CTX.empresa || r.empresa_id === CTX.empresa));
+  const atualizarBtn = () => { const n = pend().length; ap.textContent = n ? `Aprovar e enviar ao financeiro (${n})` : 'Nada aguardando aprovação'; ap.disabled = !n; };
+  ap.onclick = () => aprovar(pend().map(r => r.id));
+  window.__bAtualizar = atualizarBtn;
+  const g = document.createElement('button'); g.className = 'btn fino'; g.textContent = 'Gerar benefícios do mês'; g.onclick = gerarMes;
+  cab.insertBefore(ap, cab.lastElementChild); cab.insertBefore(g, cab.lastElementChild);
+  ap.style.marginLeft = 'auto'; g.style.marginLeft = '6px'; cab.lastElementChild.style.marginLeft = '6px';
+  atualizarBtn();
+})();
+
+/* ---------- Sugestão do mês pelas regras ---------- */
+const dentro = (d, ini, fim) => d && d >= ini && d <= fim;
+// dias de férias (gozo) dentro do mês
+function diasFerias(lista, fid, ini, fim) {
+  return lista.filter(x => x.funcionario_id === fid && x.situacao !== 'cancelada' && x.gozo_inicio && x.gozo_inicio <= fim && (x.gozo_fim || x.gozo_inicio) >= ini)
+    .reduce((s, x) => { const a = x.gozo_inicio > ini ? x.gozo_inicio : ini, b = (x.gozo_fim || x.gozo_inicio) < fim ? (x.gozo_fim || x.gozo_inicio) : fim;
+      return s + Math.round((new Date(b + 'T12:00:00Z') - new Date(a + 'T12:00:00Z')) / 864e5) + 1; }, 0);
+}
+const TIPO_FALTA = { injustificada: 'FALTA', atraso: 'ATRASO', saida_antecipada: 'SAÍDA ANTECIPADA', suspensao: 'SUSPENSÃO' };
+const TIPO_DOC = { advertencia: 'ADVERTÊNCIA', suspensao: 'SUSPENSÃO' };
+
+async function gerarMes() {
+  const m = abrirModal(`<h2>Gerar benefícios do mês</h2>
+    <p class="regras"><b>Regras:</b> prêmio cheio do cadastro, proporcional aos dias (admissão, desligamento, férias) ·
+      <b>perde prêmio e cesta</b> com advertência ou suspensão (Documentos e advertências) ou falta injustificada, atraso, saída antecipada ou suspensão (Faltas) no mês ·
+      <b>2 atestados ou mais</b> no mês: perde só o prêmio · cesta só com <b>15 dias ou mais</b>. Tudo pode ser mudado aqui; escreva o motivo.</p>
+    <div class="gerar-cab"><div><label>Competência</label><input type="month" id="gComp" value="${lerCompetencia()}"></div>
+      <div><label>Pagamento (vencimento)</label><input type="date" id="gPag"></div></div>
+    <div id="gAviso"></div>
+    <div class="tabela-rolagem" style="max-height:50vh"><table class="lista-mini"><thead><tr><th><input type="checkbox" id="gTodos"></th><th>Colaborador</th><th class="num">Dias</th><th>Perde</th><th class="num">Prêmio</th><th>Cesta</th><th>Motivo</th></tr></thead><tbody id="gLista"><tr><td colspan="7" class="vazio">Calculando…</td></tr></tbody></table></div>
+    <div id="gTot" style="text-align:right;margin-top:8px;font-size:13px"></div>
+    <div class="acoes" style="margin-top:14px"><button class="btn" id="gFechar">Cancelar</button><button class="btn primario" id="gOk">Gravar como previsto</button></div>`);
+  m.querySelector('.modal').classList.add('form', 'largo');
+  const q = s => m.querySelector(s);
+  q('#gFechar').onclick = () => m.remove();
+  let linhas = [];
+  const calc = l => { l.premio = l.perde ? 0 : Math.round(l.base * Math.min(l.dias, 30) / 30 * 100) / 100; };
+  const desenhar = () => {
+    q('#gLista').innerHTML = linhas.length ? linhas.map((l, i) => `<tr class="${l.ja ? 'apagado' : l.perde ? 'perde' : ''}">
+      <td><input type="checkbox" data-i="${i}" ${l.ok ? 'checked' : ''} ${l.ja ? 'disabled' : ''}></td>
+      <td>${esc(l.f.nome)}${l.ja ? '<small class="sub2">já tem benefício neste mês</small>' : !l.base ? '<small class="sub2">sem prêmio no cadastro</small>' : ''}</td>
+      <td class="num"><input class="v" data-k="dias" data-l="${i}" inputmode="decimal" value="${String(l.dias).replace('.', ',')}" ${l.ja ? 'disabled' : ''}></td>
+      <td><input type="checkbox" data-k="perde" data-l="${i}" ${l.perde ? 'checked' : ''} ${l.ja ? 'disabled' : ''}></td>
+      <td class="num">${num2(l.premio)}</td>
+      <td><input type="checkbox" data-k="cesta" data-l="${i}" ${l.cesta ? 'checked' : ''} ${l.ja ? 'disabled' : ''}></td>
+      <td><input class="mot" data-k="motivo" data-l="${i}" value="${esc(l.motivo)}" ${l.ja ? 'disabled' : ''}></td></tr>`).join('')
+      : '<tr><td colspan="7" class="vazio">Nenhum colaborador ativo com prêmio ou cesta no cadastro.</td></tr>';
+    m.querySelectorAll('[data-i]').forEach(c => c.onchange = () => { linhas[+c.dataset.i].ok = c.checked; tot(); });
+    m.querySelectorAll('[data-k]').forEach(c => c.onchange = () => { const l = linhas[+c.dataset.l], k = c.dataset.k;
+      if (k === 'motivo') { l.motivo = c.value.toUpperCase(); c.value = l.motivo; return; }
+      if (k === 'dias') l.dias = Math.max(Math.min(lerNumero(c.value) || 0, 30), 0); else l[k] = c.checked;
+      if (k === 'perde' && l.perde) l.cesta = false;
+      calc(l); desenhar(); });
+    tot();
+  };
+  const tot = () => { const s = linhas.filter(l => l.ok && !l.ja), c = s.filter(l => l.cesta);
+    q('#gTot').innerHTML = `${s.length} marcado(s) · prêmio <b>${reais(s.reduce((a, l) => a + l.premio, 0))}</b> · ${c.length} cesta(s) <b>${reais(c.reduce((a, l) => a + Number(l.f.cesta_basica || 0), 0))}</b>`; };
+  const montar = async () => {
+    const comp = q('#gComp').value; if (!comp) return;
+    const ini = comp + '-01', fim = comp + '-' + diasNoMes(comp);
+    q('#gPag').value = somaMes(comp, 1) + '-05';
+    const [ja, docs, fal, fer] = await Promise.all([
+      db.from('rh_beneficios').select('funcionario_id').eq('competencia', ini).neq('situacao', 'cancelado'),
+      db.from('rh_documentos').select('id, funcionario_id, tipo, data, data_fim').in('tipo', ['advertencia', 'suspensao', 'atestado']).eq('situacao', 'ativo').lte('data', fim),
+      db.from('rh_faltas').select('funcionario_id, tipo, data, documento_id').in('tipo', [...Object.keys(TIPO_FALTA), 'atestado']).neq('situacao', 'cancelado').gte('data', ini).lte('data', fim),
+      db.from('rh_ferias').select('funcionario_id, gozo_inicio, gozo_fim, situacao').lte('gozo_inicio', fim).gte('gozo_fim', ini)]);
+    const falhou = [docs.error && 'Documentos e advertências', fal.error && 'Faltas', fer.error && 'Férias'].filter(Boolean);
+    q('#gAviso').innerHTML = falhou.length ? `<div class="aviso-b">Sem acesso a: ${falhou.join(', ')}. As regras dessas telas não foram aplicadas; confira à mão.</div>` : '';
+    const jaSet = new Set((ja.data || []).map(x => x.funcionario_id));
+    linhas = ativosNoMes(comp, CTX.empresa).filter(f => Number(f.premio_assiduidade) > 0 || Number(f.cesta_basica) > 0).map(f => {
+      const motivos = [];
+      (docs.data || []).filter(d => d.funcionario_id === f.id && TIPO_DOC[d.tipo] && (dentro(d.data, ini, fim) || (d.data < ini && d.data_fim && d.data_fim >= ini)))
+        .forEach(d => motivos.push(`${TIPO_DOC[d.tipo]} ${dataCurta(d.data).slice(0, 5)}`));
+      (fal.data || []).filter(x => x.funcionario_id === f.id && TIPO_FALTA[x.tipo]).forEach(x => motivos.push(`${TIPO_FALTA[x.tipo]} ${dataCurta(x.data).slice(0, 5)}`));
+      // atestados no mês: os da tela Documentos (com data no mês) + os da tela Faltas que não apontam para um desses documentos
+      const atDocs = (docs.data || []).filter(d => d.funcionario_id === f.id && d.tipo === 'atestado' && dentro(d.data, ini, fim));
+      const atFal = (fal.data || []).filter(x => x.funcionario_id === f.id && x.tipo === 'atestado' && !atDocs.some(d => d.id === x.documento_id));
+      const atestados = atDocs.length + new Set(atFal.map(x => x.documento_id || x.data)).size;
+      const perde = motivos.length > 0, perdeAtestado = !perde && atestados >= 2;
+      if (perdeAtestado) motivos.push(`${atestados} ATESTADOS NO MÊS`);
+      let dias = diasNoMesComercial(f, comp); const prop = [];
+      if (f.data_admissao?.slice(0, 7) === comp) prop.push(`ADMISSÃO ${dataCurta(f.data_admissao)}`);
+      if (f.data_demissao?.slice(0, 7) === comp) prop.push(`DESLIGAMENTO ${dataCurta(f.data_demissao)}`);
+      const df = diasFerias(fer.data || [], f.id, ini, fim);
+      if (df) { dias = Math.max(dias - df, 0); prop.push(`FÉRIAS ${df} DIA(S)`); }
+      if (f.situacao === 'afastado') { dias = 0; prop.push('AFASTADO'); }
+      const base = Number(f.premio_assiduidade || 0);
+      const l = { f, base, dias, perde: perde || perdeAtestado, cesta: !perde && dias >= 15 && Number(f.cesta_basica) > 0, ja: jaSet.has(f.id), ok: !jaSet.has(f.id),
+        motivo: [motivos.join(' · '), prop.length ? 'PROPORCIONAL: ' + prop.join(' · ') + ` (${dias} DIAS)` : ''].filter(Boolean).join(' · ') };
+      calc(l); return l;
+    }).sort((a, b) => a.f.nome.localeCompare(b.f.nome));
+    desenhar();
+  };
+  q('#gComp').onchange = montar;
+  q('#gTodos').onchange = e => { linhas.forEach(l => { if (!l.ja) l.ok = e.target.checked; }); desenhar(); };
+  q('#gOk').onclick = async () => {
+    const comp = q('#gComp').value, pag = q('#gPag').value || null, sel = linhas.filter(l => l.ok && !l.ja);
+    if (!sel.length) return aviso('Marque ao menos um colaborador', true);
+    q('#gOk').disabled = true;
+    const { error } = await db.from('rh_beneficios').insert(sel.map(l => ({ funcionario_id: l.f.id, competencia: comp + '-01', dias: l.dias,
+      premio_base: l.base, perde_premio: l.perde, premio_valor: l.premio, cesta: l.cesta, motivo: l.motivo || null, data_pagamento: pag, situacao: 'previsto' })));
+    if (error) { q('#gOk').disabled = false; return aviso('Não gravou: ' + error.message, true); }
+    gravarCompetencia(comp); m.remove(); aviso(`${sel.length} benefício(s) gravado(s) como previsto`); cfg.recarregar();
+  };
+  montar();
+}
+</script>
+</body>
+</html>

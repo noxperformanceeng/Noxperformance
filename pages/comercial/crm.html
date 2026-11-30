@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CRM · Leads · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611292329">
+<style>
+  .funil { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
+  .funil .et { flex: 1 1 110px; border-radius: 8px; padding: 7px 10px; background: var(--fundo); border: 1px solid var(--linha); cursor: pointer; min-width: 110px; }
+  .funil .et b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .funil .et span { font-size: 11.5px; color: var(--texto-suave); }
+  .funil .et.ativa { outline: 2px solid var(--destaque); }
+  .funil .conv { flex: 1 1 160px; padding: 7px 10px; font-size: 12px; color: var(--texto-suave); }
+  .funil .conv b { color: var(--texto); font-size: 15px; }
+  .wa { display: inline-block; margin-left: 6px; font-size: 11px; padding: 0 6px; border-radius: 6px; background: #e8f5ec; color: #15803d; text-decoration: none; }
+  .modal.largo { max-width: 980px; }
+  .dem td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .dem-cab { display: flex; gap: 8px; align-items: end; margin: 6px 0 10px; flex-wrap: wrap; }
+  .dem-cab label { font-size: 11px; display: block; }
+  .dem-cab input { padding: 6px 8px; }
+</style>
+</head>
+<body data-modulo="crm" data-titulo="CRM · Leads">
+<main id="conteudo"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/js/supabase.js?v=202611292329"></script>
+<script src="../../assets/js/ui.js?v=202611292329"></script>
+<script src="../../assets/js/auth.js?v=202611292329"></script>
+<script src="../../assets/js/layout.js?v=202611292329"></script>
+<script src="../../assets/js/cadastro.js?v=202611292329"></script>
+<script>
+/* =====================================================================
+   CRM · Leads — todo contato de cliente até a venda e o pós-venda
+   (substitui a planilha "CONTROLE DE LEADS")
+   - Hoje o lead é lançado à mão pelo atendente. Quando o WhatsApp e o Instagram estiverem ligados ao
+     sistema, a conversa nova cria o lead sozinha (colunas conversa_canal / conversa_id).
+   - Funil no topo: quantos leads em cada etapa no período filtrado e a taxa de conversão.
+   - "Demanda de produtos": o que os clientes pediram e a NOX não desenvolveu ou estava sem estoque.
+   - Valor da venda: só para quem vê o valor das vendas (tela Pedidos de venda ou "Ver valores da empresa");
+     a soma só para quem vê os valores da empresa.
+   ===================================================================== */
+let VALOR_FORM, CTX = null, ACOES = new Set(), VER_VALOR = false, VER_TOTAL = false, LINHAS = [], USUARIOS = [];
+const ETAPAS = [
+  { v: 'novo', n: 'Novo', cor: 'info' }, { v: 'em_negociacao', n: 'Em negociação', cor: 'alerta' },
+  { v: 'venda_concluida', n: 'Venda concluída', cor: 'ok' }, { v: 'nao_fechado', n: 'Não fechado', cor: 'neutro' },
+  { v: 'nao_desenvolvido', n: 'Não desenvolvido', cor: 'pc' }, { v: 'sem_estoque', n: 'Sem estoque', cor: 'erro' },
+  { v: 'nao_responde', n: 'Não responde', cor: 'neutro' }];
+const ABERTOS = ['novo', 'em_negociacao', 'nao_responde'], PERDIDOS = ['nao_fechado', 'nao_desenvolvido', 'sem_estoque'];
+const CANAIS = [{ v: 'whatsapp', n: 'WhatsApp' }, { v: 'instagram', n: 'Instagram' }, { v: 'telefone', n: 'Telefone' }, { v: 'mercado_livre', n: 'Mercado Livre' },
+  { v: 'shopee', n: 'Shopee' }, { v: 'site', n: 'Site' }, { v: 'loja', n: 'Loja / balcão' }, { v: 'indicacao', n: 'Indicação' }, { v: 'outro', n: 'Outro' }];
+const VENDIDO = [{ v: 'direta', n: 'Venda direta (pedido no sistema)' }, { v: 'mercado_livre', n: 'Pelo Mercado Livre' }, { v: 'shopee', n: 'Pela Shopee' }, { v: 'distribuidor', n: 'Por distribuidor' }];
+const POS = [{ v: 'pendente', n: 'Pendente' }, { v: 'em_contato', n: 'Em contato' }, { v: 'concluido', n: 'Concluído' }, { v: 'nao_se_aplica', n: 'Não se aplica' }];
+const AVAL = [{ v: 'avaliado', n: 'Avaliou' }, { v: 'elogio', n: 'Elogiou' }, { v: 'sem_retorno', n: 'Sem retorno' }, { v: 'reclamacao', n: 'Reclamou' }];
+const reais = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const hojeISO = () => new Date().toLocaleDateString('sv-SE');
+const diasDesde = d => d ? Math.floor((new Date(hojeISO() + 'T12:00:00') - new Date(String(d).slice(0, 10) + 'T12:00:00')) / 864e5) : 0;
+const etapa = v => ETAPAS.find(e => e.v === v) || { n: v, cor: 'neutro' };
+// link para abrir a conversa no WhatsApp (DDD sem o 55 → acrescenta o 55)
+const linkWa = t => { let d = String(t || '').replace(/\D/g, ''); if (d.length < 10) return ''; if (d.length <= 11) d = '55' + d; return `https://wa.me/${d}`; };
+const vendido = r => r.etapa === 'venda_concluida';
+
+const cfg = {
+  textoNovo: '+ Novo lead',
+  tabela: 'crm_leads', modulo: 'crm', titulo: 'CRM · Leads', singular: 'lead', plural: 'leads',
+  subtitulo: 'Todo contato de cliente (WhatsApp, Instagram, telefone…) até a venda e o pós-venda. Em breve, as conversas do WhatsApp e do Instagram criam o lead sozinhas.',
+  dicaBusca: 'nome, telefone, peça, carro, pedido…', ordem: 'data_contato', ordemDesc: true, revisao: false,
+  abas: { campo: 'etapa', padrao: 'abertos', opcoes: [
+    { v: 'abertos', n: 'Em aberto', teste: r => ABERTOS.includes(r.etapa) },
+    { v: 'venda_concluida', n: 'Vendas' },
+    { v: 'pos', n: 'Pós-venda pendente', teste: r => vendido(r) && ['pendente', 'em_contato'].includes(r.pos_venda) },
+    { v: 'perdidos', n: 'Perdidos', teste: r => PERDIDOS.includes(r.etapa) },
+    { v: '', n: 'Todos' }] },
+  periodos: [{ campo: 'data_contato', label: 'Data do contato' }, { campo: 'proximo_contato', label: 'Próximo contato' }, { campo: 'atualizado_em', label: 'Última alteração' }],
+  campos: [
+    { id: 'nome', label: 'Cliente', maiusculo: true, lista: true, col: 2, secao: 'Contato',
+      listaHtml: r => `${esc(r.nome || '(sem nome)')}${linkWa(r.telefone) ? `<a class="wa" href="${linkWa(r.telefone)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Abrir a conversa no WhatsApp">WhatsApp</a>` : ''}` },
+    { id: 'telefone', label: 'Telefone', tipo: 'tel', lista: true, placeholder: '(11) 99999-9999' },
+    { id: 'canal', label: 'Canal', tipo: 'select', opcoes: CANAIS, obrig: true, padrao: 'whatsapp', lista: true, filtro: true },
+    { id: 'data_contato', label: 'Data do contato', tipo: 'data', obrig: true, padrao: () => hojeISO(), lista: true },
+    { id: 'interesse', label: 'O que procura', maiusculo: true, lista: true, col: 2, ajuda: 'Peça e carro, como o cliente pediu (ex.: INTAKE POLO TSI 2022).' },
+    { id: 'etapa', label: 'Etapa', tipo: 'select', opcoes: ETAPAS, obrig: true, padrao: 'novo', lista: true, filtro: true,
+      listaHtml: r => `<span class="tg ${etapa(r.etapa).cor}">${esc(etapa(r.etapa).n)}</span>` },
+    { id: 'proximo_contato', label: 'Próximo contato', tipo: 'data', lista: true, ajuda: 'Quando voltar a falar com o cliente (aparece em "Retornar hoje").' },
+    { id: 'responsavel_id', label: 'Responsável', tipo: 'select', filtro: true, opcoes: () => USUARIOS.map(u => ({ v: u.id, n: u.nome })) },
+    { id: 'motivo_perda', label: 'Por que não fechou', maiusculo: true, col: 2, oculto: r => !PERDIDOS.includes(r.etapa) && r.etapa !== 'nao_responde' && !r.motivo_perda },
+    { id: 'vendido_por', label: 'Venda feita', tipo: 'select', opcoes: VENDIDO, secao: 'Venda', filtro: true },
+    { id: 'valor', label: 'Valor da venda (R$)', tipo: 'moeda', lista: true, oculto: () => !VER_VALOR,
+      listaHtml: r => VER_VALOR && r.valor != null ? reais(r.valor) : '' },
+    { id: 'pedido_ref', label: 'Pedido / orçamento', maiusculo: true, lista: true, ajuda: 'PV-…, ORC-… ou nº da venda no Mercado Livre / Shopee.' },
+    { id: 'rastreio', label: 'Rastreio', maiusculo: true },
+    { id: 'pos_venda', label: 'Pós-venda', tipo: 'select', opcoes: POS, padrao: 'pendente', secao: 'Pós-venda', filtro: true },
+    { id: 'avaliacao', label: 'Avaliação', tipo: 'select', opcoes: AVAL, filtro: true },
+    { id: 'observacao', label: 'Observação', tipo: 'textarea', maiusculo: true, col: 4 }
+  ],
+  colunasExtras: [{ label: 'Responsável', texto: r => USUARIOS.find(u => u.id === r.responsavel_id)?.nome || '' }],
+  ordenarPor: { data_contato: r => (r.data_contato || '') + String(r.id).padStart(9, '0') },
+  pendencias: [
+    { id: 'retornar', nome: 'Retornar hoje', cor: 'erro', teste: r => ABERTOS.includes(r.etapa) && r.proximo_contato && r.proximo_contato <= hojeISO() },
+    { id: 'parado', nome: 'Parado há 3 dias', cor: 'alerta', teste: r => ABERTOS.includes(r.etapa) && !r.proximo_contato && diasDesde(r.atualizado_em) >= 3 },
+    { id: 'semped', nome: 'Venda sem pedido', cor: 'alerta', teste: r => vendido(r) && !r.pedido_ref && !r.pedido_id },
+    { id: 'pos', nome: 'Pós-venda pendente', cor: 'info', teste: r => vendido(r) && r.pos_venda === 'pendente' && diasDesde(r.data_contato) >= 7 }
+  ],
+  async carregarExtra(linhas, ctx) {
+    CTX = ctx; LINHAS = linhas;
+    if (!USUARIOS.length) { const { data } = await db.rpc('usuarios_nomes'); USUARIOS = (data || []).sort((x, y) => (x.nome || '').localeCompare(y.nome || '')); }
+    // valor da venda: tabela à parte, que o banco só entrega a quem vê o valor das vendas
+    if (VER_VALOR) { const vs = await buscarTodos(() => db.from('crm_lead_valores').select('lead_id, valor'));
+      const mp = new Map(vs.map(v => [v.lead_id, v.valor])); linhas.forEach(r => r.valor = mp.get(r.id) ?? null); }
+    return {};
+  },
+  depoisCarregar: () => desenharFunil(),
+  // o valor não é coluna do lead: sai dos dados e vai para crm_lead_valores depois de salvar
+  antesSalvar(dados) { VALOR_FORM = 'valor' in dados ? dados.valor : undefined; delete dados.valor; },
+  async depoisSalvar(id) {
+    if (!VER_VALOR || VALOR_FORM === undefined) return;
+    const { error } = await db.from('crm_lead_valores').upsert({ lead_id: id, valor: VALOR_FORM }, { onConflict: 'lead_id' });
+    if (error) aviso('Lead salvo, mas o valor não: ' + error.message, true);
+  },
+  aoAbrir(m, r) {
+    const q = s => m.querySelector(s), et = q('#f_etapa');
+    // ao marcar "venda concluída", leva o cursor para os dados da venda
+    et?.addEventListener('change', () => { if (et.value === 'venda_concluida') q('#f_vendido_por')?.focus(); });
+  },
+  msgDuplicado: 'Já existe um lead desta conversa'
+};
+
+/* ---------- Funil (período e busca da lista não entram: usa o filtro de datas) ---------- */
+let filtroEtapa = '';
+function desenharFunil() {
+  let box = document.getElementById('funil');
+  if (!box) { box = document.createElement('div'); box.id = 'funil'; box.className = 'funil'; document.querySelector('.barra-ferr')?.after(box); }
+  const de = document.getElementById('fDe')?.value, ate = document.getElementById('fAte')?.value, campo = document.getElementById('fPerCampo')?.value || 'data_contato';
+  const ls = LINHAS.filter(r => { const d = String(r[campo] || '').slice(0, 10); return (!de || d >= de) && (!ate || d <= ate); });
+  const n = v => ls.filter(r => r.etapa === v).length, vend = n('venda_concluida'), fech = ls.filter(r => !ABERTOS.includes(r.etapa)).length;
+  const valor = ls.filter(vendido).reduce((s, r) => s + Number(r.valor || 0), 0);
+  box.innerHTML = ETAPAS.map(e => `<div class="et${filtroEtapa === e.v ? ' ativa' : ''}" data-et="${e.v}" title="Filtrar a lista por esta etapa"><b>${n(e.v)}</b><span>${esc(e.n)}</span></div>`).join('')
+    + `<div class="conv">Conversão <b>${fech ? Math.round(vend / fech * 100) : 0}%</b><br>${vend} venda(s) de ${fech} lead(s) finalizado(s)${VER_TOTAL ? ` · <b>${reais(valor)}</b>` : ''}</div>`;
+  box.querySelectorAll('[data-et]').forEach(el => el.onclick = () => {
+    filtroEtapa = filtroEtapa === el.dataset.et ? '' : el.dataset.et;
+    const sel = document.querySelector('[data-filtro="etapa"]'); if (sel) { sel.value = filtroEtapa; sel.dispatchEvent(new Event('change')); }
+    if (filtroEtapa) document.querySelector('#cAbas .aba[data-v=""]')?.click();
+    desenharFunil();
+  });
+}
+
+/* ---------- Demanda: o que pediram e a NOX não tem ---------- */
+function abrirDemanda() {
+  const ini = somaDiasISO(hojeISO(), -90);
+  const m = abrirModal(`<h2>Demanda de produtos</h2>
+    <p class="sub" style="margin:0 0 6px">O que os clientes pediram e virou <b>não desenvolvido</b> ou <b>sem estoque</b>, agrupado pelo que foi pedido. Bom para decidir o próximo produto e a reposição.</p>
+    <div class="dem-cab"><div><label>De</label><input type="date" id="dDe" value="${ini}"></div><div><label>Até</label><input type="date" id="dAte" value="${hojeISO()}"></div>
+      <div><label>Tipo</label><select id="dTipo"><option value="">Os dois</option><option value="nao_desenvolvido">Não desenvolvido</option><option value="sem_estoque">Sem estoque</option></select></div></div>
+    <div class="tabela-rolagem" style="max-height:55vh"><table class="lista-mini dem"><thead><tr><th>O que pediram</th><th class="num">Pedidos</th><th class="num">Não desenvolvido</th><th class="num">Sem estoque</th><th>Último pedido</th></tr></thead><tbody id="dLista"></tbody></table></div>
+    <div class="acoes"><button class="btn" id="dFechar">Fechar</button><button class="btn" id="dExcel">Exportar Excel</button></div>`);
+  m.querySelector('.modal').classList.add('largo');
+  const q = s => m.querySelector(s); let grupos = [];
+  const norm = t => String(t || '(sem descrição)').toUpperCase().replace(/\s+/g, ' ').trim();
+  const montar = () => {
+    const de = q('#dDe').value, ate = q('#dAte').value, tipo = q('#dTipo').value, g = {};
+    LINHAS.filter(r => ['nao_desenvolvido', 'sem_estoque'].includes(r.etapa) && (!tipo || r.etapa === tipo) && (!de || r.data_contato >= de) && (!ate || r.data_contato <= ate))
+      .forEach(r => { const k = norm(r.interesse), x = (g[k] ||= { k, n: 0, nd: 0, se: 0, ult: '' });
+        x.n++; r.etapa === 'nao_desenvolvido' ? x.nd++ : x.se++; if (r.data_contato > x.ult) x.ult = r.data_contato; });
+    grupos = Object.values(g).sort((a, b) => b.n - a.n || a.k.localeCompare(b.k));
+    q('#dLista').innerHTML = grupos.map(x => `<tr><td>${esc(x.k)}</td><td class="num"><b>${x.n}</b></td><td class="num">${x.nd || ''}</td><td class="num">${x.se || ''}</td><td>${dataCurta(x.ult)}</td></tr>`).join('')
+      || '<tr><td colspan="5" class="vazio">Nada no período.</td></tr>';
+  };
+  ['dDe', 'dAte', 'dTipo'].forEach(id => q('#' + id).onchange = montar);
+  q('#dFechar').onclick = () => m.remove();
+  q('#dExcel').onclick = () => exportarExcel('demanda_produtos', ['O que pediram', 'Pedidos', 'Não desenvolvido', 'Sem estoque', 'Último pedido'],
+    grupos.map(x => [x.k, x.n, x.nd, x.se, dataCurta(x.ult)]));
+  montar();
+}
+const somaDiasISO = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+
+(async () => {
+  // quem vê valor (antes de montar a lista, para a coluna nem aparecer para quem não vê)
+  try {
+    const [a, p] = await Promise.all([db.rpc('minhas_acoes'), db.rpc('minhas_permissoes')]);
+    ACOES = new Set(a.data || []); VER_TOTAL = ACOES.has('empresa.valores'); VER_VALOR = VER_TOTAL || (p.data || []).some(x => x.modulo_id === 'pedidos');
+  } catch { /* sem sessão: montarCadastro leva ao login */ }
+  const cv = cfg.campos.find(c => c.id === 'valor'); cv.lista = VER_VALOR; cv.semExportar = !VER_VALOR; cfg.totais = VER_TOTAL ? ['valor'] : null;
+  await montarCadastro(cfg);
+  if (!CTX) return;
+  const cab = document.querySelector('.cab-tela');
+  const b = document.createElement('button'); b.className = 'btn fino'; b.textContent = 'Demanda de produtos'; b.onclick = abrirDemanda;
+  cab.insertBefore(b, cab.querySelector('#cNovo')); b.style.marginLeft = 'auto'; if (cab.querySelector('#cNovo')) cab.querySelector('#cNovo').style.marginLeft = '6px';
+  ['fDe', 'fAte', 'fPerCampo'].forEach(id => document.getElementById(id)?.addEventListener('change', desenharFunil));
+  desenharFunil();
+})();
+</script>
+</body>
+</html>
