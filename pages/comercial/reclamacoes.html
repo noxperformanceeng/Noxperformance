@@ -123,20 +123,22 @@ const andam = v => ANDAM.find(a => a.v === v) || { n: v, c: 'neutro' };
 const acoesTxt = r => [...new Set((r.acoes || []).map(a => ACOES[a] || a.replaceAll('_', ' ')))];
 const MOT_EN = { ITEM_NOT_FIT: 'Não serviu', NOT_FIT: 'Não serviu', CHANGE_MIND: 'Desistiu da compra', WRONG_ITEM: 'Produto diferente do anunciado', ITEM_DAMAGED: 'Produto chegou danificado' };
 const motivoTxt = r => MOT_EN[r.motivo] || r.motivo || '';
-const esperando = r => r.aberta && (r.precisa_acao || r.andamento === 'nova');
+// esperando a NOX: ação obrigatória (também depois de encerrada, ex.: revisar a devolução que voltou) ou nova sem ninguém mexer
+const esperando = r => r.precisa_acao || (r.aberta && r.andamento === 'nova');
 const resolTxt = r => r.resolucao ? (RESOL[r.resolucao] || r.resolucao.replaceAll('_', ' ')) : '';
 const benefTxt = b => !b ? '' : /complainant/.test(b) ? ' · a favor do comprador' : /respondent/.test(b) ? ' · a favor da NOX' : '';
 const md = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
 // Ações que o pós-venda pede e quem autoriza aprova (pos_venda_pedir / Central de aprovações). ok(r) = o marketplace permite agora.
 const AUT = [
-  { v: 'ml_produto_ok', n: 'Confirmar que o produto devolvido chegou bem', ml: true, ok: r => (r.acoes || []).some(a => /^return_review(_unified)?_ok$/.test(a)) },
+  { v: 'ml_produto_ok', n: 'Confirmar ao ML que o produto devolvido chegou bem', ml: true, ok: r => (r.acoes || []).some(a => /^return_review(_unified)?_ok$/.test(a)) },
+  { v: 'ml_produto_problema', n: 'Preciso de ajuda: o produto devolvido chegou com problema', ml: true, ok: r => (r.acoes || []).some(a => /^return_review(_unified)?_fail$/.test(a)) },
   { v: 'ml_reembolso', n: 'Devolver o dinheiro ao comprador (total)', ml: true, ok: r => (r.acoes || []).includes('refund') },
   { v: 'ml_autorizar_devolucao', n: 'Autorizar a devolução (comprador recebe a etiqueta)', ml: true, ok: r => (r.acoes || []).some(a => /^allow_return/.test(a)) },
   { v: 'ml_mediacao', n: 'Pedir a mediação do Mercado Livre', ml: true, ok: r => (r.acoes || []).includes('open_dispute') },
   { v: 'shp_aceitar', n: 'Aceitar o pedido de devolução/reembolso', shp: true, ok: r => ['REQUESTED', 'PROCESSING'].includes(r.situacao_externa) },
   { v: 'shp_parcial', n: 'Oferecer reembolso parcial (%)', shp: true, ok: r => ['REQUESTED', 'PROCESSING'].includes(r.situacao_externa) },
   { v: 'shp_aceitar_oferta', n: 'Aceitar a proposta do comprador', shp: true, ok: r => !!r.etapa },
-  { v: 'decisao_livre', n: 'Outra decisão (troca, enviar peça, desconto…) — feita no marketplace', ml: true, shp: true, ok: () => true }];
+  { v: 'decisao_livre', n: 'Outra decisão (troca, enviar peça, desconto…) — feita no marketplace', ml: true, shp: true, ok: r => r.aberta }];
 const SIT_AUT = { pendente: ['Aguardando autorização', 'alerta'], aprovado: ['Autorizado — executando', 'info'], executando: ['Executando no marketplace', 'info'],
   executado: ['Feito', 'ok'], recusado: ['Recusado', 'erro'], erro: ['O marketplace recusou', 'erro'], cancelado: ['Cancelado', 'neutro'] };
 const nomeAut = a => a.acao === 'shp_parcial' ? `Oferecer reembolso parcial de ${Number(a.percentual)}%` : (AUT.find(x => x.v === a.acao)?.n || a.acao);
@@ -194,7 +196,7 @@ function filtradas(semAba = false) {
   return RECS.filter(r => (semAba || !aba || (aba === 'esp' ? esperando(r) : aba === 'aut' ? PEND.get(r.id) === 'pendente' : aba === 'abertas' ? r.aberta : !r.aberta))
     && (!conta || String(r.canal_id) === conta) && (!tipo || r.tipo === tipo) && (!an || r.andamento === an)
     && (!de || dia(r) >= de) && (!ate || dia(r) <= ate)
-    && b.every(w => semAc([r.cliente_nome, r.produto, r.sku, r.pedido_numero, r.numero, r.motivo, r.detalhe_comprador, r.responsavel_nome].join(' ')).includes(w)))
+    && b.every(w => semAc([r.cliente_nome, r.produto, r.variacao, r.sku, r.pedido_numero, r.numero, r.motivo, r.detalhe_comprador, r.responsavel_nome].join(' ')).includes(w)))
     .sort((x, y) => aba === 'esp' || aba === 'abertas'
       ? (x.prazo ? Date.parse(x.prazo) : 9e15) - (y.prazo ? Date.parse(y.prazo) : 9e15) || Date.parse(y.aberta_em || 0) - Date.parse(x.aberta_em || 0)
       : Date.parse(y.aberta_em || 0) - Date.parse(x.aberta_em || 0));
@@ -211,7 +213,7 @@ function desenhar() {
     const c = CANAIS.get(r.canal_id);
     return `<div class="rec${r.id === sel ? ' sel' : ''}${esperando(r) ? ' urg' : ''}" data-r="${esc(r.id)}">
       <div class="l1"><span>${esc(r.cliente_nome || 'Comprador')}</span><small>${quando(r.aberta_em)}</small></div>
-      <div class="l2"><span class="conta${r.plataforma === 'shopee' ? ' shopee' : ''}">${esc(c?.nome || r.plataforma)}</span>${esc(r.produto || '')}</div>
+      <div class="l2"><span class="conta${r.plataforma === 'shopee' ? ' shopee' : ''}">${esc(c?.nome || r.plataforma)}</span>${esc(r.produto || '')}${r.variacao ? ` · <b>${esc(r.variacao)}</b>` : ''}</div>
       <div class="l2">${esc(TIPOS[r.tipo] || r.tipo || '')} · ${esc(motivoTxt(r))}</div>
       <div class="l2"><span class="tg ${andam(r.andamento).c}">${esc(andam(r.andamento).n)}</span> ${prazoTxt(r)}${r.resposta_pendente && !r.resposta_erro ? ' ⏳ enviando…' : ''}${PEND.has(r.id) ? ` <span class="tg ${SIT_AUT[PEND.get(r.id)][1]}">${SIT_AUT[PEND.get(r.id)][0]}</span>` : ''}</div></div>`;
   }).join('') : `<div class="vazio" style="padding:14px">${aba === 'esp' ? 'Nenhuma reclamação esperando a NOX. 👍' : 'Nenhuma reclamação com esses filtros.'}</div>`;
@@ -233,7 +235,7 @@ function painel() {
       <b class="t">${esc(r.cliente_nome || 'Comprador')}</b> <span class="conta${ml ? '' : ' shopee'}">${esc(c?.nome || r.plataforma)}</span>
       <span class="tg ${r.aberta ? 'alerta' : 'ok'}">${r.aberta ? 'Aberta' : 'Encerrada' + (resolTxt(r) ? ': ' + esc(resolTxt(r)) : '') + benefTxt(r.beneficiado)}</span>
       <div class="grade">
-        <div><span>Produto</span>${esc(r.produto || '—')}${r.sku ? ` <small>(${esc(r.sku)})</small>` : ''}${r.quantidade ? ` · ${Number(r.quantidade)} un.` : ''}</div>
+        <div><span>Produto</span>${esc(r.produto || '—')}${r.variacao ? ` · <b>${esc(r.variacao)}</b>` : ''}${r.sku ? ` <small>(${esc(r.sku)})</small>` : ''}${r.quantidade ? ` · ${Number(r.quantidade)} un.` : ''}</div>
         <div><span>Pedido</span>${lp ? `<a href="${esc(lp)}" target="_blank" rel="noopener">${esc(r.pedido_numero)}</a>` : esc(r.pedido_numero || '—')}</div>
         <div><span>${ml ? 'Reclamação no ML' : 'Devolução na Shopee'}</span>${esc(r.numero)}</div>
         <div><span>Tipo</span>${esc(TIPOS[r.tipo] || r.tipo || '—')}${r.etapa && ETAPAS[r.etapa] ? ` · ${esc(ETAPAS[r.etapa])}` : ''}${!ml && r.situacao_externa ? ` · ${esc(SHOPEE_ST[r.situacao_externa] || r.situacao_externa)}` : ''}</div>
@@ -243,7 +245,7 @@ function painel() {
         ${dev ? `<div><span>Devolução do produto</span>${dev.volta_para_nox ? '' : 'vai para o depósito do ML · '}${esc(ETDEV[dev.etapa] || dev.etapa)}${dev.rastreio ? ` · ${esc(dev.rastreio)}` : ''}
           · <a href="devolucoes.html?id=${dev.id}">abrir</a></div>` : ''}
       </div>
-      ${r.aberta ? `<div class="espera${acoes.length ? '' : ' ok'}">${acoes.length
+      ${r.aberta || acoes.length ? `<div class="espera${acoes.length ? '' : ' ok'}">${!r.aberta ? '<b>Reclamação encerrada, mas o ML ainda deixa a NOX agir.</b> ' : ''}${acoes.length
         ? `<b>O marketplace espera da NOX${r.prazo ? ` até ${quando(r.prazo)}` : ''}:</b> ${acoes.map(esc).join(' · ')}`
         : 'Nenhuma ação pendente da NOX no momento — o marketplace ou o comprador estão com a vez.'}</div>` : ''}
     </div>
@@ -313,26 +315,57 @@ function blocoAut(r) {
     return `<div class="ped"><b>${esc(nomeAut(a))}</b> <span class="tg ${cor}">${txt}</span><br>
       <small>Pedido por ${esc(a.pedido_por_nome || '')} em ${quando(a.pedido_em)}: ${esc(a.justificativa)}</small>
       ${a.decidido_em ? `<br><small>${a.situacao === 'recusado' ? 'Recusado' : 'Autorizado'} por ${esc(a.decidido_por_nome || '')} em ${quando(a.decidido_em)}${a.motivo_recusa ? ' — ' + esc(a.motivo_recusa) : ''}</small>` : ''}
+      ${(a.fotos || []).length ? `<br><small>📎 ${a.fotos.map((f, i) => `<a href="#" data-foto="${esc(f)}">foto ${i + 1}</a>`).join(' · ')}</small>` : ''}
       ${a.resultado ? `<br><small>${a.situacao === 'erro' ? '⚠ ' : ''}${esc(a.resultado)}</small>` : ''}
       ${decide || cancela ? `<div class="bt">${cancela ? `<button class="btn fino discreto" type="button" data-aut-cancelar="${a.id}">Cancelar pedido</button>` : ''}
         ${decide ? `<button class="btn fino" type="button" data-aut-recusar="${a.id}">Recusar…</button><button class="btn fino primario" type="button" data-aut-aprovar="${a.id}">Autorizar</button>` : ''}</div>` : ''}</div>`; }).join('');
-  const form = pede && r.aberta && opcoes.length ? `<div class="form">
+  const ajuda = rs.acao === 'ml_produto_problema', mot = r.motivos_falha || [];
+  const form = pede && opcoes.length ? `<div class="form">
       <div class="${rs.acao === 'shp_parcial' ? '' : 'todo'}"><label>O que fazer</label><select id="autAcao"><option value="">— escolha —</option>${opcoes.map(o => `<option value="${o.v}"${o.v === rs.acao ? ' selected' : ''}>${esc(o.n)}</option>`).join('')}</select></div>
       ${rs.acao === 'shp_parcial' ? `<div><label>Reembolso (%)</label><input id="autPct" type="number" min="1" max="99" step="1" value="${esc(rs.pct || '')}"></div>` : ''}
-      <div class="todo"><label>Por quê? (o que aconteceu, o que foi combinado com o comprador)</label><textarea id="autJust" rows="2">${esc(rs.just || '')}</textarea></div>
+      ${ajuda ? `<div class="todo"><label>Motivo (lista do Mercado Livre)</label>${mot.length
+          ? `<select id="autMot"><option value="">— escolha —</option>${mot.map(m => `<option value="${esc(m.id)}"${m.id === rs.mot ? ' selected' : ''}>${esc(m.nome)}${m.exige_foto ? ' (precisa de foto)' : ''}</option>`).join('')}</select>`
+          : `<button class="btn fino" type="button" id="autCarregar">Carregar os motivos do Mercado Livre</button>${r.motivos_em ? ' <small>o ML não devolveu motivos — clique em Atualizar e tente de novo</small>' : ''}`}</div>
+        <div class="todo"><label>Fotos do produto que voltou (mostre o problema)</label><input id="autFotos" type="file" accept="image/*,application/pdf" multiple></div>` : ''}
+      <div class="todo"><label>${ajuda ? 'O que aconteceu com o produto (vai escrito para o Mercado Livre)' : 'Por quê? (o que aconteceu, o que foi combinado com o comprador)'}</label><textarea id="autJust" rows="${ajuda ? 3 : 2}"${ajuda ? ' data-livre' : ''}>${esc(rs.just || '')}</textarea></div>
       <div class="todo" style="display:flex;justify-content:flex-end"><button class="btn primario fino" type="button" id="autPedir">${CTX.admin ? 'Fazer agora' : 'Pedir autorização'}</button></div></div>` : '';
   if (!lista && !form) return '';
   return `<div class="aut"><h4>Decisões e autorizações</h4>${lista}
     ${form ? `<small style="color:var(--texto-suave)">${CTX.admin ? 'Administrador: a ação é feita direto no marketplace.' : 'Vai para a Leila ou o Caio autorizarem (Central de aprovações). Autorizado, o sistema faz sozinho no marketplace.'}</small>${form}` : ''}</div>`;
 }
+// "Preciso de ajuda": sobe as fotos para o arquivo do pós-venda e pede a autorização
+async function pedirAjuda(r, d) {
+  const q = s => document.querySelector(s), arqs = [...(q('#autFotos')?.files || [])];
+  if (!d.mot) return aviso('Escolha o motivo', true);
+  if ((r.motivos_falha || []).find(m => m.id === d.mot)?.exige_foto && !arqs.length) return aviso('Este motivo precisa de foto', true);
+  if (arqs.some(f => f.size > 10 * 1024 * 1024)) return aviso('Cada foto pode ter no máximo 10 MB', true);
+  if (!confirm(`${CTX.admin ? 'Enviar agora ao Mercado Livre' : 'Pedir autorização para enviar ao Mercado Livre'}: "Preciso de ajuda" com ${arqs.length} foto(s)?`)) return;
+  q('#autPedir').disabled = true;
+  const fotos = [];
+  for (const [i, f] of arqs.entries()) {
+    const ext = (f.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const caminho = `${r.id}/${Date.now()}-${i}.${ext}`;
+    const { error } = await db.storage.from('pos-venda').upload(caminho, f, { contentType: f.type || 'image/jpeg' });
+    if (error) { q('#autPedir').disabled = false; return aviso('Não subiu a foto: ' + error.message, true); }
+    fotos.push(caminho);
+  }
+  const { error } = await db.rpc('pos_venda_pedir_ajuda', { p_rec: r.id, p_motivo: d.mot, p_mensagem: semCaps(d.just.trim()), p_fotos: fotos.length ? fotos : null });
+  if (error) { q('#autPedir').disabled = false; return aviso(error.message, true); }
+  AUT_RASC.delete(r.id); aviso(CTX.admin ? 'Enviando ao Mercado Livre…' : 'Pedido enviado para autorização');
+}
+
 function ligarAut(r) {
-  const q = s => document.querySelector(s), guarda = () => AUT_RASC.set(r.id, { acao: q('#autAcao')?.value, pct: q('#autPct')?.value, just: q('#autJust')?.value });
+  const q = s => document.querySelector(s), guarda = () => AUT_RASC.set(r.id, { acao: q('#autAcao')?.value, pct: q('#autPct')?.value, just: q('#autJust')?.value, mot: q('#autMot')?.value });
+  if (q('#autCarregar')) q('#autCarregar').onclick = async () => { guarda(); const { error } = await db.rpc('reclamacao_motivos', { p_id: r.id });
+    aviso(error ? error.message : 'Buscando os motivos no Mercado Livre…', !!error); };
+  if (q('#autMot')) q('#autMot').onchange = guarda;
   if (q('#autAcao')) q('#autAcao').onchange = () => { guarda(); painel(); };
   ['#autPct', '#autJust'].forEach(s => { if (q(s)) q(s).oninput = guarda; });
   if (q('#autPedir')) q('#autPedir').onclick = async () => {
     guarda(); const d = AUT_RASC.get(r.id);
     if (!d.acao) return aviso('Escolha o que fazer', true);
     if (!String(d.just || '').trim()) return aviso('Explique o porquê', true);
+    if (d.acao === 'ml_produto_problema') return pedirAjuda(r, d);
     if (d.acao === 'shp_parcial' && !(Number(d.pct) > 0 && Number(d.pct) < 100)) return aviso('Informe o percentual (1 a 99)', true);
     const nome = d.acao === 'shp_parcial' ? `Oferecer reembolso parcial de ${Number(d.pct)}%` : AUT.find(x => x.v === d.acao).n;
     if (!confirm(CTX.admin ? `Fazer agora no marketplace: "${nome}"?` : `Pedir autorização para: "${nome}"?`)) return;
@@ -341,6 +374,9 @@ function ligarAut(r) {
     if (error) { q('#autPedir').disabled = false; return aviso(error.message, true); }
     AUT_RASC.delete(r.id); aviso(CTX.admin ? 'Enviando ao marketplace…' : 'Pedido enviado para autorização');
   };
+  document.querySelectorAll('[data-foto]').forEach(a => a.onclick = async e => { e.preventDefault();
+    const { data, error } = await db.storage.from('pos-venda').createSignedUrl(a.dataset.foto, 300);
+    if (error) return aviso(error.message, true); window.open(data.signedUrl, '_blank'); });
   document.querySelectorAll('[data-aut-aprovar]').forEach(b => b.onclick = async () => {
     if (!confirm('Autorizar? O sistema faz a ação no marketplace na hora.')) return;
     const { error } = await db.rpc('aprovacao_decidir', { p_tipo: 'pos_venda', p_ids: [Number(b.dataset.autAprovar)], p_aprovar: true, p_motivo: null });
@@ -364,14 +400,14 @@ function ligarAut(r) {
   $('#btnAtualizar').onclick = async () => { const { error } = await db.rpc('reclamacao_atualizar', { p_id: null }); aviso(error ? error.message : 'Buscando no Mercado Livre e na Shopee: atualiza em alguns segundos', !!error); };
   botoesRelatorio('relRecl', () => ({
     arquivo: 'reclamacoes', titulo: 'Reclamações',
-    colunas: ['Aberta em', 'Conta', 'Nº', 'Pedido', 'Comprador', 'Produto', 'SKU', 'Tipo', 'Motivo', 'Situação', 'Prazo da NOX', 'O que o marketplace espera', 'Andamento', 'Responsável', 'Encerrada em', 'Como terminou'],
-    linhas: filtradas().map(r => [quando(r.aberta_em), CANAIS.get(r.canal_id)?.nome || r.plataforma, r.numero, r.pedido_numero || '', r.cliente_nome || '', r.produto || '', r.sku || '',
+    colunas: ['Aberta em', 'Conta', 'Nº', 'Pedido', 'Comprador', 'Produto', 'Variação', 'SKU', 'Tipo', 'Motivo', 'Situação', 'Prazo da NOX', 'O que o marketplace espera', 'Andamento', 'Responsável', 'Encerrada em', 'Como terminou'],
+    linhas: filtradas().map(r => [quando(r.aberta_em), CANAIS.get(r.canal_id)?.nome || r.plataforma, r.numero, r.pedido_numero || '', r.cliente_nome || '', r.produto || '', r.variacao || '', r.sku || '',
       TIPOS[r.tipo] || r.tipo || '', motivoTxt(r), r.aberta ? 'Aberta' : 'Encerrada', r.aberta && r.prazo ? quando(r.prazo) : '', acoesTxt(r).join(' · '),
       andam(r.andamento).n, r.responsavel_nome || '', quando(r.encerrada_em), resolTxt(r) + benefTxt(r.beneficiado)])
   }));
   window.addEventListener('aba-ativa', carregar);
-  const q = new URLSearchParams(location.search).get('id');
-  if (q) { sel = q; aba = ''; }
+  const prm = new URLSearchParams(location.search), q = prm.get('id');
+  if (q) { sel = q; aba = ''; if (prm.get('acao')) AUT_RASC.set(q, { acao: prm.get('acao') }); }
   await carregar();
   if (!sel) { const p = filtradas()[0]; if (p) { sel = p.id; await carregarDetalhe(); desenhar(); } }
 })();
