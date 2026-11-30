@@ -1,10 +1,15 @@
 -- =====================================================================
 -- 196 · Compra do comprador no Mercado Livre se liga sozinha à OC aprovada
---  · Fluxo: solicitação → cotação → OC aprovada (Paulo ou Leila) → o Elvis compra na conta NOXPEÇAS (ML1).
+--  · Fluxo: solicitação (qualquer pessoa) → o Elvis faz o PEDIDO DE APROVAÇÃO do Mercado Livre (produto do cadastro,
+--    categoria, link do anúncio, quantidade e preço; acima de R$ 500, os outros orçamentos no mesmo pedido) → Paulo ou
+--    Leila aprovam → o Elvis compra na conta NOXPEÇAS (ML1) → daí em diante é tudo automático.
+--    O pedido de aprovação é a própria OC, montada pelo sistema (fornecedor MERCADO LIVRE, Pix, pagamento antecipado);
+--    o Elvis não preenche OC. Item de compra única pode ir sem cadastro (com categoria): a aprovação da diretoria vale
+--    como liberação.
 --  · O sistema passa a buscar as compras do ML a cada 30 minutos (e uma varredura de 45 dias por dia).
 --  · Compra feita pelo usuário operador do Elvis no ML é ligada sozinha à OC do fornecedor MERCADO LIVRE
---    já aprovada e com o mesmo valor dos produtos (aceita até 5% ou R$ 2 de diferença; com mais de uma
---    OC possível, só liga se uma tiver o valor exato). Ao ligar:
+--    já aprovada: primeiro pelo número do anúncio (link colado no pedido); se não der, pelo mesmo valor dos produtos
+--    (aceita até 5% ou R$ 2 de diferença; com mais de uma OC possível, só liga se uma tiver o valor exato). Ao ligar:
 --      - a OC passa para "Aguardando entrega", com nº do pedido ML, vendedor, valor pago, forma de
 --        pagamento, parcelas e rastreio (ninguém digita nada);
 --      - a linha do tempo da OC registra a compra;
@@ -131,6 +136,14 @@ begin
   if ml_operador_usuario(c.operador_id) is null then return null; end if;   -- só compras do comprador (operador cadastrado)
   select id into v_forn from fornecedores where upper(trim(nome)) = 'MERCADO LIVRE' order by id limit 1;
   v_dia := (c.data_compra at time zone 'America/Sao_Paulo')::date;
+  -- 1º: pelo número do anúncio colado no pedido de aprovação
+  select array_agg(p.id order by p.id) into v_ids from pedidos_compra p
+   where p.fornecedor_id = v_forn and p.situacao in ('aprovado', 'enviado', 'recebido_parcial', 'recebido') and p.ml_item_id is not null
+     and not exists (select 1 from ml_compras m where m.pedido_compra_id = p.id)
+     and p.ml_item_id in (select upper(i->>'item_id') from jsonb_array_elements(coalesce(c.itens, '[]')) i);
+  if array_length(v_ids, 1) = 1 then perform ml_compra_ligar(p_ml, v_ids[1], 'automatico'); return v_ids[1]; end if;
+  v_ids := null;
+  -- 2º: pelo valor
   select array_agg(id order by dif), array_agg(dif order by dif) into v_ids, v_difs from (
     select p.id, abs(coalesce(p.valor_produtos, 0) - coalesce(c.valor_produtos, 0)) dif
       from pedidos_compra p
@@ -380,6 +393,53 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke execute on function public.pc_eh_ml(bigint) from public, anon, authenticated;
 
+-- =====================================================================
+-- Pedido de aprovação do Mercado Livre (o link do anúncio fica na OC)
+-- =====================================================================
+alter table public.pedidos_compra add column if not exists ml_link text;               -- link do anúncio colado pelo comprador
+alter table public.pedidos_compra add column if not exists ml_item_id text;            -- número do anúncio (MLB…), tirado do link
+alter table public.pedidos_compra add column if not exists ml_outros_orcamentos text;  -- acima de R$ 500: outras lojas e preços
+create index if not exists pedidos_compra_ml_item_idx on public.pedidos_compra (ml_item_id) where ml_item_id is not null;
+
+create or replace function public.pc_ml_item_do_link() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  new.ml_item_id := upper(coalesce(
+    substring(new.ml_link from '(?i)item_id[:=](MLB[0-9]+)'),
+    substring(new.ml_link from '(?i)wid=(MLB[0-9]+)'),
+    case when new.ml_link !~* '/p/MLB' then replace(substring(new.ml_link from '(?i)(MLB-?[0-9]+)'), '-', '') end));
+  return new;
+end $$;
+create or replace trigger pc_ml_item_do_link before insert or update of ml_link on public.pedidos_compra
+  for each row execute function public.pc_ml_item_do_link();
+
+-- Grava o link e os outros orçamentos no pedido (só enquanto é rascunho/recusado, só fornecedor Mercado Livre)
+create or replace function public.pc_ml_dados(p_id bigint, p_link text, p_outros text) returns void
+language plpgsql security definer set search_path = public as $$
+declare p record;
+begin
+  if not public.pode('compras', 'criar') then raise exception 'Sem permissão'; end if;
+  select * into p from pedidos_compra where id = p_id;
+  if p.id is null then raise exception 'Pedido não encontrado'; end if;
+  if p.situacao not in ('rascunho', 'recusado') then raise exception 'O pedido já foi enviado para aprovação'; end if;
+  if not public.pc_eh_ml(p_id) then raise exception 'Só para pedido do Mercado Livre'; end if;
+  update pedidos_compra set ml_link = nullif(trim(p_link), ''), ml_outros_orcamentos = nullif(trim(p_outros), '') where id = p_id;
+end $$;
+revoke execute on function public.pc_ml_dados(bigint, text, text) from public, anon;
+grant execute on function public.pc_ml_dados(bigint, text, text) to authenticated;
+
+-- Item sem cadastro no pedido do ML não precisa de liberação à parte: a aprovação da diretoria já libera
+create or replace function public.pc_avulsos_pendentes(p_id bigint)
+returns text[] language sql stable security definer set search_path = public as $$
+  select coalesce(array_agg(i.descricao order by i.id), '{}') from public.pedidos_compra_itens i, public.pedidos_compra p
+   where (select public.pode('compras')) and p.id = p_id and i.pedido_id = p_id and i.produto_id is null and i.servico_id is null
+     and not public.pc_eh_ml(p_id)
+     and not (lower(trim(i.descricao)) in (select lower(trim(x)) from jsonb_array_elements_text(coalesce(p.liberacao_avulso->'itens', '[]')) x))
+     and not exists (select 1 from public.solicitacoes_compra_itens si join public.solicitacoes_compra s on s.id = si.solicitacao_id
+                      where si.pedido_id = p_id and s.situacao = 'aprovado' and si.produto_id is null and si.servico_id is null
+                        and lower(trim(si.descricao)) = lower(trim(i.descricao)))
+$$;
+
 -- Cotação: ML acima do mínimo (R$ 500) não passa mais direto por ser "loja" nem por ter pagamento antecipado
 create or replace function public.pc_dispensa_cotacao(p_id bigint)
  returns text language sql stable security definer set search_path = public as $$
@@ -389,6 +449,7 @@ create or replace function public.pc_dispensa_cotacao(p_id bigint)
     when p.valor_total < cfg.minimo then 'abaixo_limite'
     when not public.pc_eh_ml(p.id) and exists (select 1 from public.fornecedores f where f.id = p.fornecedor_id and f.compra_sem_cotacao) then 'loja'
     when exists (select 1 from public.cotacoes_compra_fornecedores cf where cf.pedido_id = p.id) then 'cotacao'
+    when public.pc_eh_ml(p.id) and (coalesce(trim(p.ml_outros_orcamentos), '') <> '' or exists (select 1 from public.pedidos_compra_anexos a where a.pedido_id = p.id)) then 'orcamentos_no_pedido'
     when p.cotacao_dispensa is not null then 'dispensa_diretoria'
     when not public.pc_eh_ml(p.id) and (coalesce(p.pagamento_antecipado, false) or coalesce(p.pagamento_urgente, false)) then 'urgente'
     when exists (select 1 from public.pedidos_compra_itens i where i.pedido_id = p.id)
@@ -430,6 +491,10 @@ create or replace function public.pc_pendencias(p_id bigint)
     select jsonb_build_object('id', 'sem_forma', 'bloqueia', true, 'texto', 'Sem forma de pagamento (Pix, boleto, cartão…)')
       from public.pedidos_compra p where p.id = p_id and p.forma_pagamento_id is null
     union all
+    select jsonb_build_object('id', 'ml_sem_link', 'bloqueia', true, 'texto', 'Cole o link do anúncio do Mercado Livre')
+      from public.pedidos_compra p where p.id = p_id and public.pc_eh_ml(p_id) and coalesce(p.origem, 'sistema') <> 'tiny'
+       and coalesce(trim(p.ml_link), '') = '' and p.situacao in ('rascunho', 'recusado')
+    union all
     select jsonb_build_object('id', 'produto_sem_categoria', 'bloqueia', false, 'texto', 'Produto sem categoria no cadastro: ' || string_agg(distinct coalesce(pr.codigo, pr.descricao), ', '))
       from public.pedidos_compra_itens i join public.produtos pr on pr.id = i.produto_id
      where i.pedido_id = p_id and pr.categoria_financeira_id is null and not i.uso_consumo and i.servico_id is null having count(*) > 0
@@ -448,7 +513,8 @@ create or replace function public.pc_pendencias(p_id bigint)
     select jsonb_build_object('id', 'cotacao_obrigatoria', 'bloqueia', not public.eh_admin(), 'texto',
            'Compra de R$' || replace(replace(replace(to_char(p.valor_total, 'FM999,999,990.00'), ',', '#'), '.', ','), '#', '.')
            || ' (a partir de R$' || replace(replace(replace(to_char(cfg.minimo, 'FM999,999,990.00'), ',', '#'), '.', ','), '#', '.')
-           || ') precisa passar pela COTAÇÃO (Mercado Livre também). Dispensa: recompra sem aumento de preço, pagamento antecipado/urgente de fornecedor tradicional ou liberação da diretoria')
+           || case when public.pc_eh_ml(p_id) then '): no Mercado Livre, informe ou anexe no pedido os outros orçamentos (outras lojas e preços)'
+                   else ') precisa passar pela COTAÇÃO. Dispensa: recompra sem aumento de preço, pagamento antecipado/urgente ou liberação da diretoria' end)
       from public.pedidos_compra p
       cross join lateral (select coalesce(max(cotacao_valor_minimo), 500) minimo from public.compras_config) cfg
      where p.id = p_id and public.pc_dispensa_cotacao(p_id) is null
