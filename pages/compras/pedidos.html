@@ -6,7 +6,7 @@
 <title>Pedidos de compra · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611301306">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611301319">
 <style>
   .pc-alertas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
   .pc-alertas button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 8px; padding: 6px 10px; font: 500 12.5px var(--fonte); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
@@ -52,12 +52,12 @@
 <body data-modulo="compras" data-titulo="Pedidos de compra" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611301306"></script>
-<script src="../../assets/js/ui.js?v=202611301306"></script>
-<script src="../../assets/js/auth.js?v=202611301306"></script>
-<script src="../../assets/js/layout.js?v=202611301306"></script>
-<script src="../../assets/js/destino-estoque.js?v=202611301306"></script>
-<script src="../../assets/js/cadastro.js?v=202611301306"></script>
+<script src="../../assets/js/supabase.js?v=202611301319"></script>
+<script src="../../assets/js/ui.js?v=202611301319"></script>
+<script src="../../assets/js/auth.js?v=202611301319"></script>
+<script src="../../assets/js/layout.js?v=202611301319"></script>
+<script src="../../assets/js/destino-estoque.js?v=202611301319"></script>
+<script src="../../assets/js/cadastro.js?v=202611301319"></script>
 <script>
 /* =====================================================================
    Pedidos de compra
@@ -785,7 +785,7 @@ async function gerarPdf(r, baixar) {
   } catch {}
   doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.text('PEDIDO DE COMPRA ' + r.numero, 14, 16);
   doc.setFontSize(9); doc.setFont('helvetica', 'normal');
-  doc.text([`Nox Performance Engineering${emp.cnpj ? ' · CNPJ ' + emp.cnpj : ''}`, `Data do pedido: ${dataCurta(r.data_pedido)}    Entrega prevista: ${dataCurta(r.data_entrega_prevista) || 'a combinar'}`], 14, 22);
+  doc.text([`Nox Performance Engineering${emp.cnpj ? ' · CNPJ ' + emp.cnpj : ''}`, `Data do pedido: ${dataCurta(r.data_pedido)}    Entrega prevista: ${dataCurta(r.data_entrega_prevista) || 'a combinar'}${r.orcamento_numero ? '    Seu orçamento nº ' + r.orcamento_numero : ''}`], 14, 22);
   doc.setFont('helvetica', 'bold'); doc.text('Fornecedor', 14, 33); doc.setFont('helvetica', 'normal');
   doc.text([`${nomeComFantasia(f)}${f.cnpj ? ' · CNPJ ' + f.cnpj : ''}`, [r.contato_fornecedor || f.contato, r.email_fornecedor || f.email, r.whatsapp_fornecedor || f.telefone].filter(Boolean).join(' · '),
     [f.endereco, f.numero, f.bairro, f.cidade && (f.cidade + (f.uf ? '/' + f.uf : ''))].filter(Boolean).join(', ')].filter(Boolean), 14, 38);
@@ -897,13 +897,27 @@ Por favor, confirme o recebimento e informe o número do pedido na nota fiscal. 
 /* ---------- Anexos do pedido: fatura/orçamento, comprovante, NF, print da compra ---------- */
 const TIPOS_ANX = { fatura: 'Fatura / orçamento', comprovante: 'Comprovante de pagamento', nota_fiscal: 'Nota fiscal', print: 'Print da compra', outro: 'Outro' };
 const nomeArq = n => String(n || 'arquivo').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80);
+// Orçamento anexado na OC: lê o arquivo, preenche o nº do orçamento e confere os preços (pendência "preço diferente")
+async function lerOrcamentoOC(m, r, anexoId) {
+  aviso('Lendo o orçamento do fornecedor… (leva alguns segundos)');
+  const { data, error } = await db.functions.invoke('cotacao-ler-orcamento', { body: { pedido_anexo_id: anexoId } });
+  const msg = error ? ((await error.context?.json?.().catch(() => null))?.erro || error.message) : data?.erro;
+  if (msg) return aviso('Anexado, mas não consegui ler: ' + msg + ' · se precisar, digite o nº do orçamento', true);
+  const L = data.leitura || {}, campo = m.querySelector('#f_orcamento_numero');
+  if (L.numero_orcamento && campo && !campo.value.trim()) { campo.value = L.numero_orcamento; r.orcamento_numero = L.numero_orcamento; }
+  const its = ex.itens[r.id] || [], difs = (L.itens || []).filter(x => { const i = its.find(y => y.id === x.item_id);
+    return i && Math.abs(Number(i.valor_unitario) - x.valor_unitario) > Math.max(0.01, 0.005 * x.valor_unitario); });
+  aviso(`Orçamento lido${L.numero_orcamento ? ' · nº ' + L.numero_orcamento : ' · não achei o nº (digite se tiver)'} · `
+    + ((L.itens || []).length ? (difs.length ? `⚠ ${difs.length} preço(s) diferente(s) do orçamento: confira` : `${L.itens.length} preço(s) iguais aos da OC ✓`) : 'não achei os preços dos itens'), difs.length > 0);
+  mostrarAnexos(m, r); mostrarPendencias(m, r);
+}
 async function mostrarAnexos(m, r) {
   const box = m.querySelector('#pcAnx'); if (!box) return;
   const { data, error } = await db.from('pedidos_compra_anexos').select('*').eq('pedido_id', r.id).order('id');
   if (error) { box.innerHTML = `<p class="sub erro" style="margin:0">Não carregou: ${esc(error.message)}</p>`; return; }
   const pode = r.situacao !== 'cancelado' && CTX.pode('compras', 'criar'), ls = data || [];
   box.innerHTML = (ls.length ? `<table class="lista-mini"><tbody>${ls.map(a => `<tr data-anx="${a.id}"><td><a href="#" data-abrir-anx style="color:var(--destaque)">📎 ${esc(a.nome)}</a></td>
-      <td>${esc(TIPOS_ANX[a.tipo] || 'Outro')}</td><td><small>${esc(usu(a.criado_por) || '')} · ${dataHoraBR(a.criado_em)}</small></td>
+      <td>${esc(TIPOS_ANX[a.tipo] || 'Outro')}${a.lido_em ? ` <span class="tg ok" title="Lido em ${dataHoraBR(a.lido_em)}: ${(a.leitura?.itens || []).length} preço(s)">lido${a.leitura?.numero_orcamento ? ' · nº ' + esc(a.leitura.numero_orcamento) : ''}</span>` : ''}</td><td><small>${esc(usu(a.criado_por) || '')} · ${dataHoraBR(a.criado_em)}</small></td>
       <td>${CTX.admin || (pode && a.criado_por === CTX.usuario.id) ? '<button type="button" class="rm" data-rm-anx title="Excluir este anexo">×</button>' : ''}</td></tr>`).join('')}</tbody></table>`
     : '<p class="sub" style="margin:0 0 6px">Nenhum anexo.</p>')
     + (pode ? `<div class="acoes-pc"><select id="pcAnxTipo">${Object.entries(TIPOS_ANX).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
@@ -922,17 +936,18 @@ async function mostrarAnexos(m, r) {
     const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true;
     inp.accept = '.pdf,.xlsx,.xls,.xlsm,.ods,.csv,.xml,.doc,.docx,image/*';
     inp.onchange = async () => {
-      const tipo = box.querySelector('#pcAnxTipo').value; let n = 0;
+      const tipo = box.querySelector('#pcAnxTipo').value; let n = 0, ler = null;
       for (const f of inp.files) {
         if (f.size > 20 * 1024 * 1024) { aviso(`${f.name}: maior que 20 MB`, true); continue; }
         const caminho = `pedidos/${r.id}/${Date.now()}-${nomeArq(f.name)}`;
         const up = await db.storage.from('compras').upload(caminho, f, { contentType: f.type || 'application/octet-stream', upsert: false });
         if (up.error) { aviso(`${f.name}: não subiu (${up.error.message})`, true); continue; }
-        const { error: er } = await db.from('pedidos_compra_anexos').insert({ pedido_id: r.id, tipo, nome: f.name, caminho, mime: f.type || null, tamanho: f.size });
+        const { data: novo, error: er } = await db.from('pedidos_compra_anexos').insert({ pedido_id: r.id, tipo, nome: f.name, caminho, mime: f.type || null, tamanho: f.size }).select('id').single();
         if (er) { aviso(`${f.name}: não registrou (${er.message})`, true); continue; }
-        n++;
+        n++; if (tipo === 'fatura' && /pdf|image|sheet|excel|csv/i.test(f.type || '') || /\.(pdf|xlsx|xls|xlsm|ods|csv|png|jpe?g|webp)$/i.test(f.name)) ler = novo.id;
       }
       if (n) { aviso(`${n} anexo(s) incluído(s)`); mostrarAnexos(m, r); }
+      if (ler && tipo === 'fatura') lerOrcamentoOC(m, r, ler);
     };
     inp.click();
   });
@@ -1421,6 +1436,9 @@ function abrirAprovacaoRapida(r) {
     <div class="campo" style="margin-top:8px"><label>Comentário (opcional; obrigatório para recusar)</label><textarea id="arC" rows="2"></textarea></div>
     <div class="acoes"><button class="btn" id="arX">Fechar</button><button class="btn" id="arA">Abrir o pedido</button><button class="btn" id="arR">Recusar</button><button class="btn primario" id="arS">Aprovar</button></div>`);
   m.querySelector('.modal').style.maxWidth = '760px';
+  // pendências do banco (preço diferente do orçamento, sem cotação…), as mesmas que o pedido mostra
+  db.rpc('pc_pendencias', { p_id: r.id }).then(({ data }) => { const ls = (data || []).filter(x => !['sem_condicao', 'sem_entrega'].includes(x.id));
+    if (ls.length) m.querySelector('#arC')?.closest('.campo')?.insertAdjacentHTML('beforebegin', `<div class="aviso-box"><b>⚠ Atenção</b><ul style="margin:4px 0 0 18px;padding:0">${ls.map(x => `<li>${esc(x.texto)}</li>`).join('')}</ul></div>`); });
   const q = s => m.querySelector(s), coment = () => q('#arC').value.trim();
   q('#arX').onclick = () => m.remove();
   q('#arA').onclick = () => { m.remove(); document.querySelector(`#cLista tr[data-id="${r.id}"]`)?.click(); };
@@ -1530,6 +1548,7 @@ const cfg = {
     { id: 'fornecedor_id', label: 'Fornecedor', tipo: 'select', obrig: true, col: 2, lista: true, filtro: true, opcoes: () => FORN.filter(f => f.situacao === 'ativo').map(f => ({ v: f.id, n: opcaoForn(f) })),
       listaHtml: r => `<span class="texto-curto" title="${esc(nomeComFantasia(forn(r.fornecedor_id)))}">${esc(nomeComFantasia(forn(r.fornecedor_id)))}</span>` },
     { id: 'data_entrega_prevista', label: 'Entrega prevista', tipo: 'data', lista: true },
+    { id: 'orcamento_numero', label: 'Nº do orçamento do fornecedor', ajuda: 'Preenchido sozinho quando você anexa o orçamento do fornecedor (Anexos › Fatura / orçamento). Confira; se não vier, digite.' },
     { id: 'valor_total', label: 'Total (R$)', tipo: 'moeda', somenteLeitura: true, lista: true },
     { id: 'condicao_pagamento_id', label: 'Condição de pagamento', tipo: 'select', opcoes: () => CONDS.map(c => ({ v: c.id, n: c.nome })), ajuda: 'Gera as parcelas previstas e as da NF. Fora das cadastradas: digite os prazos na caixa de baixo (fica só neste pedido). Sem nenhuma: prazo padrão do fornecedor.' },
     { id: 'forma_pagamento_id', label: 'Forma de pagamento', tipo: 'select', cadastro: false, opcoes: () => FORMAS.map(f => ({ v: f.id, n: f.nome })), ajuda: 'Obrigatória para enviar à aprovação: a forma combinada com o fornecedor no fechamento da compra (Pix, boleto…).' },
@@ -1742,6 +1761,10 @@ const cfg = {
       .map(tr => ({ id: Number(tr.dataset.id), data: tr.querySelector('[data-k=data_entrega_prevista]')?.value || null })) };
     const { data, error } = await db.rpc('pedido_compra_salvar', { p_pedido: { ...dados, ...ent, id: novo ? null : r.id }, p_itens: itens });
     if (error) throw error;
+    // nº do orçamento do fornecedor (fora do pedido_compra_salvar: vale em qualquer etapa)
+    const orc = modalAtual?.querySelector('#f_orcamento_numero');
+    if (orc && (orc.value.trim().toUpperCase() || null) !== (r.orcamento_numero || null)) {
+      const { error: eo } = await db.rpc('pc_orcamento_numero', { p_id: data, p_numero: orc.value }); if (eo) throw eo; }
     const lk = modalAtual?.querySelector('#pcMlLink');
     if (lk) { const { error: e2 } = await db.rpc('pc_ml_dados', { p_id: data, p_link: lk.value, p_outros: modalAtual.querySelector('#pcMlOut')?.value || '' }); if (e2) throw e2; }
     sujo = false;

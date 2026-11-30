@@ -1,9 +1,12 @@
 // ERP NOX · cotacao-ler-orcamento — lê o orçamento que o fornecedor mandou (PDF, planilha ou print do WhatsApp),
-// anexado na cotação, e devolve preço de cada item, IPI, frete, prazo, condição e validade.
+// anexado na cotação OU na ordem de compra, e devolve o nº do orçamento, preço de cada item, IPI, frete, prazo, condição e validade.
+// Na ordem de compra ({ pedido_anexo_id }): grava a leitura no anexo e preenche o nº do orçamento na OC (se vazio);
+// a conferência de preço (OC × orçamento) aparece nas pendências do pedido (pc_pendencias).
 // O resultado NÃO é gravado como preço: a tela preenche a coluna do fornecedor e o comprador confere antes de salvar.
 // Chamado pela tela Cotações (usuário logado com permissão de criar cotação). Chave só no servidor:
 // segredo ANTHROPIC_API_KEY (modelo em ANTHROPIC_MODELO).
-//   { anexo_id } → { ok, leitura: { itens: [{ item_id, valor_unitario, ipi_pct, observacao }], frete, prazo_entrega_dias,
+//   { anexo_id } (cotação) ou { pedido_anexo_id } (ordem de compra) →
+//   { ok, leitura: { numero_orcamento, itens: [{ item_id, valor_unitario, ipi_pct, observacao }], frete, prazo_entrega_dias,
 //                     condicao_pagamento, forma_pagamento, validade, observacao } }
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import * as XLSX from 'npm:xlsx@0.18.5';
@@ -23,6 +26,7 @@ const REGRAS = `Você lê orçamentos que fornecedores mandaram para a NOX (ind�
 - prazo_entrega_dias em dias corridos (se vier em dias úteis, multiplique por 1,4 e arredonde; diga isso em "observacao").
 - condicao_pagamento como texto curto (ex.: "28 DDL", "30/60/90", "À VISTA", "50% ENTRADA + 50% NA ENTREGA"); forma_pagamento (ex.: "BOLETO", "PIX", "CARTÃO") se informada.
 - validade da proposta como data AAAA-MM-DD (se vier "válida por N dias", some à data do orçamento; se não houver data, deixe vazio).
+- numero_orcamento = o número ou código do orçamento/proposta do fornecedor como aparece no documento (ex.: "ORÇ 4521", "PROPOSTA 112/2026", "PV 00981"). Não use CNPJ, telefone, CEP, número de pedido da NOX nem data. Se não houver, deixe vazio.
 - Números com ponto decimal (1.234,56 vira 1234.56).
 Responda chamando a ferramenta "registrar_orcamento".`;
 
@@ -35,6 +39,7 @@ const FERRAMENTA = {
       itens: { type: 'array', items: { type: 'object', properties: {
         item_id: { type: 'integer' }, valor_unitario: { type: 'number' }, ipi_pct: { type: 'number' }, observacao: { type: 'string' } },
         required: ['item_id', 'valor_unitario'] } },
+      numero_orcamento: { type: 'string', description: 'Número/código do orçamento ou proposta do fornecedor' },
       frete: { type: 'number' }, prazo_entrega_dias: { type: 'integer' },
       condicao_pagamento: { type: 'string' }, forma_pagamento: { type: 'string' },
       validade: { type: 'string', description: 'AAAA-MM-DD' },
@@ -53,17 +58,20 @@ Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: { ...cors, 'Access-Control-Allow-Headers': req.headers.get('access-control-request-headers') ?? cors['Access-Control-Allow-Headers'] } });
   try {
     const usuario = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } } });
-    const { data: pode } = await usuario.rpc('pode', { p_modulo: 'cotacoes_compra', p_nivel: 'criar' });
-    if (!pode) return resp({ erro: 'Sem permissão para ler orçamentos de cotação' }, 403);
-    const { anexo_id } = await req.json().catch(() => ({}));
+    const { anexo_id, pedido_anexo_id } = await req.json().catch(() => ({}));
+    const naOC = !!pedido_anexo_id;   // orçamento anexado na ordem de compra (senão: na cotação)
+    const { data: pode } = await usuario.rpc('pode', naOC ? { p_modulo: 'compras', p_nivel: 'criar' } : { p_modulo: 'cotacoes_compra', p_nivel: 'criar' });
+    if (!pode) return resp({ erro: naOC ? 'Sem permissão para ler orçamentos da ordem de compra' : 'Sem permissão para ler orçamentos de cotação' }, 403);
     const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-    const { data: a } = await db.from('cotacoes_compra_anexos').select('*').eq('id', Number(anexo_id) || 0).maybeSingle();
+    const { data: a } = await db.from(naOC ? 'pedidos_compra_anexos' : 'cotacoes_compra_anexos').select('*').eq('id', Number(naOC ? pedido_anexo_id : anexo_id) || 0).maybeSingle();
     if (!a) return resp({ erro: 'Anexo não encontrado' }, 404);
     const chave = Deno.env.get('ANTHROPIC_API_KEY');
     if (!chave) return resp({ erro: 'Leitura automática desligada: falta a chave da API da Anthropic no servidor' }, 400);
 
-    // itens da cotação (para a IA relacionar as linhas do orçamento)
-    const { data: itens } = await db.from('cotacoes_compra_itens').select('id, produto_id, descricao, unidade, quantidade').eq('cotacao_id', a.cotacao_id).order('id');
+    // itens da cotação ou da OC (para a IA relacionar as linhas do orçamento)
+    const { data: itens } = naOC
+      ? await db.from('pedidos_compra_itens').select('id, produto_id, descricao, unidade, quantidade').eq('pedido_id', a.pedido_id).order('id')
+      : await db.from('cotacoes_compra_itens').select('id, produto_id, descricao, unidade, quantidade').eq('cotacao_id', a.cotacao_id).order('id');
     const pids = [...new Set((itens ?? []).map(i => i.produto_id).filter(Boolean))];
     const { data: prods } = pids.length ? await db.from('produtos').select('id, codigo').in('id', pids) : { data: [] };
     const cod = Object.fromEntries((prods ?? []).map(p => [p.id, p.codigo]));
@@ -90,7 +98,7 @@ Deno.serve(async req => {
       body: JSON.stringify({
         model: Deno.env.get('ANTHROPIC_MODELO') || 'claude-sonnet-5-5', max_tokens: 4000, system: REGRAS,
         tools: [FERRAMENTA], tool_choice: { type: 'auto' },
-        messages: [{ role: 'user', content: [bloco, { type: 'text', text: `LISTA DA COTAÇÃO (itens que a NOX pediu):\n${lista}\n\nLeia o orçamento acima e registre os dados.` }] }]
+        messages: [{ role: 'user', content: [bloco, { type: 'text', text: `${naOC ? 'ITENS DA ORDEM DE COMPRA' : 'LISTA DA COTAÇÃO'} (itens que a NOX pediu; use os item_id desta lista):\n${lista}\n\nLeia o orçamento acima e registre os dados.` }] }]
       })
     });
     const j = await r.json().catch(() => ({}));
@@ -101,7 +109,9 @@ Deno.serve(async req => {
     // limpa: só itens desta cotação e números válidos
     const ids = new Set((itens ?? []).map(i => i.id));
     const e = uso.input ?? {};
+    const numero = String(e.numero_orcamento || '').trim().toUpperCase().slice(0, 60) || null;
     const leitura = {
+      numero_orcamento: numero,
       itens: (Array.isArray(e.itens) ? e.itens : []).filter((x: { item_id: number }) => ids.has(Number(x.item_id)))
         .map((x: { item_id: number; valor_unitario: unknown; ipi_pct: unknown; observacao?: string }) => ({ item_id: Number(x.item_id), valor_unitario: num(x.valor_unitario), ipi_pct: num(x.ipi_pct), observacao: x.observacao || null }))
         .filter((x: { valor_unitario: number | null }) => x.valor_unitario),
@@ -109,7 +119,14 @@ Deno.serve(async req => {
       condicao_pagamento: e.condicao_pagamento || null, forma_pagamento: e.forma_pagamento || null,
       validade: /^\d{4}-\d{2}-\d{2}$/.test(String(e.validade || '')) ? e.validade : null, observacao: e.observacao || null
     };
-    await db.from('cotacoes_compra_anexos').update({ leitura, lido_em: new Date().toISOString() }).eq('id', a.id);
+    const agora = new Date().toISOString();
+    if (naOC) {
+      await db.from('pedidos_compra_anexos').update({ leitura, lido_em: agora }).eq('id', a.id);
+      if (numero) await db.from('pedidos_compra').update({ orcamento_numero: numero }).eq('id', a.pedido_id).is('orcamento_numero', null);
+    } else {
+      await db.from('cotacoes_compra_anexos').update({ leitura, lido_em: agora }).eq('id', a.id);
+      if (numero && a.cotacao_forn_id) await db.from('cotacoes_compra_fornecedores').update({ orcamento_numero: numero }).eq('id', a.cotacao_forn_id).is('orcamento_numero', null);
+    }
     return resp({ ok: true, leitura });
   } catch (e) {
     return resp({ erro: String((e as Error).message ?? e).slice(0, 400) }, 500);
