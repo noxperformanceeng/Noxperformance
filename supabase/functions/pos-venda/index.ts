@@ -4,10 +4,11 @@
 //          e devoluções da Shopee alteradas nos últimos 3 dias → grava o que mudou (com a conversa e a devolução);
 //  · historico {dias}: traz as reclamações encerradas dos últimos dias (só consulta; sem conversa nem devolução);
 //  · uma {id}: atualiza uma reclamação já gravada, com a conversa e a devolução (botão "Atualizar" da tela);
-//  · enviar {id}: envia a mensagem escrita na tela (reclamacao_responder) para o comprador ou o mediador do ML.
+//  · enviar {id}: envia a mensagem escrita na tela (reclamacao_responder) para o comprador ou o mediador do ML;
+//  · executar {id}: faz no marketplace a ação autorizada (pos_venda_autorizacoes: reembolso, devolução, mediação…).
 // Valores de reembolso não vão para as tabelas das telas (só para pos_venda_brutos, que só o servidor lê).
 import { adminDb, mlGet, ML_API, tokenValido, Conta } from '../_shared/ml.ts';
-import { shopeeGet, ContaShopee } from '../_shared/shopee.ts';
+import { shopeeGet, shopeePost, ContaShopee } from '../_shared/shopee.ts';
 
 const resp = (corpo: unknown, status = 200) => new Response(JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json' } });
 type Db = ReturnType<typeof adminDb>;
@@ -218,7 +219,8 @@ const MOTIVO_SHOPEE: J = { NONE: 'Sem motivo', NOT_RECEIPT: 'Não recebeu o prod
   DIFFERENT_DESCRIPTION: 'Diferente da descrição', MUTUAL_AGREE: 'Acordo com a loja', OTHER: 'Outro motivo', CHANGE_MIND: 'Desistiu da compra',
   ITEM_MISSING: 'Faltando peça ou item', EXPECTATION_FAILED: 'Não atendeu à expectativa', ITEM_FAKE: 'Produto falsificado', PHYSICAL_DMG: 'Dano físico',
   FUNCTIONAL_DMG: 'Não funciona', ITEM_WRONGDAMAGED: 'Produto errado ou danificado', LACK_OF_ACCESSORIES: 'Faltando acessórios', DAMAGED_PACKAGE: 'Embalagem danificada',
-  PARCEL_NOT_DELIVERED: 'Pacote não entregue', EMPTY_PARCEL: 'Pacote vazio', USED_PRODUCT: 'Produto usado', WRONG_QUANTITY: 'Quantidade errada' };
+  PARCEL_NOT_DELIVERED: 'Pacote não entregue', EMPTY_PARCEL: 'Pacote vazio', USED_PRODUCT: 'Produto usado', WRONG_QUANTITY: 'Quantidade errada',
+  ITEM_NOT_FIT: 'Não serviu', NOT_FIT: 'Não serviu' };
 
 async function gravarShopee(db: Db, conta: ContaShopee, r: J) {
   const sn = String(r.return_sn), id = `SHP-${sn}`, st = String(r.status ?? '');
@@ -327,6 +329,71 @@ async function enviar(db: Db, id: string) {
   }
 }
 
+/* =============================== Ações autorizadas (pos_venda_autorizacoes) =============================== */
+async function mlPost(token: string, caminho: string, corpo: unknown = {}, metodo = 'POST') {
+  const r = await fetch(`${ML_API}${caminho}`, { method: metodo, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(corpo) });
+  const j = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, j };
+}
+const falhaML = (x: { status: number; j: J }) => `Mercado Livre ${x.status}: ${x.j?.message ?? x.j?.error ?? ''}`.trim();
+
+async function executar(db: Db, id: number) {
+  const { data: a } = await db.from('pos_venda_autorizacoes').select('*').eq('id', id).maybeSingle();
+  if (!a || a.situacao !== 'aprovado') return { erro: 'nada a executar' };
+  // trava: só quem conseguir passar de "aprovado" para "executando" executa (nunca duas vezes no marketplace)
+  const { data: trava } = await db.from('pos_venda_autorizacoes').update({ situacao: 'executando', atualizado_em: agoraIso() })
+    .eq('id', id).eq('situacao', 'aprovado').select('id');
+  if (!trava?.length) return { erro: 'já em execução' };
+  const { data: rec } = await db.from('reclamacoes').select('*').eq('id', a.reclamacao_id).maybeSingle();
+  const nota = (texto: string) => db.from('pos_venda_historico').insert({ reclamacao_id: a.reclamacao_id, texto, usuario_id: a.decidido_por, usuario_nome: a.decidido_por_nome ?? 'Sistema' });
+  try {
+    if (!rec) throw new Error('reclamação não encontrada');
+    let resultado = 'feito no marketplace';
+    if (a.acao === 'decisao_livre') resultado = 'decisão registrada: faça no marketplace';
+    else if (rec.plataforma === 'ml') {
+      const conta = (await contasML(db)).find(c => c.canal_id === rec.canal_id);
+      if (!conta) throw new Error('conta do Mercado Livre não autorizada no sistema');
+      const token = await tokenValido(db, conta), n = rec.numero;
+      let x;
+      if (a.acao === 'ml_reembolso') x = await mlPost(token, `/post-purchase/v1/claims/${n}/expected-resolutions/refund`);
+      else if (a.acao === 'ml_autorizar_devolucao') x = await mlPost(token, `/post-purchase/v1/claims/${n}/expected-resolutions/allow-return`);
+      else if (a.acao === 'ml_produto_ok') {
+        const dev = await mlGet(token, `/post-purchase/v2/claims/${n}/returns`).catch(() => null);
+        x = dev?.id ? await mlPost(token, `/post-purchase/v1/returns/${dev.id}/return-review`) : { ok: false, status: 404, j: { message: 'devolução não encontrada' } };
+        if (!x.ok && [404, 405].includes(x.status)) x = await mlPost(token, `/post-purchase/v1/claims/${n}/actions/return-review-ok`);
+      } else if (a.acao === 'ml_mediacao') {
+        x = await mlPost(token, `/post-purchase/v1/claims/${n}/actions/open-dispute`);
+        if (!x.ok && [404, 405].includes(x.status)) x = await mlPost(token, `/post-purchase/v1/claims/${n}`, { stage: 'dispute' }, 'PUT');
+      } else throw new Error('ação desconhecida para o Mercado Livre');
+      if (!x.ok) throw new Error(falhaML(x));
+    } else {
+      const conta = (await contasShopee(db)).find(c => c.canal_id === rec.canal_id);
+      if (!conta) throw new Error('loja Shopee não autorizada no sistema');
+      const sn = rec.numero;
+      if (a.acao === 'shp_aceitar') await shopeePost(db, conta, '/api/v2/returns/confirm', { return_sn: sn });
+      else if (a.acao === 'shp_aceitar_oferta') await shopeePost(db, conta, '/api/v2/returns/accept_offer', { return_sn: sn });
+      else if (a.acao === 'shp_parcial') {
+        const { data: b } = await db.from('pos_venda_brutos').select('dados').eq('id', rec.id).maybeSingle();
+        const total = Number(b?.dados?.refund_amount ?? 0);
+        if (!total) throw new Error('valor do reembolso não encontrado na Shopee');
+        const valor = Math.round(total * Number(a.percentual) / 100 * 100) / 100;
+        await shopeePost(db, conta, '/api/v2/returns/offer', { return_sn: sn, proposal_solution: 'REFUND', proposed_solution: 'REFUND', proposed_adjusted_refund_amount: valor });
+        resultado = `proposta de reembolso parcial (${a.percentual}%) enviada ao comprador`;
+      } else throw new Error('ação desconhecida para a Shopee');
+    }
+    await db.from('pos_venda_autorizacoes').update({ situacao: 'executado', executado_em: agoraIso(), resultado, atualizado_em: agoraIso() }).eq('id', id);
+    await nota(`Executado no marketplace: ${a.acao === 'decisao_livre' ? 'decisão registrada (fazer no marketplace)' : resultado}`);
+    if (a.acao !== 'decisao_livre') await uma(db, a.reclamacao_id).catch(e => console.error('reler', a.reclamacao_id, e));
+    return { ok: true };
+  } catch (e) {
+    const msg = erroTxt(e);
+    await db.from('pos_venda_autorizacoes').update({ situacao: 'erro', resultado: msg, atualizado_em: agoraIso() }).eq('id', id);
+    await nota(`O marketplace recusou a ação: ${msg}`);
+    return { erro: msg };
+  }
+}
+
 Deno.serve(async req => {
   const db = adminDb();
   const { data: cfg } = await db.from('integracao_config').select('valor').eq('chave', 'chave_interna').maybeSingle();
@@ -335,6 +402,7 @@ Deno.serve(async req => {
   try {
     if (corpo.acao === 'enviar') return resp(await enviar(db, String(corpo.id)));
     if (corpo.acao === 'uma') return resp(await uma(db, String(corpo.id)));
+    if (corpo.acao === 'executar') return resp(await executar(db, Number(corpo.id)));
     const fim = Math.floor(Date.now() / 1000);
     if (corpo.acao === 'sync') {
       const [ml, sh] = await Promise.all([syncML(db).catch(e => ({ erro: erroTxt(e) })), syncShopee(db, fim - 3 * 86400, fim, 'update').catch(e => ({ erro: erroTxt(e) }))]);

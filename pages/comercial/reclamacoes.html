@@ -47,6 +47,13 @@
   .hist li { margin: 0 0 3px; } .hist ul { margin: 0; padding-left: 16px; max-height: 160px; overflow: auto; }
   .hist small { color: var(--texto-suave); }
   .nota { display: flex; gap: 6px; margin-top: 8px; } .nota input { flex: 1; }
+  .aut { padding: 10px 14px; border-top: 1px solid var(--linha); font-size: 12.5px; }
+  .aut h4 { margin: 0 0 6px; font-size: 12px; color: var(--texto-suave); text-transform: uppercase; letter-spacing: .03em; }
+  .aut .ped { border: 1px solid var(--linha); border-radius: 8px; padding: 7px 10px; margin-bottom: 6px; background: #fff; }
+  .aut .ped .bt { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
+  .aut .form { display: grid; grid-template-columns: 1fr 110px; gap: 6px 10px; margin-top: 6px; }
+  .aut .form .todo { grid-column: 1 / -1; } .aut .form select, .aut .form input, .aut .form textarea { width: 100%; }
+  .aut .form label { font-size: 11px; color: var(--texto-suave); display: block; }
 </style>
 </head>
 <body data-modulo="reclamacoes" data-titulo="Reclamações">
@@ -91,7 +98,7 @@
    · Sem valores nesta tela.
    ===================================================================== */
 const $ = s => document.querySelector(s);
-const ABAS = [{ v: 'esp', n: 'Esperando a NOX' }, { v: 'abertas', n: 'Abertas' }, { v: 'fechadas', n: 'Encerradas' }, { v: '', n: 'Todas' }];
+const ABAS = [{ v: 'esp', n: 'Esperando a NOX' }, { v: 'aut', n: 'Aguardando autorização' }, { v: 'abertas', n: 'Abertas' }, { v: 'fechadas', n: 'Encerradas' }, { v: '', n: 'Todas' }];
 const ANDAM = [{ v: 'nova', n: 'Nova', c: 'erro' }, { v: 'em_andamento', n: 'Em andamento', c: 'alerta' }, { v: 'aguardando_comprador', n: 'Aguardando o comprador', c: 'info' },
   { v: 'aguardando_ml', n: 'Aguardando o marketplace', c: 'pc' }, { v: 'resolvida', n: 'Resolvida', c: 'ok' }];
 const TIPOS = { mediations: 'Reclamação', returns: 'Devolução', fulfillment: 'Reclamação (Full)', ml_case: 'Atraso no envio', devolucao: 'Devolução e reembolso', reembolso: 'Só reembolso' };
@@ -114,15 +121,30 @@ const quando = v => v ? new Date(v).toLocaleString('pt-BR', { day: '2-digit', mo
 const semAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const andam = v => ANDAM.find(a => a.v === v) || { n: v, c: 'neutro' };
 const acoesTxt = r => [...new Set((r.acoes || []).map(a => ACOES[a] || a.replaceAll('_', ' ')))];
+const MOT_EN = { ITEM_NOT_FIT: 'Não serviu', NOT_FIT: 'Não serviu', CHANGE_MIND: 'Desistiu da compra', WRONG_ITEM: 'Produto diferente do anunciado', ITEM_DAMAGED: 'Produto chegou danificado' };
+const motivoTxt = r => MOT_EN[r.motivo] || r.motivo || '';
 const esperando = r => r.aberta && (r.precisa_acao || r.andamento === 'nova');
 const resolTxt = r => r.resolucao ? (RESOL[r.resolucao] || r.resolucao.replaceAll('_', ' ')) : '';
 const benefTxt = b => !b ? '' : /complainant/.test(b) ? ' · a favor do comprador' : /respondent/.test(b) ? ' · a favor da NOX' : '';
 const md = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
-let CTX = null, RECS = [], MSGS = [], HIST = [], DEVS = [], CANAIS = new Map(), aba = 'esp', sel = null;
+// Ações que o pós-venda pede e quem autoriza aprova (pos_venda_pedir / Central de aprovações). ok(r) = o marketplace permite agora.
+const AUT = [
+  { v: 'ml_produto_ok', n: 'Confirmar que o produto devolvido chegou bem', ml: true, ok: r => (r.acoes || []).some(a => /^return_review(_unified)?_ok$/.test(a)) },
+  { v: 'ml_reembolso', n: 'Devolver o dinheiro ao comprador (total)', ml: true, ok: r => (r.acoes || []).includes('refund') },
+  { v: 'ml_autorizar_devolucao', n: 'Autorizar a devolução (comprador recebe a etiqueta)', ml: true, ok: r => (r.acoes || []).some(a => /^allow_return/.test(a)) },
+  { v: 'ml_mediacao', n: 'Pedir a mediação do Mercado Livre', ml: true, ok: r => (r.acoes || []).includes('open_dispute') },
+  { v: 'shp_aceitar', n: 'Aceitar o pedido de devolução/reembolso', shp: true, ok: r => ['REQUESTED', 'PROCESSING'].includes(r.situacao_externa) },
+  { v: 'shp_parcial', n: 'Oferecer reembolso parcial (%)', shp: true, ok: r => ['REQUESTED', 'PROCESSING'].includes(r.situacao_externa) },
+  { v: 'shp_aceitar_oferta', n: 'Aceitar a proposta do comprador', shp: true, ok: r => !!r.etapa },
+  { v: 'decisao_livre', n: 'Outra decisão (troca, enviar peça, desconto…) — feita no marketplace', ml: true, shp: true, ok: () => true }];
+const SIT_AUT = { pendente: ['Aguardando autorização', 'alerta'], aprovado: ['Autorizado — executando', 'info'], executando: ['Executando no marketplace', 'info'],
+  executado: ['Feito', 'ok'], recusado: ['Recusado', 'erro'], erro: ['O marketplace recusou', 'erro'], cancelado: ['Cancelado', 'neutro'] };
+const nomeAut = a => a.acao === 'shp_parcial' ? `Oferecer reembolso parcial de ${Number(a.percentual)}%` : (AUT.find(x => x.v === a.acao)?.n || a.acao);
+let CTX = null, RECS = [], MSGS = [], HIST = [], DEVS = [], AUTS = [], PEND = new Map(), CANAIS = new Map(), aba = 'esp', sel = null, AUTORIZA = false;
 const RASC = new Map(), NOTA = new Map();   // rascunhos por reclamação (a tela se atualiza sozinha sem perder o que se digita)
 
 function prazoTxt(r) {
-  if (!r.aberta || !r.prazo) return '';
+  if (!r.aberta || !r.prazo || !r.precisa_acao) return '';
   const h = (Date.parse(r.prazo) - Date.now()) / 36e5;
   const cor = h < 24 ? 'vermelho' : h < 72 ? 'laranja' : 'cinza';
   return `<span class="prazo ${cor}">${h < 0 ? 'prazo vencido ' : 'prazo '}${quando(r.prazo)}</span>`;
@@ -135,22 +157,27 @@ function linkPedido(r) {
 
 async function carregar() {
   guardarRascunho();
-  const [rs, cv] = await Promise.all([
+  const [rs, cv, pa] = await Promise.all([
     buscarTodos(() => db.from('reclamacoes').select('*').order('aberta_em', { ascending: false, nullsFirst: false })),
-    db.from('canais_venda').select('id, nome, link_pedido')
+    db.from('canais_venda').select('id, nome, link_pedido'),
+    db.from('pos_venda_autorizacoes').select('reclamacao_id, situacao').in('situacao', ['pendente', 'aprovado', 'executando', 'erro'])
   ]);
   RECS = rs; CANAIS = new Map((cv.data || []).map(x => [x.id, x]));
+  // uma situação por reclamação: aguardando autorização vem antes de executando, que vem antes de erro
+  const PRI = { pendente: 3, aprovado: 2, executando: 2, erro: 1 }; PEND = new Map();
+  (pa.data || []).forEach(x => { if ((PRI[x.situacao] || 0) > (PRI[PEND.get(x.reclamacao_id)] || 0)) PEND.set(x.reclamacao_id, x.situacao); });
   preencherFiltros();
   if (sel) await carregarDetalhe();
   desenhar();
 }
 async function carregarDetalhe() {
-  const [m, h, d] = await Promise.all([
+  const [m, h, d, au] = await Promise.all([
     db.from('reclamacao_mensagens').select('*').eq('reclamacao_id', sel).order('enviada_em').limit(500),
     db.from('pos_venda_historico').select('*').eq('reclamacao_id', sel).order('criado_em', { ascending: false }).limit(200),
-    CTX.pode('devolucoes') ? db.from('devolucoes').select('id, etapa, rastreio, volta_para_nox, envio_situacao').eq('reclamacao_id', sel) : Promise.resolve({ data: [] })
+    CTX.pode('devolucoes') ? db.from('devolucoes').select('id, etapa, rastreio, volta_para_nox, envio_situacao').eq('reclamacao_id', sel) : Promise.resolve({ data: [] }),
+    db.from('pos_venda_autorizacoes').select('*').eq('reclamacao_id', sel).order('pedido_em', { ascending: false })
   ]);
-  MSGS = m.data || []; HIST = h.data || []; DEVS = d.data || [];
+  MSGS = m.data || []; HIST = h.data || []; DEVS = d.data || []; AUTS = au.data || [];
 }
 
 function preencherFiltros() {
@@ -164,7 +191,7 @@ function filtradas(semAba = false) {
   const b = semAc($('#fBusca').value).split(/\s+/).filter(Boolean);
   const conta = $('#fConta').value, tipo = $('#fTipo').value, an = $('#fAndam').value, de = $('#fDe').value, ate = $('#fAte').value;
   const dia = r => r.aberta_em ? new Date(r.aberta_em).toLocaleDateString('sv-SE') : '';
-  return RECS.filter(r => (semAba || !aba || (aba === 'esp' ? esperando(r) : aba === 'abertas' ? r.aberta : !r.aberta))
+  return RECS.filter(r => (semAba || !aba || (aba === 'esp' ? esperando(r) : aba === 'aut' ? PEND.get(r.id) === 'pendente' : aba === 'abertas' ? r.aberta : !r.aberta))
     && (!conta || String(r.canal_id) === conta) && (!tipo || r.tipo === tipo) && (!an || r.andamento === an)
     && (!de || dia(r) >= de) && (!ate || dia(r) <= ate)
     && b.every(w => semAc([r.cliente_nome, r.produto, r.sku, r.pedido_numero, r.numero, r.motivo, r.detalhe_comprador, r.responsavel_nome].join(' ')).includes(w)))
@@ -176,7 +203,7 @@ function filtradas(semAba = false) {
 function desenhar() {
   contarFiltros($('#conteudo'));
   const base = filtradas(true);
-  const n = { esp: base.filter(esperando).length, abertas: base.filter(r => r.aberta).length, fechadas: base.filter(r => !r.aberta).length, '': base.length };
+  const n = { esp: base.filter(esperando).length, aut: base.filter(r => PEND.get(r.id) === 'pendente').length, abertas: base.filter(r => r.aberta).length, fechadas: base.filter(r => !r.aberta).length, '': base.length };
   $('#abas').innerHTML = ABAS.map(x => `<button type="button" class="aba${aba === x.v ? ' ativa' : ''}" data-aba="${x.v}">${x.n} <span class="n">${n[x.v]}</span></button>`).join('');
   $('#abas').querySelectorAll('button').forEach(b => b.onclick = () => { aba = b.dataset.aba; desenhar(); });
   const l = filtradas();
@@ -185,14 +212,14 @@ function desenhar() {
     return `<div class="rec${r.id === sel ? ' sel' : ''}${esperando(r) ? ' urg' : ''}" data-r="${esc(r.id)}">
       <div class="l1"><span>${esc(r.cliente_nome || 'Comprador')}</span><small>${quando(r.aberta_em)}</small></div>
       <div class="l2"><span class="conta${r.plataforma === 'shopee' ? ' shopee' : ''}">${esc(c?.nome || r.plataforma)}</span>${esc(r.produto || '')}</div>
-      <div class="l2">${esc(TIPOS[r.tipo] || r.tipo || '')} · ${esc(r.motivo || '')}</div>
-      <div class="l2"><span class="tg ${andam(r.andamento).c}">${esc(andam(r.andamento).n)}</span> ${prazoTxt(r)}${r.resposta_pendente && !r.resposta_erro ? ' ⏳ enviando…' : ''}</div></div>`;
+      <div class="l2">${esc(TIPOS[r.tipo] || r.tipo || '')} · ${esc(motivoTxt(r))}</div>
+      <div class="l2"><span class="tg ${andam(r.andamento).c}">${esc(andam(r.andamento).n)}</span> ${prazoTxt(r)}${r.resposta_pendente && !r.resposta_erro ? ' ⏳ enviando…' : ''}${PEND.has(r.id) ? ` <span class="tg ${SIT_AUT[PEND.get(r.id)][1]}">${SIT_AUT[PEND.get(r.id)][0]}</span>` : ''}</div></div>`;
   }).join('') : `<div class="vazio" style="padding:14px">${aba === 'esp' ? 'Nenhuma reclamação esperando a NOX. 👍' : 'Nenhuma reclamação com esses filtros.'}</div>`;
   $('#lista').querySelectorAll('[data-r]').forEach(d => d.onclick = async () => { guardarRascunho(); sel = d.dataset.r; await carregarDetalhe(); desenhar(); });
   painel();
 }
 
-function guardarRascunho() { const t = $('#txResp'), n = $('#txNota'); if (t && sel) RASC.set(sel, t.value); if (n && sel) NOTA.set(sel, n.value); }
+function guardarRascunho() { if ($('#autAcao') && sel) AUT_RASC.set(sel, { acao: $('#autAcao').value, pct: $('#autPct')?.value, just: $('#autJust')?.value }); const t = $('#txResp'), n = $('#txNota'); if (t && sel) RASC.set(sel, t.value); if (n && sel) NOTA.set(sel, n.value); }
 
 function painel() {
   const r = RECS.find(x => x.id === sel);
@@ -210,7 +237,7 @@ function painel() {
         <div><span>Pedido</span>${lp ? `<a href="${esc(lp)}" target="_blank" rel="noopener">${esc(r.pedido_numero)}</a>` : esc(r.pedido_numero || '—')}</div>
         <div><span>${ml ? 'Reclamação no ML' : 'Devolução na Shopee'}</span>${esc(r.numero)}</div>
         <div><span>Tipo</span>${esc(TIPOS[r.tipo] || r.tipo || '—')}${r.etapa && ETAPAS[r.etapa] ? ` · ${esc(ETAPAS[r.etapa])}` : ''}${!ml && r.situacao_externa ? ` · ${esc(SHOPEE_ST[r.situacao_externa] || r.situacao_externa)}` : ''}</div>
-        <div><span>Motivo do comprador</span>${esc(r.motivo || '—')}</div>
+        <div><span>Motivo do comprador</span>${esc(motivoTxt(r) || '—')}</div>
         <div><span>Aberta em</span>${quando(r.aberta_em)}${r.encerrada_em ? ` · encerrada ${quando(r.encerrada_em)}` : ''}</div>
         ${r.detalhe_comprador ? `<div style="grid-column:1/-1"><span>O que o comprador escreveu</span>${esc(r.detalhe_comprador)}</div>` : ''}
         ${dev ? `<div><span>Devolução do produto</span>${dev.volta_para_nox ? '' : 'vai para o depósito do ML · '}${esc(ETDEV[dev.etapa] || dev.etapa)}${dev.rastreio ? ` · ${esc(dev.rastreio)}` : ''}
@@ -238,10 +265,12 @@ function painel() {
           <button class="btn primario" type="button" id="btnEnviar"${r.resposta_pendente && !r.resposta_erro ? ' disabled' : ''}>${r.resposta_pendente && !r.resposta_erro ? 'Enviando…' : 'Enviar'}</button></div>`
         : '<div class="vazio">Nesta etapa o Mercado Livre não deixa a NOX mandar mensagem.</div>'}</div>` : ''}
     ${!ml && r.aberta ? '<div class="resp"><div class="vazio">Na Shopee a conversa com o comprador é pelo Chat da Shopee; aceitar, contestar ou enviar provas é na Central do Vendedor.</div></div>' : ''}
+    ${blocoAut(r)}
     <div class="hist"><h4>Histórico da NOX</h4>
       ${pode ? `<div class="nota"><input id="txNota" maxlength="500" placeholder="Anotação: o que foi feito, combinado com o cliente…" value="${esc(NOTA.get(r.id) || '')}"><button class="btn fino" type="button" id="btnNota">Anotar</button></div>` : ''}
       <ul style="margin-top:8px">${HIST.map(h => `<li>${esc(h.texto)} <small>· ${esc(h.usuario_nome || '')} · ${quando(h.criado_em)}</small></li>`).join('') || '<li><small>Nada ainda.</small></li>'}</ul></div>`;
   const ms = $('#msgs'); if (ms) ms.scrollTop = ms.scrollHeight;
+  ligarAut(r);
   $('#btnUma').onclick = async () => { const { error } = await db.rpc('reclamacao_atualizar', { p_id: r.id }); aviso(error ? error.message : 'Buscando no marketplace: atualiza em alguns segundos', !!error); };
   if (!pode) return;
   $('#selAndam').onchange = async e => {
@@ -272,8 +301,63 @@ function painel() {
   };
 }
 
+// ---------- Decisões e autorizações (reembolso, devolução, mediação…) ----------
+const AUT_RASC = new Map();
+function blocoAut(r) {
+  const pede = CTX.pode('reclamacoes', 'alterar') || AUTORIZA, ml = r.plataforma === 'ml';
+  const opcoes = AUT.filter(o => (ml ? o.ml : o.shp) && o.ok(r));
+  const rs = AUT_RASC.get(r.id) || {};
+  const lista = AUTS.map(a => { const [txt, cor] = SIT_AUT[a.situacao] || [a.situacao, 'neutro'];
+    const decide = AUTORIZA && a.situacao === 'pendente' && (a.pedido_por !== CTX.usuario?.id || CTX.admin);
+    const cancela = ['pendente', 'erro'].includes(a.situacao) && (a.pedido_por === CTX.usuario?.id || AUTORIZA);
+    return `<div class="ped"><b>${esc(nomeAut(a))}</b> <span class="tg ${cor}">${txt}</span><br>
+      <small>Pedido por ${esc(a.pedido_por_nome || '')} em ${quando(a.pedido_em)}: ${esc(a.justificativa)}</small>
+      ${a.decidido_em ? `<br><small>${a.situacao === 'recusado' ? 'Recusado' : 'Autorizado'} por ${esc(a.decidido_por_nome || '')} em ${quando(a.decidido_em)}${a.motivo_recusa ? ' — ' + esc(a.motivo_recusa) : ''}</small>` : ''}
+      ${a.resultado ? `<br><small>${a.situacao === 'erro' ? '⚠ ' : ''}${esc(a.resultado)}</small>` : ''}
+      ${decide || cancela ? `<div class="bt">${cancela ? `<button class="btn fino discreto" type="button" data-aut-cancelar="${a.id}">Cancelar pedido</button>` : ''}
+        ${decide ? `<button class="btn fino" type="button" data-aut-recusar="${a.id}">Recusar…</button><button class="btn fino primario" type="button" data-aut-aprovar="${a.id}">Autorizar</button>` : ''}</div>` : ''}</div>`; }).join('');
+  const form = pede && r.aberta && opcoes.length ? `<div class="form">
+      <div class="${rs.acao === 'shp_parcial' ? '' : 'todo'}"><label>O que fazer</label><select id="autAcao"><option value="">— escolha —</option>${opcoes.map(o => `<option value="${o.v}"${o.v === rs.acao ? ' selected' : ''}>${esc(o.n)}</option>`).join('')}</select></div>
+      ${rs.acao === 'shp_parcial' ? `<div><label>Reembolso (%)</label><input id="autPct" type="number" min="1" max="99" step="1" value="${esc(rs.pct || '')}"></div>` : ''}
+      <div class="todo"><label>Por quê? (o que aconteceu, o que foi combinado com o comprador)</label><textarea id="autJust" rows="2">${esc(rs.just || '')}</textarea></div>
+      <div class="todo" style="display:flex;justify-content:flex-end"><button class="btn primario fino" type="button" id="autPedir">${CTX.admin ? 'Fazer agora' : 'Pedir autorização'}</button></div></div>` : '';
+  if (!lista && !form) return '';
+  return `<div class="aut"><h4>Decisões e autorizações</h4>${lista}
+    ${form ? `<small style="color:var(--texto-suave)">${CTX.admin ? 'Administrador: a ação é feita direto no marketplace.' : 'Vai para a Leila ou o Caio autorizarem (Central de aprovações). Autorizado, o sistema faz sozinho no marketplace.'}</small>${form}` : ''}</div>`;
+}
+function ligarAut(r) {
+  const q = s => document.querySelector(s), guarda = () => AUT_RASC.set(r.id, { acao: q('#autAcao')?.value, pct: q('#autPct')?.value, just: q('#autJust')?.value });
+  if (q('#autAcao')) q('#autAcao').onchange = () => { guarda(); painel(); };
+  ['#autPct', '#autJust'].forEach(s => { if (q(s)) q(s).oninput = guarda; });
+  if (q('#autPedir')) q('#autPedir').onclick = async () => {
+    guarda(); const d = AUT_RASC.get(r.id);
+    if (!d.acao) return aviso('Escolha o que fazer', true);
+    if (!String(d.just || '').trim()) return aviso('Explique o porquê', true);
+    if (d.acao === 'shp_parcial' && !(Number(d.pct) > 0 && Number(d.pct) < 100)) return aviso('Informe o percentual (1 a 99)', true);
+    const nome = d.acao === 'shp_parcial' ? `Oferecer reembolso parcial de ${Number(d.pct)}%` : AUT.find(x => x.v === d.acao).n;
+    if (!confirm(CTX.admin ? `Fazer agora no marketplace: "${nome}"?` : `Pedir autorização para: "${nome}"?`)) return;
+    q('#autPedir').disabled = true;
+    const { error } = await db.rpc('pos_venda_pedir', { p_rec: r.id, p_acao: d.acao, p_justificativa: d.just, p_percentual: d.acao === 'shp_parcial' ? Number(d.pct) : null });
+    if (error) { q('#autPedir').disabled = false; return aviso(error.message, true); }
+    AUT_RASC.delete(r.id); aviso(CTX.admin ? 'Enviando ao marketplace…' : 'Pedido enviado para autorização');
+  };
+  document.querySelectorAll('[data-aut-aprovar]').forEach(b => b.onclick = async () => {
+    if (!confirm('Autorizar? O sistema faz a ação no marketplace na hora.')) return;
+    const { error } = await db.rpc('aprovacao_decidir', { p_tipo: 'pos_venda', p_ids: [Number(b.dataset.autAprovar)], p_aprovar: true, p_motivo: null });
+    aviso(error ? error.message : 'Autorizado: enviando ao marketplace…', !!error); });
+  document.querySelectorAll('[data-aut-recusar]').forEach(b => b.onclick = async () => {
+    const mot = prompt('Motivo da recusa (o pós-venda vê):'); if (!mot) return;
+    const { error } = await db.rpc('aprovacao_decidir', { p_tipo: 'pos_venda', p_ids: [Number(b.dataset.autRecusar)], p_aprovar: false, p_motivo: mot });
+    aviso(error ? error.message : 'Recusado', !!error); });
+  document.querySelectorAll('[data-aut-cancelar]').forEach(b => b.onclick = async () => {
+    if (!confirm('Cancelar este pedido?')) return;
+    const { error } = await db.rpc('pos_venda_cancelar', { p_id: Number(b.dataset.autCancelar) });
+    aviso(error ? error.message : 'Pedido cancelado', !!error); });
+}
+
 (async () => {
   CTX = await iniciarTela(); if (!CTX) return;
+  AUTORIZA = !!(await db.rpc('pode_acao', { p_acao: 'pos_venda.autorizar' })).data;
   ligarBusca($('#fBusca'), desenhar);
   ['fConta', 'fTipo', 'fAndam', 'fDe', 'fAte'].forEach(id => $('#' + id).addEventListener('change', desenhar));
   ligarPainelFiltros($('#conteudo'), 'reclamacoes', desenhar);
@@ -282,7 +366,7 @@ function painel() {
     arquivo: 'reclamacoes', titulo: 'Reclamações',
     colunas: ['Aberta em', 'Conta', 'Nº', 'Pedido', 'Comprador', 'Produto', 'SKU', 'Tipo', 'Motivo', 'Situação', 'Prazo da NOX', 'O que o marketplace espera', 'Andamento', 'Responsável', 'Encerrada em', 'Como terminou'],
     linhas: filtradas().map(r => [quando(r.aberta_em), CANAIS.get(r.canal_id)?.nome || r.plataforma, r.numero, r.pedido_numero || '', r.cliente_nome || '', r.produto || '', r.sku || '',
-      TIPOS[r.tipo] || r.tipo || '', r.motivo || '', r.aberta ? 'Aberta' : 'Encerrada', r.aberta && r.prazo ? quando(r.prazo) : '', acoesTxt(r).join(' · '),
+      TIPOS[r.tipo] || r.tipo || '', motivoTxt(r), r.aberta ? 'Aberta' : 'Encerrada', r.aberta && r.prazo ? quando(r.prazo) : '', acoesTxt(r).join(' · '),
       andam(r.andamento).n, r.responsavel_nome || '', quando(r.encerrada_em), resolTxt(r) + benefTxt(r.beneficiado)])
   }));
   window.addEventListener('aba-ativa', carregar);
