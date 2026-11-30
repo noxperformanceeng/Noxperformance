@@ -6,7 +6,7 @@
 <title>Pedidos de compra · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611301708">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611301726">
 <style>
   .pc-alertas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
   .pc-alertas button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 8px; padding: 6px 10px; font: 500 12.5px var(--fonte); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
@@ -52,12 +52,12 @@
 <body data-modulo="compras" data-titulo="Pedidos de compra" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611301708"></script>
-<script src="../../assets/js/ui.js?v=202611301708"></script>
-<script src="../../assets/js/auth.js?v=202611301708"></script>
-<script src="../../assets/js/layout.js?v=202611301708"></script>
-<script src="../../assets/js/destino-estoque.js?v=202611301708"></script>
-<script src="../../assets/js/cadastro.js?v=202611301708"></script>
+<script src="../../assets/js/supabase.js?v=202611301726"></script>
+<script src="../../assets/js/ui.js?v=202611301726"></script>
+<script src="../../assets/js/auth.js?v=202611301726"></script>
+<script src="../../assets/js/layout.js?v=202611301726"></script>
+<script src="../../assets/js/destino-estoque.js?v=202611301726"></script>
+<script src="../../assets/js/cadastro.js?v=202611301726"></script>
 <script>
 /* =====================================================================
    Pedidos de compra
@@ -106,6 +106,10 @@ const sit = v => SIT.find(s => s.v === v) || { n: v, cor: 'neutro' };
 const norm = t => String(t || '').trim().toLowerCase();
 // itens sem cadastro ainda não liberados pelo administrador (bloqueiam o envio para aprovação)
 const avulsosPendentes = r => (ex.itens?.[r.id] || []).filter(i => !i.produto_id && !i.servico_id && !((r.liberacao_avulso?.itens) || []).map(norm).includes(norm(i.descricao)));
+// busca pelo nº sem precisar dos zeros: PC-00009 também acha por "pc-9", "pc9", "pc-009", "pc009"…
+const numeroCurto = n => { const m = /^([A-Z]+)-0*(\d+)$/.exec(n || ''); if (!m) return '';
+  return [0, 1, 2, 3, 4].map(z => m[2].padStart(m[2].length + z, '0')).filter((v, i, a) => a.indexOf(v) === i && v.length <= 6)
+    .flatMap(v => [`${m[1]}-${v}`, `${m[1]}${v}`]).join(' '); };
 const possoLiberar = () => CTX.admin || ACOES.has('compras.liberar_avulso');
 /* ---------- Mercado Livre: a compra do comprador (conta NOXPEÇAS) se liga sozinha à OC aprovada ---------- */
 let ML = {}, ML_SEM_OC = [];
@@ -1630,7 +1634,7 @@ const cfg = {
         : esc(`${(r.niveis_aprovados || []).length}/${(r.niveis_exigidos || []).length} · ${nomeNivel(r, nivelAtual(r))}`) }
   ],
   textoBuscaExtra: (r, e) => [nomeComFantasia(forn(r.fornecedor_id)), ...(e.itens[r.id] || []).flatMap(i => [i.descricao, i.codigo_fornecedor, prod(i.produto_id)?.codigo]),
-    ...(e.recebimentos[r.id] || []).map(x => 'NF ' + x.nf_numero)].filter(Boolean).join(' '),
+    ...(e.recebimentos[r.id] || []).map(x => 'NF ' + x.nf_numero), numeroCurto(r.numero), r.orcamento_numero, r.ml_item_id].filter(Boolean).join(' '),
   subtituloLinha: (r, e) => [r.enviado_em ? `enviado ${dataCurta(r.enviado_em)} por ${r.enviado_via || ''}` : '', Number(r.valor_recebido) ? 'recebido ' + reais(r.valor_recebido) : '',
     r.situacao === 'recebido_parcial' ? `falta entregar ${(e.itens[r.id] || []).filter(falta).length} de ${(e.itens[r.id] || []).length} item(ns)` : '', r.saldo_encerrado_em ? 'saldo encerrado' : ''].filter(Boolean).join(' · '),
   pendencias: [
