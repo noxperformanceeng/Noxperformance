@@ -21,13 +21,25 @@ async function contasML(db: Db) { const { data } = await db.from('ml_contas').se
 async function contasShopee(db: Db) { const { data } = await db.from('shopee_contas').select('*').eq('situacao', 'ativo'); return (data ?? []) as ContaShopee[]; }
 
 // Venda do sistema ligada à reclamação (pedido, comprador e o primeiro produto)
+// variação vendida (ex.: "MOTOR: 200CV", "COR: PRATA"), lida do pedido bruto do marketplace
+async function variacaoDe(db: Db, numero: string | null) {
+  if (!numero) return null;
+  const { data: ml } = await db.from('ml_pedidos_brutos').select('ordem').eq('ml_order_id', numero).maybeSingle().then(r => r, () => ({ data: null }));
+  const at = ((ml?.ordem?.order_items ?? []) as J[]).flatMap(i => (i.item?.variation_attributes ?? []) as J[]);
+  if (at.length) return at.map(a => `${a.name}: ${a.value_name}`).join(' · ');
+  const { data: sh } = await db.from('shopee_pedidos_brutos').select('detalhe').eq('order_sn', numero).maybeSingle().then(r => r, () => ({ data: null }));
+  const mod = ((sh?.detalhe?.item_list ?? []) as J[]).map(i => i.model_name).filter(Boolean);
+  return mod.length ? mod.join(' · ') : null;
+}
+
 async function venda(db: Db, canal: number, campo: 'numero_externo' | 'envio_id', valor: string | null) {
   if (!valor) return null;
   const { data: pv } = await db.from('pedidos_venda').select('id, numero_externo, cliente_nome').eq('canal_id', canal).eq(campo, valor).order('id').limit(1).maybeSingle();
   if (!pv) return null;
   const { data: it } = await db.from('pedidos_venda_itens').select('descricao, sku, quantidade, produto_id').eq('pedido_id', pv.id).order('id').limit(1).maybeSingle();
   return { id: pv.id as number, numero: pv.numero_externo as string, cliente: pv.cliente_nome as string | null,
-    produto: it?.descricao ?? null, sku: it?.sku ?? null, qtd: it?.quantidade ?? null, produto_id: it?.produto_id ?? null };
+    produto: it?.descricao ?? null, sku: it?.sku ?? null, qtd: it?.quantidade ?? null, produto_id: it?.produto_id ?? null,
+    variacao: await variacaoDe(db, pv.numero_externo) };
 }
 
 /* =============================== Mercado Livre =============================== */
@@ -71,7 +83,8 @@ async function gravarMensagensML(db: Db, token: string, recId: string, numero: s
 function etapaDevML(r: J, envio: J | undefined, aberta: boolean) {
   const s = String(r.status ?? ''), e = String(envio?.status ?? '');
   if (['cancelled', 'expired', 'failed'].includes(s)) return 'cancelada';
-  if (s === 'delivered' || e === 'delivered') return 'chegou';
+  if (e === 'delivered' || (s === 'delivered' && !envio)) return 'chegou';
+  if (envio && e && e !== 'delivered' && s === 'delivered') return 'a_caminho';   // chegou no depósito do ML; volta para a NOX em trânsito
   if (s === 'shipped' || e === 'shipped') return 'a_caminho';
   if (!aberta || s === 'closed') return 'encerrada';
   return 'aguardando_envio';
@@ -101,20 +114,22 @@ async function gravarDevolucao(db: Db, chave: string, externo: J, etapaSug: stri
   if (error) throw error;
 }
 
-async function gravarDevolucaoML(db: Db, token: string, conta: Conta, recId: string, numero: string, base: J, aberta: boolean, nova: boolean) {
+async function gravarDevolucaoML(db: Db, token: string, conta: Conta, recId: string, numero: string, base: J, aberta: boolean, nova: boolean, revisar = false) {
   const r = await mlGet(token, `/post-purchase/v2/claims/${numero}/returns`).catch(() => null);
   if (!r?.id) return false;
   await db.from('pos_venda_brutos').upsert({ id: `MLDEV-${numero}`, dados: r, buscado_em: agoraIso() });
-  const envio = ((r.shipments ?? []) as J[]).find(s => s.type === 'return') ?? (r.shipments ?? [])[0];
+  // o envio que interessa é o que chega na NOX: devolução direta ou a "volta da triagem" do depósito do ML
+  const envios = (r.shipments ?? []) as J[];
+  const envio = envios.find(s => s.destination?.name === 'seller_address') ?? envios.find(s => s.type === 'return') ?? envios[0];
   const destino = envio?.destination?.name;
   const qtd = ((r.orders ?? []) as J[]).reduce((t, o) => t + Number(o.return_quantity ?? 0), 0) || base.quantidade || 1;
   await gravarDevolucao(db, `ML-${r.id}`, {
     origem: 'ml', reclamacao_id: recId, canal_id: conta.canal_id, pedido_numero: base.pedido_numero, pedido_venda_id: base.pedido_venda_id,
-    cliente_nome: base.cliente_nome, produto: base.produto, sku: base.sku, produto_id: base.produto_id ?? null, quantidade: qtd, motivo: base.motivo,
+    cliente_nome: base.cliente_nome, produto: base.produto, variacao: base.variacao ?? null, sku: base.sku, produto_id: base.produto_id ?? null, quantidade: qtd, motivo: base.motivo,
     parcial: String(r.subtype ?? '').includes('partial'), volta_para_nox: destino !== 'warehouse',
     situacao_externa: r.status ?? null, envio_situacao: envio?.status ?? null, rastreio: envio?.tracking_number ?? null,
     dinheiro: r.status_money ?? null, atualizado_ext_em: iso(r.last_updated)
-  }, etapaDevML(r, envio, aberta), !aberta && nova);
+  }, etapaDevML(r, envio, aberta || revisar), !aberta && nova && !revisar);   // encerrada no ML mas ainda dá para revisar: segue para conferir
   return true;
 }
 
@@ -135,8 +150,9 @@ async function gravarClaimML(db: Db, conta: Conta, token: string, c: J, comConve
     id, plataforma: 'ml', canal_id: conta.canal_id, numero, tipo: c.type ?? null, etapa: c.stage ?? null, situacao_externa: c.status ?? null, aberta,
     motivo_codigo: c.reason_id ?? null, motivo: await motivoML(db, token, c.reason_id ?? null),
     pedido_numero: pv?.numero ?? (c.resource === 'order' ? String(c.resource_id) : null), pedido_venda_id: pv?.id ?? null,
-    cliente_nome: pv?.cliente ?? null, produto: pv?.produto ?? null, sku: pv?.sku ?? null, quantidade: c.claimed_quantity ?? pv?.qtd ?? null,
-    prazo: aberta && datas.length ? datas.sort()[0] : null, acoes: aberta ? acoes.map(a => String(a.action)) : [], precisa_acao: aberta && (obrig.length > 0 || revisar),
+    cliente_nome: pv?.cliente ?? null, produto: pv?.produto ?? null, variacao: pv?.variacao ?? null, sku: pv?.sku ?? null, quantidade: c.claimed_quantity ?? pv?.qtd ?? null,
+    // encerrada no ML ainda pode ter ação da NOX (revisar a devolução que voltou, pedir mediação): as ações ficam
+    prazo: datas.length ? datas.sort()[0] : null, acoes: acoes.map(a => String(a.action)), precisa_acao: (aberta && obrig.length > 0) || revisar,
     destinatarios: aberta ? [...(acoes.some(a => a.action === 'send_message_to_complainant') ? ['complainant'] : []), ...(acoes.some(a => a.action === 'send_message_to_mediator') ? ['mediator'] : [])] : [],
     tem_devolucao: c.type === 'returns' || (c.related_entities ?? []).includes('return'),
     resolucao: c.resolution?.reason ?? null, beneficiado: [].concat(c.resolution?.benefited ?? []).join(', ') || null,
@@ -153,7 +169,7 @@ async function gravarClaimML(db: Db, conta: Conta, token: string, c: J, comConve
     const m = await gravarMensagensML(db, token, id, numero).catch(e => { console.error('mensagens', numero, e); return null; });
     if (m) await db.from('reclamacoes').update(m).eq('id', id);
   }
-  if (comDevolucao && base.tem_devolucao) await gravarDevolucaoML(db, token, conta, id, numero, { ...base, produto_id: pv?.produto_id }, aberta, !ant).catch(e => console.error('devolução', numero, e));
+  if (comDevolucao && base.tem_devolucao) await gravarDevolucaoML(db, token, conta, id, numero, { ...base, produto_id: pv?.produto_id }, aberta, !ant, revisar).catch(e => console.error('devolução', numero, e));
   return id;
 }
 
@@ -182,6 +198,11 @@ async function syncML(db: Db) {
     const { data: ev } = await db.from('ml_eventos').select('resource').eq('topic', 'post_purchase').eq('ml_user_id', conta.ml_user_id)
       .gte('recebido_em', new Date(Date.now() - 20 * 6e4).toISOString());
     (ev ?? []).forEach(e => { const n = String(e.resource ?? '').match(/claims\/(\d+)/)?.[1]; if (n && !ids.has(n) && !mapa.has(n)) conferir.add(n); });
+    // encerradas nos últimos 20 dias com devolução ainda em aberto na NOX (o ML ainda deixa revisar): relê a cada 30 min
+    const { data: enc } = await db.from('reclamacoes').select('numero').eq('canal_id', conta.canal_id).eq('plataforma', 'ml').eq('aberta', false)
+      .eq('tem_devolucao', true).gte('encerrada_em', new Date(Date.now() - 20 * 864e5).toISOString()).lte('atualizado_em', new Date(Date.now() - 30 * 6e4).toISOString())
+      .order('atualizado_em').limit(15);
+    (enc ?? []).forEach(x => conferir.add(x.numero as string));
     let feitas = 0;
     for (const c of abertas) {
       const ja = mapa.get(String(c.id));
@@ -236,6 +257,7 @@ async function gravarShopee(db: Db, conta: ContaShopee, r: J) {
     id, plataforma: 'shopee', canal_id: conta.canal_id, numero: sn, tipo: r.needs_logistics ? 'devolucao' : 'reembolso', etapa: r.negotiation_status || null,
     situacao_externa: st, aberta, motivo_codigo: r.reason ?? null, motivo: MOTIVO_SHOPEE[r.reason] ?? r.reason ?? null, detalhe_comprador: r.text_reason || null,
     pedido_numero: r.order_sn ?? null, pedido_venda_id: pv?.id ?? null, cliente_nome: pv?.cliente ?? r.user?.username ?? null,
+    variacao: itens.map(i => i.model_name || i.variation_sku).filter(Boolean).join(' · ') || pv?.variacao || null,
     produto: itens.map(i => i.name).filter(Boolean).join(' + ') || pv?.produto || null, sku: itens[0]?.item_sku || itens[0]?.variation_sku || pv?.sku || null,
     quantidade: itens.reduce((t, i) => t + Number(i.amount ?? 0), 0) || null,
     prazo: aberta ? prazo : null, acoes: aberta ? acoes : [], precisa_acao: aberta && acoes.length > 0, destinatarios: [], tem_devolucao: !!r.needs_logistics,
@@ -251,7 +273,7 @@ async function gravarShopee(db: Db, conta: ContaShopee, r: J) {
     const sug = st === 'CANCELLED' ? 'cancelada' : r.tracking_number ? 'a_caminho' : st === 'CLOSED' ? 'encerrada' : 'aguardando_envio';
     await gravarDevolucao(db, id, {
       origem: 'shopee', reclamacao_id: id, canal_id: conta.canal_id, pedido_numero: base.pedido_numero, pedido_venda_id: base.pedido_venda_id, cliente_nome: base.cliente_nome,
-      produto: base.produto, sku: base.sku, produto_id: pv?.produto_id ?? null, quantidade: base.quantidade ?? 1, motivo: base.motivo,
+      produto: base.produto, variacao: base.variacao, sku: base.sku, produto_id: pv?.produto_id ?? null, quantidade: base.quantidade ?? 1, motivo: base.motivo,
       parcial: !!r.is_partial_quantity_return, volta_para_nox: true, situacao_externa: st, envio_situacao: r.logistics_status ?? null,
       rastreio: r.tracking_number || null, prazo_envio: iso(r.return_ship_due_date), atualizado_ext_em: iso(r.update_time)
     }, sug, !aberta && !ant);
@@ -330,6 +352,40 @@ async function enviar(db: Db, id: string) {
 }
 
 /* =============================== Ações autorizadas (pos_venda_autorizacoes) =============================== */
+// motivos do ML para "Preciso de ajuda" (revisão com falha da devolução)
+async function motivos(db: Db, id: string) {
+  const { data: rec } = await db.from('reclamacoes').select('*').eq('id', id).maybeSingle();
+  const conta = rec ? (await contasML(db)).find(c => c.canal_id === rec.canal_id) : undefined;
+  if (!rec || !conta) return { erro: 'reclamação/conta não encontrada' };
+  const token = await tokenValido(db, conta);
+  const r = await mlGet(token, `/post-purchase/v1/returns/reasons?flow=seller_return_failed&claim_id=${rec.numero}`);
+  const lista = ((Array.isArray(r) ? r : (r?.data ?? r?.reasons ?? [])) as J[]).sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0))
+    .map(m => ({ id: String(m.id), nome: m.detail ?? m.name ?? String(m.id), exige_foto: ['SRF2', 'SRF4'].includes(String(m.id)) }));
+  await db.from('reclamacoes').update({ motivos_falha: lista, motivos_em: agoraIso() }).eq('id', id);
+  return { motivos: lista.length };
+}
+
+// relê as reclamações do ML encerradas nos últimos dias que tinham devolução (traz a devolução que faltava)
+async function reprocessar(db: Db, dias: number) {
+  const { data } = await db.from('reclamacoes').select('id').eq('plataforma', 'ml').eq('tem_devolucao', true)
+    .gte('aberta_em', new Date(Date.now() - dias * 864e5).toISOString());
+  let n = 0; const erros: string[] = [];
+  for (const r of data ?? []) { try { await uma(db, r.id); n++; } catch (e) { erros.push(`${r.id}: ${erroTxt(e)}`); } }
+  return { relidas: n, erros: erros.slice(0, 5) };
+}
+
+// envia a foto do arquivo pos-venda para o ML (anexo da revisão) e devolve o nome que o ML deu
+async function fotoParaML(db: Db, token: string, numero: string, caminho: string) {
+  const { data: arq, error } = await db.storage.from('pos-venda').download(caminho);
+  if (error || !arq) throw new Error(`foto não encontrada (${caminho})`);
+  const form = new FormData();
+  form.append('file', arq, caminho.split('/').pop() || 'foto.jpg');
+  const r = await fetch(`${ML_API}/post-purchase/v1/claims/${numero}/returns/attachments`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.file_name) throw new Error(`Mercado Livre ${r.status} ao enviar foto: ${j?.message ?? ''}`.trim());
+  return String(j.file_name);
+}
+
 async function mlPost(token: string, caminho: string, corpo: unknown = {}, metodo = 'POST') {
   const r = await fetch(`${ML_API}${caminho}`, { method: metodo, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(corpo) });
@@ -362,6 +418,11 @@ async function executar(db: Db, id: number) {
         const dev = await mlGet(token, `/post-purchase/v2/claims/${n}/returns`).catch(() => null);
         x = dev?.id ? await mlPost(token, `/post-purchase/v1/returns/${dev.id}/return-review`) : { ok: false, status: 404, j: { message: 'devolução não encontrada' } };
         if (!x.ok && [404, 405].includes(x.status)) x = await mlPost(token, `/post-purchase/v1/claims/${n}/actions/return-review-ok`);
+      } else if (a.acao === 'ml_produto_problema') {
+        const anexos: string[] = [];
+        for (const f of (a.fotos ?? []) as string[]) anexos.push(await fotoParaML(db, token, n, f));
+        x = await mlPost(token, `/post-purchase/v1/claims/${n}/actions/return-review-fail`, [{ reason: a.motivo_ml, message: a.mensagem, attachments: anexos }]);
+        if (x.ok) resultado = `"Preciso de ajuda" enviado ao Mercado Livre${anexos.length ? ` com ${anexos.length} foto(s)` : ''}`;
       } else if (a.acao === 'ml_mediacao') {
         x = await mlPost(token, `/post-purchase/v1/claims/${n}/actions/open-dispute`);
         if (!x.ok && [404, 405].includes(x.status)) x = await mlPost(token, `/post-purchase/v1/claims/${n}`, { stage: 'dispute' }, 'PUT');
@@ -403,6 +464,8 @@ Deno.serve(async req => {
     if (corpo.acao === 'enviar') return resp(await enviar(db, String(corpo.id)));
     if (corpo.acao === 'uma') return resp(await uma(db, String(corpo.id)));
     if (corpo.acao === 'executar') return resp(await executar(db, Number(corpo.id)));
+    if (corpo.acao === 'motivos') return resp(await motivos(db, String(corpo.id)));
+    if (corpo.acao === 'reprocessar') return resp(await reprocessar(db, Math.min(Number(corpo.dias ?? 15), 60)));
     const fim = Math.floor(Date.now() / 1000);
     if (corpo.acao === 'sync') {
       const [ml, sh] = await Promise.all([syncML(db).catch(e => ({ erro: erroTxt(e) })), syncShopee(db, fim - 3 * 86400, fim, 'update').catch(e => ({ erro: erroTxt(e) }))]);

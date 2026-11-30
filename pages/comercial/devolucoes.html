@@ -70,7 +70,8 @@ const ETAPAS = [{ v: 'aguardando_envio', n: 'Aguardando o envio', c: 'neutro' },
   { v: 'conferida', n: 'Conferida', c: 'ok' }, { v: 'encerrada', n: 'Encerrada', c: 'neutro' }, { v: 'cancelada', n: 'Cancelada', c: 'neutro' }];
 const RESULT = [{ v: 'bom_revenda', n: 'Bom para revenda' }, { v: 'defeito', n: 'Com defeito' }, { v: 'incompleto', n: 'Incompleto (faltando peça)' },
   { v: 'produto_errado', n: 'Não é o produto que enviamos' }, { v: 'avariado_transporte', n: 'Avariado no transporte' }, { v: 'nao_chegou', n: 'Não chegou' }];
-const DESTINOS = [{ v: 'estoque', n: 'Volta para o estoque' }, { v: 'quarentena', n: 'Quarentena' }, { v: 'conserto', n: 'Conserto' }, { v: 'descarte', n: 'Descarte' }, { v: 'reenviar_cliente', n: 'Reenviar ao cliente' }];
+// Quarentena = produto separado, fora da venda, esperando análise (defeito, garantia, mediação do ML, decisão do Paulo)
+const DESTINOS = [{ v: 'estoque', n: 'Volta para o estoque (pode vender de novo)' }, { v: 'quarentena', n: 'Quarentena (separado: aguardando análise, garantia ou mediação; não vende)' }, { v: 'conserto', n: 'Conserto' }, { v: 'descarte', n: 'Descarte' }, { v: 'reenviar_cliente', n: 'Reenviar ao cliente' }];
 const ABAS = [{ v: 'conferir', n: 'Para conferir', t: r => r.etapa === 'chegou' }, { v: 'caminho', n: 'A caminho', t: r => r.etapa === 'a_caminho' },
   { v: 'aguardando', n: 'Aguardando o envio', t: r => r.etapa === 'aguardando_envio' }, { v: 'feitas', n: 'Conferidas e encerradas', t: r => ['conferida', 'encerrada', 'cancelada'].includes(r.etapa) },
   { v: '', n: 'Todas', t: () => true }];
@@ -107,7 +108,7 @@ function filtradas(semAba = false) {
   const dia = r => new Date(r.aberta_em).toLocaleDateString('sv-SE');
   return DEVS.filter(r => (semAba || t(r)) && (!o || r.origem === o) && (!d || (d === 'nox') === !!r.volta_para_nox) && (!res || r.resultado === res)
     && (!de || dia(r) >= de) && (!ate || dia(r) <= ate)
-    && b.every(w => semAc([r.produto, r.sku, r.cliente_nome, r.pedido_numero, r.rastreio, r.motivo, r.observacao].join(' ')).includes(w)));
+    && b.every(w => semAc([r.produto, r.variacao, r.sku, r.cliente_nome, r.pedido_numero, r.rastreio, r.motivo, r.observacao].join(' ')).includes(w)));
 }
 
 function desenhar() {
@@ -119,7 +120,7 @@ function desenhar() {
   $('#contagem').textContent = `${VIS.length} devolução(ões)`;
   $('#lista').innerHTML = VIS.length ? VIS.map(r => `<tr data-id="${r.id}">
       <td>${quando(r.aberta_em)}</td><td>${origemTag(r)}</td><td>${esc(r.pedido_numero || '')}</td><td>${esc(r.cliente_nome || '')}</td>
-      <td>${esc(r.produto || '')}${r.sku ? ` <small>(${esc(r.sku)})</small>` : ''}</td><td>${Number(r.quantidade)}${r.parcial ? ' <small>parcial</small>' : ''}</td>
+      <td>${esc(r.produto || '')}${r.variacao ? ` · <b>${esc(r.variacao)}</b>` : ''}${r.sku ? ` <small>(${esc(r.sku)})</small>` : ''}</td><td>${Number(r.quantidade)}${r.parcial ? ' <small>parcial</small>' : ''}</td>
       <td>${esc(r.motivo || '')}</td><td>${esc(r.rastreio || '')}</td>
       <td><span class="tg ${etapa(r.etapa).c}">${esc(etapa(r.etapa).n)}</span>${r.volta_para_nox ? '' : ' <span class="tg pc" title="Devolução de venda Full: o produto vai para o depósito do Mercado Livre">depósito ML</span>'}</td>
       <td>${r.resultado ? esc(nomeDe(RESULT, r.resultado)) + (r.destino_produto ? ' → ' + esc(nomeDe(DESTINOS, r.destino_produto)) : '') : ''}</td></tr>`).join('')
@@ -143,7 +144,12 @@ function abrir(id) {
 }
 
 async function preencherModal(m, r) {
-  const { data: hist } = await db.from('pos_venda_historico').select('*').eq('devolucao_id', r.id).order('criado_em', { ascending: false }).limit(200);
+  const [{ data: hist }, rq] = await Promise.all([
+    db.from('pos_venda_historico').select('*').eq('devolucao_id', r.id).order('criado_em', { ascending: false }).limit(200),
+    r.origem === 'ml' && r.reclamacao_id && CTX.pode('reclamacoes') ? db.from('reclamacoes').select('acoes, aberta').eq('id', r.reclamacao_id).maybeSingle() : Promise.resolve({ data: null })]);
+  // o que o ML ainda deixa fazer com a devolução que voltou (confirmar que chegou bem ou "Preciso de ajuda")
+  const acML = rq.data?.acoes || [], revOk = acML.some(a => /^return_review(_unified)?_ok$/.test(a)), revFalha = acML.some(a => /^return_review(_unified)?_fail$/.test(a));
+  const linkRec = acao => `reclamacoes.html?id=${encodeURIComponent(r.reclamacao_id)}&acao=${acao}`;
   const pode = CTX.pode('devolucoes', 'alterar'), aberta = !['conferida', 'encerrada', 'cancelada'].includes(r.etapa);
   const conf = pode && r.etapa !== 'cancelada' && (r.volta_para_nox || r.origem === 'manual');
   // guarda o que já estava escolhido/digitado quando a tela se atualiza sozinha
@@ -155,7 +161,7 @@ async function preencherModal(m, r) {
     <div class="grade">
       <div><span>Comprador</span>${esc(r.cliente_nome || '—')}</div>
       <div><span>Pedido</span>${esc(r.pedido_numero || '—')}</div>
-      <div><span>Produto</span>${esc(r.produto || '—')}${r.sku ? ` <small>(${esc(r.sku)})</small>` : ''} · ${Number(r.quantidade)} un.${r.parcial ? ' (parcial)' : ''}</div>
+      <div><span>Produto</span>${esc(r.produto || '—')}${r.variacao ? ` · <b>${esc(r.variacao)}</b>` : ''}${r.sku ? ` <small>(${esc(r.sku)})</small>` : ''} · ${Number(r.quantidade)} un.${r.parcial ? ' (parcial)' : ''}</div>
       <div><span>Motivo</span>${esc(r.motivo || '—')}</div>
       ${r.origem !== 'manual' ? `<div><span>Situação no marketplace</span>${esc(SIT_ML[r.situacao_externa] || r.situacao_externa || '—')}${r.envio_situacao ? ` · envio ${esc(ENVIO[r.envio_situacao] || r.envio_situacao)}` : ''}</div>` : ''}
       ${r.dinheiro ? `<div><span>Dinheiro</span>${esc(DINHEIRO[r.dinheiro] || r.dinheiro)}</div>` : ''}
@@ -170,6 +176,10 @@ async function preencherModal(m, r) {
       <div><label>Como o produto chegou</label><select id="dRes"><option value="">—</option>${RESULT.map(o => `<option value="${o.v}"${o.v === vRes ? ' selected' : ''}>${o.n}</option>`).join('')}</select></div>
       <div><label>Para onde vai</label><select id="dDest"><option value="">—</option>${DESTINOS.map(o => `<option value="${o.v}"${o.v === vDest ? ' selected' : ''}>${o.n}</option>`).join('')}</select></div>
       <div class="todo"><label>Observação</label><textarea id="dObs" rows="2">${esc(vObs)}</textarea></div></div></div>` : ''}
+    ${revOk || revFalha ? `<div class="bloco"><h4>Mercado Livre: avisar como o produto chegou</h4>
+      <p class="sub" style="margin:0 0 8px">A conferência daqui fica só no sistema. Para o ML saber, use um destes (vai para autorização da Leila/Caio e o sistema envia):</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${revOk ? `<a class="btn fino" href="${linkRec('ml_produto_ok')}">Chegou bem — confirmar ao ML</a>` : ''}
+        ${revFalha ? `<a class="btn fino primario" href="${linkRec('ml_produto_problema')}">Preciso de ajuda — chegou com problema</a>` : ''}</div></div>` : ''}
     <div class="bloco"><h4>Histórico</h4>
       ${pode ? `<div style="display:flex;gap:6px;margin-bottom:8px"><input id="dNota" style="flex:1" maxlength="500" placeholder="Anotação" value="${esc(vNota)}"><button class="btn fino" type="button" id="dAnotar">Anotar</button></div>` : ''}
       <ul class="hist">${(hist || []).map(h => `<li>${esc(h.texto)} <small>· ${esc(h.usuario_nome || '')} · ${quando(h.criado_em)}</small></li>`).join('') || '<li><small>Nada ainda.</small></li>'}</ul></div>
@@ -192,7 +202,12 @@ async function preencherModal(m, r) {
   };
   if (q('#dConferir')) q('#dConferir').onclick = async () => {
     if (!q('#dRes').value || !q('#dDest').value) return aviso('Diga como o produto chegou e para onde ele vai', true);
-    if (await salvar(r.id, { ...comuns(), etapa: 'conferida', resultado: q('#dRes').value, destino_produto: q('#dDest').value }, 'Conferência salva')) m.remove();
+    const res = q('#dRes').value;
+    if (!(await salvar(r.id, { ...comuns(), etapa: 'conferida', resultado: res, destino_produto: q('#dDest').value }, 'Conferência salva'))) return;
+    m.remove();
+    // conferência no sistema não avisa o ML sozinha: oferece o próximo passo no Mercado Livre
+    if (res === 'bom_revenda' && revOk && confirm('Conferido. Confirmar também ao Mercado Livre que o produto chegou bem?')) location.href = linkRec('ml_produto_ok');
+    else if (res !== 'bom_revenda' && revFalha && confirm('Conferido com problema. Abrir "Preciso de ajuda" para avisar o Mercado Livre (com fotos)?')) location.href = linkRec('ml_produto_problema');
   };
 }
 
@@ -231,8 +246,8 @@ function novo() {
   if (CTX.pode('devolucoes', 'criar')) { $('#btnNovo').hidden = false; $('#btnNovo').onclick = novo; }
   botoesRelatorio('relDev', () => ({
     arquivo: 'devolucoes', titulo: 'Devoluções',
-    colunas: ['Aberta em', 'Origem', 'Pedido', 'Comprador', 'Produto', 'SKU', 'Qtd.', 'Motivo', 'Rastreio', 'Situação no marketplace', 'Etapa', 'Chegou em', 'Como chegou', 'Destino', 'Conferida por', 'Observação'],
-    linhas: VIS.map(r => [quando(r.aberta_em), r.origem === 'manual' ? 'À mão' : (CANAIS.get(r.canal_id)?.nome || r.origem), r.pedido_numero || '', r.cliente_nome || '', r.produto || '', r.sku || '',
+    colunas: ['Aberta em', 'Origem', 'Pedido', 'Comprador', 'Produto', 'Variação', 'SKU', 'Qtd.', 'Motivo', 'Rastreio', 'Situação no marketplace', 'Etapa', 'Chegou em', 'Como chegou', 'Destino', 'Conferida por', 'Observação'],
+    linhas: VIS.map(r => [quando(r.aberta_em), r.origem === 'manual' ? 'À mão' : (CANAIS.get(r.canal_id)?.nome || r.origem), r.pedido_numero || '', r.cliente_nome || '', r.produto || '', r.variacao || '', r.sku || '',
       Number(r.quantidade), r.motivo || '', r.rastreio || '', SIT_ML[r.situacao_externa] || r.situacao_externa || '', etapa(r.etapa).n + (r.volta_para_nox ? '' : ' (depósito ML)'),
       quando(r.chegou_em), nomeDe(RESULT, r.resultado), nomeDe(DESTINOS, r.destino_produto), r.conferida_por_nome || '', r.observacao || ''])
   }));
