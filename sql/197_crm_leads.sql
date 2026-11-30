@@ -7,8 +7,9 @@
 --  · "Não desenvolvido" e "sem estoque" viram o relatório de demanda: o que os clientes pedem e a NOX não tem.
 --  · Já fica pronto para o WhatsApp e o Instagram: as colunas conversa_canal / conversa_id vão ligar o lead à
 --    conversa quando o atendimento estiver integrado (a conversa nova cria o lead sozinha).
---  · Perfil Comercial / Atendimento: incluir e alterar; Pós-venda: alterar (pós-venda e avaliação).
---    Valor da venda: só aparece para quem vê os valores das vendas (mesma regra dos pedidos de venda).
+--  · Perfil Comercial / Atendimento: incluir e alterar; Pós-venda: só consulta.
+--  · Valor da venda fica numa tabela à parte (crm_lead_valores), que só quem vê o valor das vendas lê e grava
+--    (tela Pedidos de venda ou "Ver valores da empresa"), a mesma regra do SQL 192. Os outros não recebem o valor.
 --  · Nada é apagado: lead sai do funil mudando a etapa (fica na auditoria).
 -- =====================================================================
 
@@ -24,7 +25,6 @@ create table if not exists public.crm_leads (
                    check (etapa in ('novo','em_negociacao','venda_concluida','nao_fechado','nao_desenvolvido','sem_estoque','nao_responde')),
   motivo_perda     text,                         -- por que não fechou (preço, prazo, desistiu…)
   vendido_por      text check (vendido_por in ('direta','mercado_livre','shopee','distribuidor')),
-  valor            numeric(14,2),                -- valor da venda (só para quem vê valores)
   pedido_ref       text,                         -- nº do pedido / orçamento (PV-…, ORC-…, nº do ML)
   pedido_id        bigint references public.pedidos_venda(id),
   cliente_id       bigint references public.clientes(id),
@@ -64,7 +64,7 @@ insert into public.modulos (id, grupo, nome, ordem) values ('crm', 'comercial', 
 on conflict (id) do nothing;
 insert into public.permissoes (perfil_id, modulo_id, nivel) values
   ('comercial', 'crm', 'alterar'),
-  ('pos_venda', 'crm', 'alterar')
+  ('pos_venda', 'crm', 'ver')
 on conflict do nothing;
 
 -- ---------- Segurança ----------
@@ -84,5 +84,34 @@ end $$;
 grant select, insert, update on public.crm_leads to authenticated;
 grant usage, select on sequence public.crm_leads_id_seq to authenticated;
 
+-- ---------- Valor da venda (só quem vê o valor das vendas) ----------
+create table if not exists public.crm_lead_valores (
+  lead_id        bigint primary key references public.crm_leads(id),
+  valor          numeric(14,2),
+  criado_em timestamptz not null default now(), criado_por uuid references public.usuarios(id),
+  atualizado_em timestamptz not null default now(), atualizado_por uuid references public.usuarios(id)
+);
+comment on table public.crm_lead_valores is 'Valor da venda de cada lead do CRM (só para quem vê o valor das vendas)';
+create or replace trigger carimbo before insert or update on public.crm_lead_valores for each row execute function public.carimbo_cadastro();
+alter table public.crm_lead_valores enable row level security;
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'crm_lead_valores' and policyname = 'ver crm_lead_valores') then
+    create policy "ver crm_lead_valores" on public.crm_lead_valores for select to authenticated
+      using ((select public.pode('crm')) and ((select public.pode('pedidos')) or (select public.pode_acao('empresa.valores'))));
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'crm_lead_valores' and policyname = 'incluir crm_lead_valores') then
+    create policy "incluir crm_lead_valores" on public.crm_lead_valores for insert to authenticated
+      with check ((select public.pode('crm', 'criar')) and ((select public.pode('pedidos')) or (select public.pode_acao('empresa.valores'))));
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'crm_lead_valores' and policyname = 'alterar crm_lead_valores') then
+    create policy "alterar crm_lead_valores" on public.crm_lead_valores for update to authenticated
+      using ((select public.pode('crm', 'alterar')) and ((select public.pode('pedidos')) or (select public.pode_acao('empresa.valores'))))
+      with check ((select public.pode('crm', 'alterar')) and ((select public.pode('pedidos')) or (select public.pode_acao('empresa.valores'))));
+  end if;
+end $$;
+grant select, insert, update on public.crm_lead_valores to authenticated;
+
 select public.ligar_auditoria('crm_leads');
 select public.ligar_tempo_real('crm_leads');
+select public.ligar_auditoria('crm_lead_valores');
+select public.ligar_tempo_real('crm_lead_valores');

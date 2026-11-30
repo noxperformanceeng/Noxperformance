@@ -6,7 +6,7 @@
 <title>CRM · Leads · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611292326">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611292329">
 <style>
   .funil { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
   .funil .et { flex: 1 1 110px; border-radius: 8px; padding: 7px 10px; background: var(--fundo); border: 1px solid var(--linha); cursor: pointer; min-width: 110px; }
@@ -26,11 +26,11 @@
 <body data-modulo="crm" data-titulo="CRM · Leads">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611292326"></script>
-<script src="../../assets/js/ui.js?v=202611292326"></script>
-<script src="../../assets/js/auth.js?v=202611292326"></script>
-<script src="../../assets/js/layout.js?v=202611292326"></script>
-<script src="../../assets/js/cadastro.js?v=202611292326"></script>
+<script src="../../assets/js/supabase.js?v=202611292329"></script>
+<script src="../../assets/js/ui.js?v=202611292329"></script>
+<script src="../../assets/js/auth.js?v=202611292329"></script>
+<script src="../../assets/js/layout.js?v=202611292329"></script>
+<script src="../../assets/js/cadastro.js?v=202611292329"></script>
 <script>
 /* =====================================================================
    CRM · Leads — todo contato de cliente até a venda e o pós-venda
@@ -42,7 +42,7 @@
    - Valor da venda: só para quem vê o valor das vendas (tela Pedidos de venda ou "Ver valores da empresa");
      a soma só para quem vê os valores da empresa.
    ===================================================================== */
-let CTX = null, ACOES = new Set(), VER_VALOR = false, VER_TOTAL = false, LINHAS = [], USUARIOS = [];
+let VALOR_FORM, CTX = null, ACOES = new Set(), VER_VALOR = false, VER_TOTAL = false, LINHAS = [], USUARIOS = [];
 const ETAPAS = [
   { v: 'novo', n: 'Novo', cor: 'info' }, { v: 'em_negociacao', n: 'Em negociação', cor: 'alerta' },
   { v: 'venda_concluida', n: 'Venda concluída', cor: 'ok' }, { v: 'nao_fechado', n: 'Não fechado', cor: 'neutro' },
@@ -106,9 +106,19 @@ const cfg = {
   async carregarExtra(linhas, ctx) {
     CTX = ctx; LINHAS = linhas;
     if (!USUARIOS.length) { const { data } = await db.rpc('usuarios_nomes'); USUARIOS = (data || []).sort((x, y) => (x.nome || '').localeCompare(y.nome || '')); }
+    // valor da venda: tabela à parte, que o banco só entrega a quem vê o valor das vendas
+    if (VER_VALOR) { const vs = await buscarTodos(() => db.from('crm_lead_valores').select('lead_id, valor'));
+      const mp = new Map(vs.map(v => [v.lead_id, v.valor])); linhas.forEach(r => r.valor = mp.get(r.id) ?? null); }
     return {};
   },
   depoisCarregar: () => desenharFunil(),
+  // o valor não é coluna do lead: sai dos dados e vai para crm_lead_valores depois de salvar
+  antesSalvar(dados) { VALOR_FORM = 'valor' in dados ? dados.valor : undefined; delete dados.valor; },
+  async depoisSalvar(id) {
+    if (!VER_VALOR || VALOR_FORM === undefined) return;
+    const { error } = await db.from('crm_lead_valores').upsert({ lead_id: id, valor: VALOR_FORM }, { onConflict: 'lead_id' });
+    if (error) aviso('Lead salvo, mas o valor não: ' + error.message, true);
+  },
   aoAbrir(m, r) {
     const q = s => m.querySelector(s), et = q('#f_etapa');
     // ao marcar "venda concluída", leva o cursor para os dados da venda

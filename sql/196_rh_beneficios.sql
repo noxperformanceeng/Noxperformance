@@ -9,7 +9,8 @@
 --    O valor de cada pessoa fica só no RH. Cancelar ou voltar para "previsto" tira do contas a pagar
 --    (se o título ainda não foi pago).
 --  · O prêmio não vai para os Lançamentos da folha (é pago no cartão Flash, fora do holerite).
---  · Perfil RH: incluir, alterar e aprovar. Nada é apagado (as linhas se cancelam).
+--  · Incluir: nível "criar"; alterar: nível "alterar"; APROVAR (ou mudar valor de aprovado): só o nível "Tudo"
+--    (perfil RH e administradores). Nada é apagado (as linhas se cancelam).
 -- =====================================================================
 
 -- ---------- 1. Tabela ----------
@@ -40,6 +41,12 @@ create or replace function public.rh_beneficio_calcular()
 returns trigger language plpgsql set search_path = public as $$
 declare f record;
 begin
+  -- aprovar joga o valor no contas a pagar: só quem tem a tela no nível "Tudo"
+  if new.situacao = 'aprovado' and auth.uid() is not null and not public.pode('beneficios', 'total')
+     and (tg_op = 'INSERT' or old.situacao is distinct from 'aprovado'
+          or (new.premio_valor, new.cesta, new.cesta_valor, new.data_pagamento) is distinct from (old.premio_valor, old.cesta, old.cesta_valor, old.data_pagamento)) then
+    raise exception 'Sem permissão para aprovar benefícios (precisa da tela Benefícios do mês no nível Tudo)';
+  end if;
   select premio_assiduidade, cesta_basica into f from funcionarios where id = new.funcionario_id;
   if tg_op = 'INSERT' and coalesce(new.premio_base, 0) = 0 then new.premio_base := coalesce(f.premio_assiduidade, 0); end if;
   if new.perde_premio then new.premio_valor := 0;
@@ -90,11 +97,11 @@ do $$ begin
     create policy "ver rh_beneficios" on public.rh_beneficios for select to authenticated using ((select public.pode('beneficios')));
   end if;
   if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'rh_beneficios' and policyname = 'incluir rh_beneficios') then
-    create policy "incluir rh_beneficios" on public.rh_beneficios for insert to authenticated with check ((select public.pode('beneficios', 'editar')));
+    create policy "incluir rh_beneficios" on public.rh_beneficios for insert to authenticated with check ((select public.pode('beneficios', 'criar')));
   end if;
   if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'rh_beneficios' and policyname = 'alterar rh_beneficios') then
     create policy "alterar rh_beneficios" on public.rh_beneficios for update to authenticated
-      using ((select public.pode('beneficios', 'editar'))) with check ((select public.pode('beneficios', 'editar')));
+      using ((select public.pode('beneficios', 'alterar'))) with check ((select public.pode('beneficios', 'alterar')));
   end if;
 end $$;
 grant select, insert, update on public.rh_beneficios to authenticated;
