@@ -8,7 +8,7 @@
 <meta name="description" content="Convite para criar sua senha no sistema de gestão da NOX.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/css/style.css?v=202611291833">
+<link rel="stylesheet" href="assets/css/style.css?v=202611292149">
 <link rel="icon" href="assets/img/favicon.png">
 </head>
 <body>
@@ -33,7 +33,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="assets/js/supabase.js?v=202611291833"></script>
+<script src="assets/js/supabase.js?v=202611292149"></script>
 <script>
   const $ = id => document.getElementById(id);
   const msg = (t, erro) => { $('msg').textContent = t; $('msg').style.color = erro ? 'var(--erro)' : 'var(--texto-suave)'; };
@@ -68,6 +68,7 @@
     msg('Senha criada! Entrando no sistema…');
     const { error } = await db.auth.signInWithPassword({ email, password: s1 });
     if (error) { msg('Senha criada. Agora entre com seu e-mail e a senha nova.'); $('formSenha').hidden = true; $('linkEntrar').hidden = false; return; }
+    try { localStorage.setItem('nox_ultima_atividade', String(Date.now())); } catch {}
     location.href = 'inicio.html';
   });
 </script>
