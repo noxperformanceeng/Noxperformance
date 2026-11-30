@@ -176,71 +176,6 @@ function abrirDemanda() {
 const somaDiasISO = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 
 
-/* ---------- Importar a planilha antiga "CONTROLE DE LEADS" (uma aba por mês) — só administrador ----------
-   Mesmas regras da conversa com o Paulo (nov/2026): "em negociação" com mais de 30 dias vira "não fechado"
-   (sem desfecho na planilha); venda antiga sem pós-venda anotado fica "concluído". Repetir a importação não
-   duplica: cada linha fica marcada como planilha + aba + nº da linha. */
-const carregarScript = src => new Promise((ok, erro) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = erro; document.head.appendChild(s); });
-const ST_PLAN = { 'VENDA CONCLUIDA': 'venda_concluida', 'EM NEGOCIAÇÃO': 'em_negociacao', 'NÃO CONCLUIDO': 'nao_fechado', 'NÃO FECHADO': 'nao_fechado',
-  'NÃO FECHADO SEM ESTOQUE': 'sem_estoque', 'NÃO DESENVOLVIDO': 'nao_desenvolvido', 'SEM ESTOQUE': 'sem_estoque', 'NÃO RESPONDE': 'nao_responde' };
-const txtPlan = v => { const t = String(v ?? '').trim(); return ['', '-', '.', '\\-'].includes(t) || /^\*+$/.test(t) ? null : t; };
-function moedaPlan(v) {
-  if (typeof v === 'number') return Math.round(v * 100) / 100;
-  let t = String(v || '').toUpperCase(); if (!/\d/.test(t)) return null;
-  t = t.replace(/[^\d,.]/g, ''); if (!t) return null;
-  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); else if (/^\d+\.\d{3}$/.test(t)) t = t.replace('.', '');
-  const n = Number(t); return isNaN(n) ? null : Math.round(n * 100) / 100;
-}
-function dataPlan(v) {
-  if (typeof v === 'number') { const d = new Date(Math.round((v - 25569) * 864e5)); return d.toISOString().slice(0, 10); }
-  const m = String(v || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null;
-}
-async function importarPlanilha() {
-  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx,.xls';
-  inp.onchange = async () => {
-    const arq = inp.files[0]; if (!arq) return;
-    if (!window.XLSX) await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
-    const wb = XLSX.read(await arq.arrayBuffer(), { type: 'array', cellDates: false });
-    const corte = somaDiasISO(hojeISO(), -30), leads = [], valores = {}; let n = 0;
-    wb.SheetNames.forEach(aba => {
-      const ls = XLSX.utils.sheet_to_json(wb.Sheets[aba], { header: 1, raw: true, defval: '' }).slice(1);
-      ls.forEach((r, i) => {
-        if (!r.slice(0, 10).some(c => String(c).trim())) return;
-        const [nome, ped, tel, data, mot, st, val, fr, pos, obs, tiny] = r;
-        const d = dataPlan(data), stn = String(st || '').trim().toUpperCase(), obsx = [];
-        let etapa = ST_PLAN[stn] || (stn ? null : 'em_negociacao'), motivo = null;
-        if (!etapa) { etapa = 'nao_fechado'; obsx.push('STATUS NA PLANILHA: ' + stn); }
-        if (etapa === 'em_negociacao' && d && d < corte) { etapa = 'nao_fechado'; motivo = 'SEM DESFECHO NA PLANILHA (IMPORTADO)'; }
-        const vt = String(val || '').toUpperCase(), ft = String(fr || '').toUpperCase(), venda = etapa === 'venda_concluida';
-        const vendido = !venda ? null : /MERCADO/.test(vt + ft) ? 'mercado_livre' : /SHOPEE/.test(vt + ft) ? 'shopee' : 'direta';
-        let posv = { CONCLUIDO: 'concluido', 'EM CONTATO': 'em_contato' }[String(pos || '').trim().toUpperCase()] || 'pendente';
-        if (venda && posv === 'pendente' && d && d < corte && !String(pos || '').trim()) { posv = 'concluido'; obsx.push('PÓS-VENDA NÃO REGISTRADO NA PLANILHA'); }
-        const on = String(obs || '').trim().toUpperCase(), aval = on.startsWith('AVALIA') ? 'avaliado' : on === 'SEM RETORNO' ? 'sem_retorno' : null;
-        if (on && !aval && txtPlan(on)) obsx.push(String(obs).trim());
-        if (txtPlan(tiny)) obsx.push('TINY: ' + String(tiny).trim());
-        const cid = `${aba}:${i + 2}`;
-        leads.push({ nome: txtPlan(nome)?.toUpperCase() || null, telefone: txtPlan(tel), canal: 'whatsapp', data_contato: d || hojeISO(),
-          interesse: txtPlan(mot)?.toUpperCase() || null, etapa, motivo_perda: motivo, vendido_por: vendido, pedido_ref: txtPlan(ped),
-          rastreio: !fr || /VENDA (MERCADO|SHOPEE)/.test(ft) ? null : txtPlan(fr), pos_venda: posv, avaliacao: aval,
-          observacao: obsx.length ? obsx.join(' · ').toUpperCase() : null, conversa_canal: 'planilha', conversa_id: cid });
-        const v = venda ? moedaPlan(val) : null; if (v != null) valores[cid] = v; n++;
-      });
-    });
-    const ja = new Set(LINHAS.filter(r => r.conversa_canal === 'planilha').map(r => r.conversa_id)), novos = leads.filter(l => !ja.has(l.conversa_id));
-    if (!confirm(`Planilha com ${n} linha(s) em ${wb.SheetNames.length} aba(s). ${novos.length} lead(s) novo(s) serão importados (${n - novos.length} já estavam no sistema). Continuar?`)) return;
-    let ok = 0;
-    for (let i = 0; i < novos.length; i += 200) {
-      const { data, error } = await db.from('crm_leads').insert(novos.slice(i, i + 200)).select('id, conversa_id');
-      if (error) return aviso(`Importou ${ok}; parou com erro: ${error.message}`, true);
-      ok += data.length;
-      const vs = data.filter(x => valores[x.conversa_id] != null).map(x => ({ lead_id: x.id, valor: valores[x.conversa_id] }));
-      if (vs.length && VER_VALOR) { const r = await db.from('crm_lead_valores').insert(vs); if (r.error) aviso('Valores não gravados: ' + r.error.message, true); }
-    }
-    aviso(`${ok} lead(s) importado(s) da planilha`); cfg.recarregar();
-  };
-  inp.click();
-}
-
 (async () => {
   // quem vê valor (antes de montar a lista, para a coluna nem aparecer para quem não vê)
   try {
@@ -253,9 +188,6 @@ async function importarPlanilha() {
   const cab = document.querySelector('.cab-tela');
   const b = document.createElement('button'); b.className = 'btn fino'; b.textContent = 'Demanda de produtos'; b.onclick = abrirDemanda;
   cab.insertBefore(b, cab.querySelector('#cNovo')); b.style.marginLeft = 'auto'; if (cab.querySelector('#cNovo')) cab.querySelector('#cNovo').style.marginLeft = '6px';
-  if (CTX.admin) { const bi = document.createElement('button'); bi.className = 'btn fino discreto'; bi.textContent = 'Importar planilha antiga';
-    bi.title = 'Planilha CONTROLE DE LEADS (.xlsx, uma aba por mês). Pode repetir: não duplica.'; bi.onclick = importarPlanilha;
-    cab.insertBefore(bi, b); bi.style.marginLeft = 'auto'; b.style.marginLeft = '6px'; }
   ['fDe', 'fAte', 'fPerCampo'].forEach(id => document.getElementById(id)?.addEventListener('change', desenharFunil));
   desenharFunil();
 })();
