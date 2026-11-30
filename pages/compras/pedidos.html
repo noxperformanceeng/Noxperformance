@@ -6,7 +6,7 @@
 <title>Pedidos de compra · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611300044">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611301306">
 <style>
   .pc-alertas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
   .pc-alertas button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 8px; padding: 6px 10px; font: 500 12.5px var(--fonte); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
@@ -52,12 +52,12 @@
 <body data-modulo="compras" data-titulo="Pedidos de compra" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611300044"></script>
-<script src="../../assets/js/ui.js?v=202611300044"></script>
-<script src="../../assets/js/auth.js?v=202611300044"></script>
-<script src="../../assets/js/layout.js?v=202611300044"></script>
-<script src="../../assets/js/destino-estoque.js?v=202611300044"></script>
-<script src="../../assets/js/cadastro.js?v=202611300044"></script>
+<script src="../../assets/js/supabase.js?v=202611301306"></script>
+<script src="../../assets/js/ui.js?v=202611301306"></script>
+<script src="../../assets/js/auth.js?v=202611301306"></script>
+<script src="../../assets/js/layout.js?v=202611301306"></script>
+<script src="../../assets/js/destino-estoque.js?v=202611301306"></script>
+<script src="../../assets/js/cadastro.js?v=202611301306"></script>
 <script>
 /* =====================================================================
    Pedidos de compra
@@ -625,11 +625,20 @@ async function mostrarPendencias(m, r) {
   if (!box || FINAL.includes(r.situacao)) return;
   // cotação obrigatória (a partir de R$500,00): a diretoria pode dispensar com motivo (assinatura, fornecedor único…)
   const dispensa = r.cotacao_dispensa ? `<div class="sub" style="margin-top:6px">Cotação dispensada por <b>${esc(USU.find(u => u.id === r.cotacao_dispensa.por)?.nome || '')}</b>: ${esc(r.cotacao_dispensa.motivo || '')}</div>` : '';
-  const btDisp = x => x.id === 'cotacao_obrigatoria' && (CTX.admin || ACOES.has('compras.aprovar')) && ['rascunho', 'recusado', 'em_aprovacao'].includes(r.situacao)
-    ? ' <button type="button" class="btn fino" data-dispensar>Dispensar cotação…</button>' : '';
+  const dir = CTX.admin || ACOES.has('compras.aprovar');
+  const btDisp = x => x.id !== 'cotacao_obrigatoria' ? ''
+    : dir && ['rascunho', 'recusado', 'em_aprovacao'].includes(r.situacao) ? ' <button type="button" class="btn fino" data-dispensar>Dispensar cotação…</button>'
+    // comprador: preço já negociado pela diretoria → pede a dispensa e manda para aprovação (aprovar = dispensar)
+    : !dir && CTX.pode('compras', 'criar') && EDITAVEL.includes(r.situacao) && !r.cotacao_dispensa_pedido ? ' <button type="button" class="btn fino" data-pedirdisp>Pedir dispensa à diretoria…</button>' : '';
   if (!ls.length) { box.innerHTML = dispensa; return; }
   box.innerHTML = `<div class="aviso-box ${ls.some(x => x.bloqueia) ? 'erro pisca-borda' : ''}" style="margin-top:8px"><b>⚠ Pendências deste pedido</b>${ls.some(x => x.bloqueia) && EDITAVEL.includes(r.situacao) ? ' — o rascunho fica salvo; resolva as marcadas com ● para enviar à aprovação' : ''}
     <ul style="margin:4px 0 0 18px;padding:0">${ls.map(x => `<li>${x.bloqueia ? '● ' : ''}${esc(x.texto)}${btDisp(x)}</li>`).join('')}</ul></div>${dispensa}`;
+  box.querySelector('[data-pedirdisp]')?.addEventListener('click', async () => {
+    const mot = await pedirTexto('Pedir dispensa da cotação', 'Por que esta compra vai sem cotação? (ex.: PREÇO NEGOCIADO PELO PAULO)', true, 'Pedir dispensa'); if (!mot?.trim()) return;
+    const { error } = await db.rpc('pedido_compra_pedir_dispensa', { p_id: r.id, p_motivo: mot });
+    if (error) return aviso('Não deu: ' + error.message, true);
+    aviso('Dispensa pedida · agora é só "Enviar para aprovação": o Paulo ou a Leila decidem'); m.remove(); cfg.recarregar();
+  });
   box.querySelector('[data-dispensar]')?.addEventListener('click', async () => {
     const mot = prompt('Dispensar a cotação deste pedido? Informe o motivo (ex.: assinatura mensal, fornecedor único):'); if (!mot?.trim()) return;
     const { error } = await db.rpc('pedido_compra_dispensar_cotacao', { p_id: r.id, p_motivo: mot });
@@ -1405,6 +1414,7 @@ function abrirAprovacaoRapida(r) {
         return `<tr><td>${esc(nomeItemLista(i))}${subiu ? ` <span class="tg alerta" title="Última compra: ${esc(reais(u.valor_unitario))}">subiu (antes ${esc(reais(u.valor_unitario))})</span>` : ''}</td><td class="num">${num(i.quantidade)} ${esc(i.unidade || '')}</td><td class="num">${reais(i.valor_unitario)}</td><td class="num">${reais(i.valor_total ?? Number(i.quantidade) * Number(i.valor_unitario))}</td></tr>`; }).join('')}
     </tbody></table></div>
     <div class="tot-ped"><span>Frete <b>${reais(r.frete)}</b></span><span>Total <b>${reais(r.valor_total)}</b></span><span>Pagamento <b>${esc(FORMAS.find(f => f.id === r.forma_pagamento_id)?.nome || '—')}</b>${r.pagamento_antecipado ? ' · antecipado' : ''}</span></div>
+    ${r.cotacao_dispensa_pedido && !r.cotacao_dispensa ? `<div class="aviso-box"><b>SEM COTAÇÃO</b> · dispensa pedida por ${esc(usu(r.cotacao_dispensa_pedido.por) || 'comprador')}: ${esc(r.cotacao_dispensa_pedido.motivo || '')}. Aprovar = dispensar a cotação (fica registrado em seu nome).</div>` : ''}
     ${r.ml_link ? `<p style="margin:6px 0"><a href="${esc(r.ml_link)}" target="_blank" rel="noopener" style="color:var(--destaque-texto)">🛒 Ver o anúncio no Mercado Livre</a></p>` : ''}
     ${r.ml_outros_orcamentos ? `<div class="aviso-box" style="background:var(--fundo);color:inherit"><b>Outros orçamentos:</b> ${esc(r.ml_outros_orcamentos)}</div>` : ''}
     ${pend.length ? `<div class="aviso-box">${pend.map(p => esc(p.nome)).join(' · ')}</div>` : ''}
@@ -1508,6 +1518,7 @@ const cfg = {
     { id: 'numero', label: 'Nº', somenteLeitura: true, lista: true,
       listaHtml: r => (r.origem === 'tiny' ? `<span class="tg alerta" title="Ordem de compra feita no Tiny (${esc(r.numero)} no sistema)">TINY ${esc(r.numero_tiny || '')}</span>` : esc(r.numero || ''))
         + (r.pagamento_antecipado ? ` <span class="tg ${r.pagamento_urgente ? 'erro' : 'alerta'}" title="Pagamento antecipado: na aprovação vai para o contas a pagar${r.pagamento_data ? ', pagar até ' + dataCurta(r.pagamento_data) : ''}">${r.pagamento_urgente ? 'URGENTE · ' : ''}pagto antecipado</span>` : '')
+        + (r.cotacao_dispensa_pedido && !r.cotacao_dispensa ? ` <span class="tg alerta" title="Dispensa da cotação pedida pelo comprador: ${esc(r.cotacao_dispensa_pedido.motivo || '')}">sem cotação</span>` : '')
         + (ML[r.id] ? ` <span class="tg ${ML[r.id].alerta ? 'erro' : 'ok'}" title="Pedido ML ${ML[r.id].ml_order_id} · ${esc(ML_ENVIO[ML[r.id].envio_status] || '')}${ML[r.id].alerta ? ' · ' + esc(ML[r.id].alerta) : ''}">${ML[r.id].alerta ? '⚠ ' : ''}comprado no ML</span>`
           + (pagML(ML[r.id]).t !== 'pago' && !FINAL.includes(r.situacao) ? ` <span class="tg ${pagML(ML[r.id]).cls}" title="${esc(pagML(ML[r.id]).d)}">${esc(pagML(ML[r.id]).t)}${ML[r.id].pag_situacao === 'aguardando' && ML[r.id].pix_expira ? ' · vence ' + esc(horaBR(ML[r.id].pix_expira)) : ''}</span>` : '')
           + (ML[r.id].envio_status && !FINAL.includes(r.situacao) ? ` <span class="tg ${ML[r.id].envio_status === 'delivered' ? 'alerta' : 'neutro'}" title="${ML[r.id].envio_status === 'delivered' ? 'Entregue pelo ML: falta o almoxarifado conferir e dar entrada' : 'Situação do envio no Mercado Livre'}">${esc(ML_ENVIO[ML[r.id].envio_status] || ML[r.id].envio_status)}</span>` : '')
