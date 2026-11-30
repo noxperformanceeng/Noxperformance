@@ -6,7 +6,7 @@
 <title>Contas a pagar · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611302043">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611302058">
 <style>
   .aviso-box { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 6px 0; }
   .sub-ed table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -58,12 +58,12 @@
 <body data-modulo="pagar" data-titulo="Contas a pagar" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611302043"></script>
-<script src="../../assets/js/ui.js?v=202611302043"></script>
-<script src="../../assets/js/auth.js?v=202611302043"></script>
-<script src="../../assets/js/layout.js?v=202611302043"></script>
-<script src="../../assets/js/cadastro.js?v=202611302043"></script>
-<script src="../../assets/js/comprovante.js?v=202611302043"></script>
+<script src="../../assets/js/supabase.js?v=202611302058"></script>
+<script src="../../assets/js/ui.js?v=202611302058"></script>
+<script src="../../assets/js/auth.js?v=202611302058"></script>
+<script src="../../assets/js/layout.js?v=202611302058"></script>
+<script src="../../assets/js/cadastro.js?v=202611302058"></script>
+<script src="../../assets/js/comprovante.js?v=202611302058"></script>
 <script>
 /* =====================================================================
    Contas a pagar
@@ -98,25 +98,12 @@ let LINHAS = [], APELIDOS = [], FORN = [], CATS = [], CONTAS = [], FORMAS = [], 
 const cat = id => CATS.find(c => c.id === id);
 const conta = id => CONTAS.find(c => c.id === id);
 const forma = id => FORMAS.find(f => f.id === id);
-/* Compra no cartão de crédito: a parcela é cobrada na fatura do cartão. Destaque forte na lista e no título,
-   e confirmação na baixa, para ninguém pagar o fornecedor por Pix/boleto por engano. */
+/* Compra no cartão de crédito: cartão e parcela em destaque na lista e no título */
 const ehCartao = r => conta(r.conta_bancaria_id)?.tipo === 'cartao' || /cart[aã]o de cr[eé]dito/i.test(forma(r.forma_pagamento_id)?.nome || '');
 const nomeCartao = r => { const c = conta(r.conta_bancaria_id);
   return c?.tipo === 'cartao' ? String(c.descricao).replace(/cart[aã]o de cr[eé]dito/i, 'CARTÃO').replace(/[()]/g, '').replace(/\s+/g, ' ').trim().toUpperCase() : 'CARTÃO DE CRÉDITO'; };
 const textoCartao = r => { const [p, n] = parcelaDe(r); return `${nomeCartao(r)}${n > 1 ? ` · PARCELA ${p}/${n}` : ''}`; };
-function tagCartao(r) {
-  if (!ehCartao(r) || r.situacao === 'cancelado') return '';
-  const qual = conta(r.conta_bancaria_id)?.tipo === 'cartao' ? '' : ' (qual cartão? informe em "Conta prevista")';
-  return `<span class="tg cartao" title="Compra feita no ${esc(nomeCartao(r))}${qual}. Esta parcela é cobrada na FATURA do cartão: não pagar o fornecedor por Pix, boleto ou transferência. A baixa é dada quando a fatura for paga.">💳 ${esc(textoCartao(r))}</span>`
-    + (ABERTOS.includes(r.situacao) ? `<small class="cartao-aviso">paga na fatura do cartão · não fazer Pix${esc(qual)}</small>` : '') + ' ';
-}
-// Baixa de título do cartão: confirma que é o pagamento da fatura (e não um Pix ao fornecedor)
-function confirmarBaixaCartao(lista) {
-  const c = lista.filter(ehCartao); if (!c.length) return true;
-  return confirm(`ATENÇÃO: ${c.length === 1 ? 'este título é' : c.length + ' títulos são'} compra no cartão de crédito:\n\n`
-    + c.slice(0, 6).map(r => `• ${textoCartao(r)} · ${reais(r.saldo)}`).join('\n') + (c.length > 6 ? `\n• + ${c.length - 6}` : '')
-    + `\n\nEssas parcelas são pagas na FATURA do cartão. NÃO faça Pix, boleto ou transferência para o fornecedor.\n\nSó confirme se está dando baixa porque a fatura do cartão foi paga.`);
-}
+const tagCartao = r => ehCartao(r) && r.situacao !== 'cancelado' ? `<span class="tg cartao" title="Compra no cartão de crédito">💳 ${esc(textoCartao(r))}</span> ` : '';
 
 /* ---------- Rateio (várias categorias no mesmo título) ---------- */
 const optCats = sel => '<option value="">— categoria —</option>' + CATS.filter(c => c.ativo || c.id === sel)
@@ -467,7 +454,6 @@ async function registrarPagamento(r) {
   if (!(p.valor > 0)) return aviso('Informe o valor pago', true);
   if (p.valor > Number(r.saldo) + 0.005) return aviso(`Valor maior que o saldo (${reais(r.saldo)})`, true);
   if (!p.conta_bancaria_id) return aviso('Escolha a conta de onde saiu o pagamento (cadastre em Contas bancárias)', true);
-  if (!confirmarBaixaCartao([r])) return;
   // a categoria escolhida na tela precisa estar gravada no título antes da baixa
   const cat = Number(q('#f_categoria_financeira_id')?.value) || null, temRateio = (extraAtual.rateio[r.id] || []).length || lerRateio().length;
   if (!cat && !temRateio) return aviso('Informe a categoria financeira do título antes de registrar o pagamento', true);
@@ -825,8 +811,7 @@ const cfg = {
     window.__ctxNox = ctx;
     modalAtual = m;
     if (r?.id && ehCartao(r) && r.situacao !== 'cancelado') {
-      const b = document.createElement('div'); b.className = 'cartao-banner';
-      b.innerHTML = `<b>💳 ${esc(textoCartao(r))}</b><span>Compra no cartão de crédito: esta parcela é cobrada na <b>fatura do cartão</b>. Não pague o fornecedor por Pix, boleto ou transferência.${conta(r.conta_bancaria_id)?.tipo === 'cartao' ? '' : ' Informe em "Conta prevista" qual cartão foi usado.'}</span>`;
+      const b = document.createElement('div'); b.className = 'cartao-banner'; b.innerHTML = `<b>💳 ${esc(textoCartao(r))}</b>`;
       m.querySelector('h2')?.insertAdjacentElement('afterend', b);
     }
     mostrarOQuePaga(m, r);
@@ -966,7 +951,6 @@ const cfg = {
         if (semCat.length) return aviso(`${semCat.length} título(s) sem categoria financeira (${semCat.slice(0, 3).map(r => r.documento || '#' + r.id).join(', ')}…): informe a categoria antes de pagar`, true);
         const emp = [...new Set(abertos.map(r => r.empresa_id))];
         if (emp.length > 1) return aviso('Selecione títulos de uma empresa só (as contas são por empresa)', true);
-        if (!confirmarBaixaCartao(abertos)) return;
         const total = abertos.reduce((s, r) => s + Number(r.saldo), 0);
         janela(`Pagar ${abertos.length} título(s) · ${reais(total)}`, `<div class="grade">
             <div><label>Data do pagamento</label><input type="date" id="jData" value="${hoje()}"></div>

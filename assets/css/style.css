@@ -866,11 +866,10 @@ table.uso .tg-parado { background: #fde8ea; color: var(--destaque-texto); border
 .per-filtro select { width: auto; }
 .per-filtro input[type=date] { width: auto; }
 
-/* Contas a pagar: compra no cartão de crédito (paga na fatura) — destaque para não pagar por Pix */
+/* Contas a pagar: compra no cartão de crédito em destaque */
 .tg.cartao { background: #4c1d95; color: #fff; font-weight: 700; letter-spacing: .02em; padding: 3px 8px; font-size: 12px; }
-.cartao-aviso { display: block; margin-top: 2px; font-size: 11px; font-weight: 600; color: #6d28d9; }
 .parc-cartao { display: inline-block; background: #ede9fe; color: #4c1d95; font-weight: 700; border-radius: 6px; padding: 1px 6px; }
 tr:has(.tg.cartao) > td { background: #faf7ff; }
 tr:has(.tg.cartao) > td:first-child { box-shadow: inset 4px 0 0 #6d28d9; }
-.cartao-banner { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 12px; padding: 12px 14px; border-radius: 10px; background: #4c1d95; color: #fff; font-size: 13px; line-height: 1.4; }
+.cartao-banner { display: flex; margin: 4px 0 12px; padding: 10px 14px; border-radius: 10px; background: #4c1d95; color: #fff; font-size: 13px; line-height: 1.4; }
 .cartao-banner > b { font-size: 16px; letter-spacing: .02em; }
