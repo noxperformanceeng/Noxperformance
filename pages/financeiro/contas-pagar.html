@@ -6,7 +6,7 @@
 <title>Contas a pagar · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611292305">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611292314">
 <style>
   .aviso-box { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 6px 0; }
   .sub-ed table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -58,12 +58,12 @@
 <body data-modulo="pagar" data-titulo="Contas a pagar" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611292305"></script>
-<script src="../../assets/js/ui.js?v=202611292305"></script>
-<script src="../../assets/js/auth.js?v=202611292305"></script>
-<script src="../../assets/js/layout.js?v=202611292305"></script>
-<script src="../../assets/js/cadastro.js?v=202611292305"></script>
-<script src="../../assets/js/comprovante.js?v=202611292305"></script>
+<script src="../../assets/js/supabase.js?v=202611292314"></script>
+<script src="../../assets/js/ui.js?v=202611292314"></script>
+<script src="../../assets/js/auth.js?v=202611292314"></script>
+<script src="../../assets/js/layout.js?v=202611292314"></script>
+<script src="../../assets/js/cadastro.js?v=202611292314"></script>
+<script src="../../assets/js/comprovante.js?v=202611292314"></script>
 <script>
 /* =====================================================================
    Contas a pagar
@@ -654,7 +654,7 @@ function confirmarSemPedido(fornId) {
 const horaBR = d => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
 function tagPixML(r) {
   if (!ABERTOS.includes(r.situacao) && r.situacao !== 'pago') return '';
-  if (r.ml_pagamento === 'pago') return ABERTOS.includes(r.situacao) ? `<span class="tg ok" title="O Mercado Livre confirmou o pagamento em ${esc(horaBR(r.ml_pago_em))}: falta dar a baixa">ML: pago ✓ dar baixa</span> ` : '';
+  if (r.ml_pagamento === 'pago') return ABERTOS.includes(r.situacao) ? `<span class="tg ok" title="O Mercado Livre confirmou o pagamento em ${esc(horaBR(r.ml_pago_em))}: falta dar a baixa${r.ml_itens ? ' · ' + esc(r.ml_itens) : ''}">ML: pago ✓ dar baixa</span> ` : '';
   if (r.ml_pagamento === 'vencido') return '<span class="tg erro" title="O Pix do Mercado Livre venceu sem pagamento. O comprador precisa gerar um novo Pix no ML (chega aqui sozinho). Não pague o código antigo.">Pix do ML vencido</span> ';
   if (r.pix_expira && ABERTOS.includes(r.situacao)) { const h = (Date.parse(r.pix_expira) - Date.now()) / 36e5;
     return `<span class="tg ${h < 3 ? 'erro pisca' : 'alerta'}" title="Pix do Mercado Livre: vale até ${esc(horaBR(r.pix_expira))} (24 h depois da compra). Depois disso o código não funciona.">Pix vence ${esc(horaBR(r.pix_expira))}</span> `; }
@@ -692,7 +692,9 @@ const cfg = {
     { id: 'fornecedor_id', label: 'Fornecedor', tipo: 'select', obrig: true, col: 2, lista: true, filtro: true, opcoes: () => FORN, oculto: r => r.origem === 'rh',
       // sem cadastro: mostra o nome que veio do Tiny (ou o colaborador, nos títulos do RH); embaixo, a descrição
       listaHtml: r => { const n = FORN.find(f => f.v === r.fornecedor_id)?.n, it = ITENS_PC[r.pedido_compra_id],
-          d = it ? `<small class="sub2 texto-curto" title="${esc(it)} · ${esc(r.descricao || '')}"><b>${esc(it)}</b></small>`
+          // compra no Mercado Livre: o nome do item como está no anúncio comprado
+          d = r.ml_itens ? `<small class="sub2 texto-curto" title="Comprado no Mercado Livre: ${esc(r.ml_itens)}${it ? ' · na OC: ' + esc(it) : ''}">🛒 <b>${esc(r.ml_itens)}</b></small>`
+          : it ? `<small class="sub2 texto-curto" title="${esc(it)} · ${esc(r.descricao || '')}"><b>${esc(it)}</b></small>`
             : r.descricao && r.descricao !== r.documento ? `<small class="sub2 texto-curto" title="${esc(r.descricao)}">${esc(r.descricao)}</small>` : '';
         return (n ? `<span class="texto-curto" title="${esc(n)}">${esc(n)}</span>`
           : colaborador(r) ? `<span class="texto-curto" title="Colaborador (título gerado pelo RH)">${esc(colaborador(r))} <small class="tg neutro">colaborador</small></span>`

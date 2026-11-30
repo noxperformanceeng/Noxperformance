@@ -21,6 +21,10 @@
 --  · Regra de aprovação: toda compra no ML precisa de OC aprovada (Paulo ou Leila), mesmo abaixo de R$ 500.
 --    Acima de R$ 500 o ML volta a exigir cotação (antes passava direto por ser "loja" / pagamento antecipado).
 --    Na OC do ML não se exige mais "pagar até" na aprovação: a data vem do Pix depois da compra.
+--  · Na dúvida, o sistema pergunta ao Elvis (recado no Dashboard, a resposta volta para o Paulo): compra no ML sem OC
+--    aprovada ou item do ML que não parece com o item da OC. O sistema NÃO cria produto nem escolhe categoria:
+--    o item e a categoria são os da OC que o Elvis montou e a diretoria aprovou (evita cadastro duplicado).
+--  · No Contas a pagar aparece também o nome do item comprado no ML.
 --  · Compras do Paulo e da Leila (sem operador) não mudam: continuam sendo lançadas como hoje.
 --  · Sem drop. Para desfazer: apagar os 2 agendamentos (nox-ml-compras*) e a chave ml_operadores.
 -- =====================================================================
@@ -29,6 +33,23 @@
 alter table public.ml_compras add column if not exists operador_id bigint;   -- usuário operador do ML que fez a compra (vazio = titular da conta)
 alter table public.ml_compras add column if not exists vinculo text;         -- automatico / manual / claude
 alter table public.ml_compras add column if not exists alerta text;          -- o que conferir (valor diferente, comprou antes da aprovação…)
+alter table public.ml_compras add column if not exists perguntado_em timestamptz;   -- quando o sistema perguntou ao comprador (sem OC / item diferente)
+alter table public.titulos_pagar add column if not exists ml_itens text;            -- o que foi comprado no ML (aparece no Contas a pagar)
+
+-- Texto para comparar nomes de itens (sem acento, minúsculo)
+create or replace function public.ml_texto_simples(t text) returns text language sql immutable as $$
+  select lower(translate(coalesce(t, ''), 'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇáàâãäéèêëíìîïóòôõöúùûüç', 'AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiiooooouuuuc'))
+$$;
+
+-- Pergunta ao comprador pelo recado do Dashboard (a resposta volta para quem está em recados_sistema_de)
+create or replace function public.ml_perguntar(p_para uuid, p_texto text, p_link text) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_de uuid := nullif((select valor from integracao_config where chave = 'recados_sistema_de'), '')::uuid;
+begin
+  if p_para is null or v_de is null or p_para = v_de then return; end if;
+  insert into recados (de_id, para_id, texto, link, prazo) values (v_de, p_para, left(p_texto, 2000), p_link, (now() at time zone 'America/Sao_Paulo')::date);
+end $$;
+revoke execute on function public.ml_perguntar(uuid, text, text) from public, anon, authenticated;
 create index if not exists ml_compras_pedido_idx on public.ml_compras (pedido_compra_id);
 update public.ml_compras set operador_id = nullif(ordem->'buyer'->'operator'->>'id', '')::bigint
  where operador_id is null and ordem->'buyer'->'operator'->>'id' is not null;
@@ -36,7 +57,8 @@ update public.ml_compras set operador_id = nullif(ordem->'buyer'->'operator'->>'
 -- ---------- Quem é quem: operador do ML → usuário do sistema (Elvis) ----------
 insert into public.integracao_config (chave, valor)
 values ('ml_operadores', '{"3574087444": "c56f9710-bda3-4fb4-9a84-0c4a3facb018"}'),
-       ('ml_compras_inicio', '2026-11-01')
+       ('ml_compras_inicio', '2026-11-01'),
+       ('recados_sistema_de', 'f4b027eb-fd32-4007-900d-701c92a3ecd1')   -- perguntas do sistema saem em nome do Paulo (a resposta volta para ele)
 on conflict (chave) do nothing;
 
 create or replace function public.ml_operador_usuario(p_operador bigint) returns uuid
@@ -52,7 +74,7 @@ $$;
 -- ---------- Liga uma compra do ML a uma OC (interna) ----------
 create or replace function public.ml_compra_ligar(p_ml bigint, p_pedido bigint, p_vinculo text) returns void
 language plpgsql security definer set search_path = public as $$
-declare c record; p record; v_emp bigint; v_aprov timestamptz; v_alertas text[] := '{}'; v_usu uuid; v_itens text;
+declare c record; p record; v_emp bigint; v_aprov timestamptz; v_alertas text[] := '{}'; v_usu uuid; v_itens text; v_itens_oc text; v_sim numeric;
 begin
   select * into c from ml_compras where ml_order_id = p_ml for update;
   select * into p from pedidos_compra where id = p_pedido for update;
@@ -65,6 +87,14 @@ begin
   if v_aprov is not null and c.data_compra < v_aprov then v_alertas := v_alertas || 'Compra feita no ML antes da aprovação da OC'::text; end if;
   if v_emp is not null and v_emp <> p.empresa_id then v_alertas := v_alertas || 'A compra saiu pela conta do ML de outro CNPJ'::text; end if;
   select string_agg(coalesce((i->>'quantidade') || '× ', '') || (i->>'titulo'), '; ') into v_itens from jsonb_array_elements(coalesce(c.itens, '[]')) i;
+  -- o item do ML parece com o item da OC? (nome da OC e do cadastro × título do anúncio)
+  select string_agg(coalesce(pr.descricao, i.descricao), '; '),
+         max(greatest(extensions.word_similarity(ml_texto_simples(coalesce(pr.descricao, i.descricao)), ml_texto_simples(v_itens)),
+                      extensions.word_similarity(ml_texto_simples(v_itens), ml_texto_simples(coalesce(pr.descricao, i.descricao))),
+                      extensions.word_similarity(ml_texto_simples(i.descricao), ml_texto_simples(v_itens))))
+    into v_itens_oc, v_sim
+    from pedidos_compra_itens i left join produtos pr on pr.id = i.produto_id where i.pedido_id = p_pedido;
+  if coalesce(v_sim, 0) < 0.3 then v_alertas := v_alertas || 'O item comprado no ML não parece com o item da OC'::text; end if;
 
   update ml_compras set situacao_oc = 'lancada', pedido_compra_id = p_pedido, decidido_em = now(), vinculo = p_vinculo,
          alerta = nullif(array_to_string(v_alertas, ' · '), '') where ml_order_id = p_ml;
@@ -80,6 +110,13 @@ begin
     jsonb_build_object('ml_order_id', p_ml, 'vinculo', p_vinculo));
   if array_length(v_alertas, 1) > 0 then
     perform pc_evento(p_pedido, 'alerta_ml', '⚠ Conferir: ' || array_to_string(v_alertas, ' · '), jsonb_build_object('ml_order_id', p_ml)); end if;
+  -- na dúvida sobre o item, pergunta ao comprador
+  if coalesce(v_sim, 0) < 0.3 and v_usu is not null and p_vinculo = 'automatico' then
+    perform ml_perguntar(v_usu, 'Confere? A compra do Mercado Livre "' || left(v_itens, 300) || '" (' || ml_reais(c.valor_total) || ') foi ligada à '
+      || p.numero || ' (' || left(coalesce(v_itens_oc, ''), 300) || '). É o mesmo item? Responda aqui. Se não for, avise para desligar e ligar na OC certa.',
+      'pages/compras/pedidos.html?abrir=' || p_pedido);
+    update ml_compras set perguntado_em = now() where ml_order_id = p_ml;
+  end if;
   perform ml_compra_sincronizar(p_ml);
 end $$;
 revoke execute on function public.ml_compra_ligar(bigint, bigint, text) from public, anon, authenticated;
@@ -185,10 +222,11 @@ begin
          urgente = case when v_sit = 'aguardando' then true else t.urgente end,
          valor = case when v_sit = 'aguardando' and t.parcelas = 1 and abs(t.valor - c.valor_total) >= 0.01 then c.valor_total else t.valor end,
          saldo = case when v_sit = 'aguardando' and t.parcelas = 1 and abs(t.valor - c.valor_total) >= 0.01 then c.valor_total else t.saldo end,
-         ml_pagamento = v_sit, ml_pago_em = v_pago
+         ml_pagamento = v_sit, ml_pago_em = v_pago,
+         ml_itens = (select string_agg(coalesce((i->>'quantidade') || '× ', '') || (i->>'titulo'), '; ') from jsonb_array_elements(coalesce(c.itens, '[]')) i)
    where t.pedido_compra_id = p.id and t.origem = 'pedido_compra' and t.origem_ref->>'antecipado' = 'true'
      and t.situacao <> 'cancelado' and (coalesce(t.valor_pago, 0) = 0 or v_sit = 'pago')
-     and (t.ml_pagamento is distinct from v_sit or t.pix is distinct from v_qr or t.ml_pago_em is distinct from v_pago);
+     and (t.ml_pagamento is distinct from v_sit or t.pix is distinct from v_qr or t.ml_pago_em is distinct from v_pago or t.ml_itens is null);
 
   -- ---- Entrega ----
   v_env := c.envio->>'status';
@@ -236,7 +274,14 @@ create or replace function public.ml_compras_ligar_trg() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   if new.situacao_oc = 'pendente' and new.pedido_compra_id is null and coalesce(new.status, '') <> 'cancelled' then
-    perform ml_compra_vincular(new.ml_order_id);
+    -- compra nova do comprador que não achou OC aprovada: pergunta a ele qual é a OC (uma vez)
+    if ml_compra_vincular(new.ml_order_id) is null and tg_op = 'INSERT' and ml_operador_usuario(new.operador_id) is not null then
+      perform ml_perguntar(ml_operador_usuario(new.operador_id), 'Compra no Mercado Livre sem OC aprovada: "'
+        || left((select string_agg(coalesce((i->>'quantidade') || '× ', '') || (i->>'titulo'), '; ') from jsonb_array_elements(coalesce(new.itens, '[]')) i), 300)
+        || '" · ' || ml_reais(new.valor_total) || ' · ' || coalesce(new.vendedor_nome, '') || '. Qual é a OC dessa compra? Ligue na tela Pedidos de compra'
+        || ' (aviso vermelho no topo) ou responda aqui. Lembrete: toda compra no ML precisa de OC aprovada antes.', 'pages/compras/pedidos.html');
+      update ml_compras set perguntado_em = now() where ml_order_id = new.ml_order_id;
+    end if;
   elsif new.pedido_compra_id is not null and new.status = 'cancelled' and (tg_op = 'INSERT' or old.status is distinct from 'cancelled') then
     update ml_compras set alerta = concat_ws(' · ', nullif(alerta, ''), 'Compra cancelada no ML') where ml_order_id = new.ml_order_id;
     perform pc_evento(new.pedido_compra_id, 'alerta_ml', '⚠ A compra ' || new.ml_order_id || ' foi CANCELADA no Mercado Livre · confira a OC (cancelar ou comprar de novo)');
@@ -270,11 +315,12 @@ create or replace trigger pc_ml_tentar_ligar after update of situacao on public.
 create or replace function public.pc_ml_compras(p_pedidos bigint[])
 returns table (pedido_id bigint, ml_order_id bigint, conta text, data_compra timestamptz, vendedor text, valor_total numeric, frete numeric,
                forma_pagamento text, parcelas integer, status text, envio_status text, envio_substatus text, rastreio text,
-               previsao text, vinculo text, alerta text, pag_situacao text, pix_expira timestamptz, pago_em timestamptz)
+               previsao text, vinculo text, alerta text, pag_situacao text, pix_expira timestamptz, pago_em timestamptz, itens text)
 language sql stable security definer set search_path = public as $$
   select m.pedido_compra_id, m.ml_order_id, m.conta_nome, m.data_compra, m.vendedor_nome, m.valor_total, m.frete, m.forma_pagamento, m.parcelas,
          m.status, m.envio->>'status', m.envio->>'substatus', m.envio->>'tracking_number',
-         m.envio->'shipping_option'->'estimated_delivery_time'->>'date', m.vinculo, m.alerta, m.pag_situacao, m.pix_expira, m.pago_em
+         m.envio->'shipping_option'->'estimated_delivery_time'->>'date', m.vinculo, m.alerta, m.pag_situacao, m.pix_expira, m.pago_em,
+         (select string_agg(coalesce((i->>'quantidade') || '× ', '') || (i->>'titulo'), '; ') from jsonb_array_elements(coalesce(m.itens, '[]')) i)
     from ml_compras m
    where m.pedido_compra_id = any(p_pedidos) and (select public.pode('compras'))
 $$;

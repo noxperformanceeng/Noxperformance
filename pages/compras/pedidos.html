@@ -6,7 +6,7 @@
 <title>Pedidos de compra · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611292305">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611292314">
 <style>
   .pc-alertas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
   .pc-alertas button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 8px; padding: 6px 10px; font: 500 12.5px var(--fonte); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
@@ -52,12 +52,12 @@
 <body data-modulo="compras" data-titulo="Pedidos de compra" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611292305"></script>
-<script src="../../assets/js/ui.js?v=202611292305"></script>
-<script src="../../assets/js/auth.js?v=202611292305"></script>
-<script src="../../assets/js/layout.js?v=202611292305"></script>
-<script src="../../assets/js/destino-estoque.js?v=202611292305"></script>
-<script src="../../assets/js/cadastro.js?v=202611292305"></script>
+<script src="../../assets/js/supabase.js?v=202611292314"></script>
+<script src="../../assets/js/ui.js?v=202611292314"></script>
+<script src="../../assets/js/auth.js?v=202611292314"></script>
+<script src="../../assets/js/layout.js?v=202611292314"></script>
+<script src="../../assets/js/destino-estoque.js?v=202611292314"></script>
+<script src="../../assets/js/cadastro.js?v=202611292314"></script>
 <script>
 /* =====================================================================
    Pedidos de compra
@@ -691,6 +691,7 @@ function secaoPedido(r) {
   const mlHtml = !ml ? '' : `<div class="secao">Compra no Mercado Livre</div>
     <table class="lista-mini"><tbody>
       <tr><td>Pedido ML</td><td><b>${esc(String(ml.ml_order_id))}</b> · ${esc(ml.conta || '')} · ${dataHoraBR(ml.data_compra)}${ml.vinculo === 'automatico' ? ' <span class="tg ok">ligado sozinho</span>' : ''}</td></tr>
+      <tr><td>Item no ML</td><td><b>${esc(ml.itens || '')}</b></td></tr>
       <tr><td>Vendedor</td><td>${esc(ml.vendedor || '')}</td></tr>
       <tr><td>Pagamento</td><td>${reais(ml.valor_total)}${Number(ml.frete) ? ` (frete ${reais(ml.frete)})` : ''} · ${esc(ml.forma_pagamento || '')}${ml.parcelas > 1 ? ` · ${ml.parcelas}x` : ''} · <span class="tg ${pagML(ml).cls}">${esc(pagML(ml).t)}</span> <small class="sub">${esc(pagML(ml).d)}</small></td></tr>
       <tr><td>Entrega</td><td><span class="tg ${ml.envio_status === 'delivered' ? 'ok' : 'pc'}">${esc(ML_ENVIO[ml.envio_status] || ml.envio_status || 'sem envio')}</span>${ml.previsao ? ` · previsão ${dataCurta(ml.previsao)}` : ''}${ml.rastreio ? ` · rastreio <b>${esc(ml.rastreio)}</b>` : ''}</td></tr>
