@@ -6,7 +6,7 @@
 <title>NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/css/style.css?v=202611301516">
+<link rel="stylesheet" href="assets/css/style.css?v=202611301658">
 </head>
 <body data-modulo="" data-titulo="Dashboard" data-shell="sim">
 <main id="conteudo" class="painel" aria-live="polite">
@@ -23,10 +23,16 @@
     <section class="bloco" id="blFav" aria-labelledby="tFav"><div class="bloco-cab"><h2 id="tFav">Meus atalhos</h2></div><div id="fav"></div></section>
     <section class="bloco" id="blUso" aria-labelledby="tUso" hidden><div class="bloco-cab"><h2 id="tUso">Uso do sistema hoje</h2><a href="pages/config/auditoria.html">Auditoria</a></div><div id="uso"></div></section>
   </div>
-  <h2 class="area-sub" id="tEmpresa">Visão da empresa</h2>
+  <div class="empresa-cab"><h2 class="area-sub" id="tEmpresa">Visão da empresa</h2>
+    <div class="per-filtro" id="perFiltro" hidden aria-label="Período das vendas">
+      <label for="perSel">Vendas do período</label>
+      <select id="perSel"><option value="mes">Este mês</option><option value="mes_ant">Mês passado</option><option value="d7">Últimos 7 dias</option>
+        <option value="d30">Últimos 30 dias</option><option value="tri">Últimos 3 meses</option><option value="ano">Este ano</option><option value="livre">Escolher datas…</option></select>
+      <span id="perDatas" hidden><input type="date" id="perDe" aria-label="De"> a <input type="date" id="perAte" aria-label="Até"></span>
+    </div></div>
   <section class="kpis" id="kpis" aria-label="Indicadores principais"></section>
   <section class="fin" id="fin" aria-label="Números da empresa" hidden>
-    <h2 class="area-sub">Vendas do mês por canal <small id="canPer"></small></h2>
+    <h2 class="area-sub"><span id="canTit">Vendas do mês por canal</span> <small id="canPer"></small></h2>
     <div class="can-tiles" id="gCan"></div>
     <div class="fin-grade">
       <section class="bloco fin-larga" aria-labelledby="tFat"><div class="bloco-cab"><h2 id="tFat">Faturamento por canal · últimos 12 meses</h2><a href="pages/comercial/pedidos-venda.html">Pedidos</a></div><div id="lFat" class="graf-legenda"></div><div id="gFat" class="graf"></div></section>
@@ -52,10 +58,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="assets/js/supabase.js?v=202611301516"></script>
-<script src="assets/js/ui.js?v=202611301516"></script>
-<script src="assets/js/auth.js?v=202611301516"></script>
-<script src="assets/js/layout.js?v=202611301516"></script>
+<script src="assets/js/supabase.js?v=202611301658"></script>
+<script src="assets/js/ui.js?v=202611301658"></script>
+<script src="assets/js/auth.js?v=202611301658"></script>
+<script src="assets/js/layout.js?v=202611301658"></script>
 <script>
 /* Visão do gestor — todos os números vêm de public.painel_gestor() (um bloco por permissão). */
 const reais = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -67,6 +73,32 @@ const plural = (n, s, p) => `${n.toLocaleString('pt-BR')} ${n === 1 ? s : (p || 
 const addDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 const $ = id => document.getElementById(id);
 let CTX, ultimaCarga = 0, NUMEROS = false;
+/* Período das vendas (cartão de vendas e cartões por canal) — fica guardado neste navegador */
+const PER_ROT = { mes: 'do mês', mes_ant: 'do mês passado', d7: 'dos últimos 7 dias', d30: 'dos últimos 30 dias', tri: 'dos últimos 3 meses', ano: 'do ano', livre: 'do período' };
+let PER = (() => { try { return JSON.parse(localStorage.getItem('nox.dash.periodo')) || { p: 'mes' }; } catch { return { p: 'mes' }; } })();
+const isoHoje = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);   // Brasília
+function perDatas() {
+  const h = isoHoje(), [a, m] = h.split('-').map(Number), ini = (y, mm) => new Date(Date.UTC(y, mm - 1, 1)).toISOString().slice(0, 10);
+  switch (PER.p) {
+    case 'mes_ant': return { de: ini(a, m - 1), ate: addDias(ini(a, m), -1) };
+    case 'd7': return { de: addDias(h, -6), ate: h };
+    case 'd30': return { de: addDias(h, -29), ate: h };
+    case 'tri': return { de: ini(a, m - 2), ate: h };
+    case 'ano': return { de: ini(a, 1), ate: h };
+    case 'livre': return { de: PER.de || ini(a, m), ate: PER.ate || h };
+    default: return { de: ini(a, m), ate: h };
+  }
+}
+const dmA = (d, ref) => d ? (String(d).slice(0, 4) !== String(ref || isoHoje()).slice(0, 4) ? String(d).slice(0, 10).split('-').reverse().join('/').replace(/\/(\d{2})(\d{2})$/, '/$2') : dm(d)) : '';
+function prepararPeriodo() {
+  const sel = $('perSel'); sel.value = PER.p; $('perDatas').hidden = PER.p !== 'livre';
+  const d = perDatas(); $('perDe').value = d.de; $('perAte').value = d.ate;
+  const salvar = () => { try { localStorage.setItem('nox.dash.periodo', JSON.stringify(PER)); } catch {} carregar(); };
+  sel.onchange = () => { PER = { p: sel.value }; if (sel.value === 'livre') { const x = perDatas(); PER.de = $('perDe').value || x.de; PER.ate = $('perAte').value || x.ate; }
+    $('perDatas').hidden = sel.value !== 'livre'; if (sel.value !== 'livre') { const x = perDatas(); $('perDe').value = x.de; $('perAte').value = x.ate; } salvar(); };
+  const datas = () => { const de = $('perDe').value, ate = $('perAte').value; if (!de || !ate || ate < de) return; PER = { p: 'livre', de, ate }; salvar(); };
+  $('perDe').onchange = datas; $('perAte').onchange = datas;
+}
 
 function esqueleto() {
   $('kpis').innerHTML = Array(4).fill('<div class="kpi" aria-hidden="true"><div class="esq" style="height:12px;width:55%"></div><div class="esq" style="height:26px;width:70%;margin:12px 0 8px"></div><div class="esq" style="height:11px;width:80%"></div></div>').join('');
@@ -79,9 +111,9 @@ function desenharKpis(p) {
   if (p.vendas) {
     const v = p.vendas, varr = v.total_ant > 0 ? (v.total - v.total_ant) / v.total_ant * 100 : null;
     k.push(`<a class="kpi" href="pages/comercial/pedidos-venda.html?per=data_pedido&de=${v.de}&ate=${v.ate}">
-      <div class="kpi-tit">${icone('vendas', 16)}Vendas do mês</div><div class="kpi-valor">${reais(v.total)}</div>
-      <div class="kpi-ctx">${plural(v.qtd, 'pedido')} · ${dm(v.de)} a ${dm(v.ate)}<br>${varr === null ? 'Sem base de comparação no mês anterior'
-        : `<span class="${varr >= 0 ? 'var-pos' : 'var-neg'}">${varr >= 0 ? '▲' : '▼'} ${Math.abs(varr).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</span> vs. ${dm(v.ant_de)} a ${dm(v.ant_ate)}`}</div></a>`);
+      <div class="kpi-tit">${icone('vendas', 16)}Vendas ${PER_ROT[PER.p] || 'do mês'}</div><div class="kpi-valor">${reais(v.total)}</div>
+      <div class="kpi-ctx">${plural(v.qtd, 'pedido')} · ${dmA(v.de)} a ${dmA(v.ate)}<br>${varr === null ? 'Sem vendas no período anterior para comparar'
+        : `<span class="${varr >= 0 ? 'var-pos' : 'var-neg'}">${varr >= 0 ? '▲' : '▼'} ${Math.abs(varr).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</span> vs. ${dmA(v.ant_de)} a ${dmA(v.ant_ate)}`}</div></a>`);
   }
   if (p.receber) {
     const r = p.receber;
@@ -330,15 +362,17 @@ function desenharFinanceiro(res) {
     ...(pg.semanas || []).map((s, k) => ({ rot: k === 0 ? 'esta sem.' : dm(s.de), v: Number(s.valor), rotulo: k === 0,
       dica: `<b>${dm(s.de)} a ${dm(s.ate)}</b><br>${reais(s.valor)}` }))]);
   // Canais do mês
-  const can = (f.canais || []).slice().sort((a, b) => (a.id || 99) - (b.id || 99)), totCan = can.reduce((t, c) => t + Number(c.total), 0);
+  const VP = window.__vendasPer, can = (VP?.canais || f.canais || []).slice().sort((a, b) => (a.id || 99) - (b.id || 99)), totCan = can.reduce((t, c) => t + Number(c.total), 0);
   const dHoje = Number(String(hoje).slice(8, 10));
-  $('canPer').textContent = `· 01 a ${String(dHoje).padStart(2, '0')}/${String(hoje).slice(5, 7)}, comparado com o mesmo período do mês anterior`;
+  $('canTit').textContent = `Vendas ${PER_ROT[PER.p] || 'do mês'} por canal`;
+  $('canPer').textContent = VP ? `· ${dmA(VP.de)} a ${dmA(VP.ate)}, comparado com ${dmA(VP.ant_de)} a ${dmA(VP.ant_ate)}`
+    : `· 01 a ${String(dHoje).padStart(2, '0')}/${String(hoje).slice(5, 7)}, comparado com o mesmo período do mês anterior`;
   $('gCan').innerHTML = can.length ? can.map(c => { const v = Number(c.total), a = Number(c.total_ant), q = Number(c.qtd), vr = a > 0 ? (v - a) / a * 100 : null;
-    return `<a class="kpi can-tile" href="pages/comercial/pedidos-venda.html" style="--cor:${COR_CANAL[c.id] || COR_CANAL[0]}">
+    return `<a class="kpi can-tile" href="pages/comercial/pedidos-venda.html${VP ? `?per=data_pedido&de=${VP.de}&ate=${VP.ate}` : ''}" style="--cor:${COR_CANAL[c.id] || COR_CANAL[0]}">
       <div class="kpi-tit"><i class="can-cor"></i>${esc(nomeCanal(c.nome))}</div><div class="kpi-valor">${reaisCurto(v)}</div>
-      <div class="kpi-ctx">${plural(q, 'pedido')}${q ? ' · ticket ' + reaisCurto(v / q) : ''} · ${totCan ? (v / totCan * 100).toFixed(0) : 0}% do mês<br>${vr === null ? (a ? '' : 'sem vendas no mês anterior')
+      <div class="kpi-ctx">${plural(q, 'pedido')}${q ? ' · ticket ' + reaisCurto(v / q) : ''} · ${totCan ? (v / totCan * 100).toFixed(0) : 0}% do período<br>${vr === null ? (a ? '' : 'sem vendas no período anterior')
         : `<span class="${vr >= 0 ? 'var-pos' : 'var-neg'}">${vr >= 0 ? '▲' : '▼'} ${Math.abs(vr).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</span> vs. ${reaisCurto(a)}`}</div></a>`; }).join('')
-    : '<p class="bloco-sub">Sem vendas neste mês ainda.</p>';
+    : '<p class="bloco-sub">Sem vendas no período escolhido.</p>';
   // DRE
   const meses = [...new Set((f.faturamento || []).map(m => String(m.m).slice(0, 10)))].filter(m => m >= String(f.dre_de)), conhecidos = new Set(DRE_LINHAS.map(l => l[1]));
   const val = {}; (f.dre || []).forEach(x => { const m = String(x.m).slice(0, 10), g = conhecidos.has(x.g) ? x.g : '*'; (val[m] ||= {})[g] = (val[m][g] || 0) + Number(x.v); });
@@ -360,14 +394,19 @@ function desenharFinanceiro(res) {
 async function carregar() {
   ultimaCarga = Date.now();
   if (!$('kpis').children.length) esqueleto();
-  const [res, ap, fin] = await Promise.all([db.rpc('painel_gestor', { p_empresa: CTX.empresa || null }), db.rpc('minhas_aprovacoes'),
-    NUMEROS ? db.rpc('painel_financeiro', { p_empresa: CTX.empresa || null, p_meses: 6 }) : null]);
+  const per = perDatas();
+  const [res, ap, fin, vp] = await Promise.all([db.rpc('painel_gestor', { p_empresa: CTX.empresa || null }), db.rpc('minhas_aprovacoes'),
+    NUMEROS ? db.rpc('painel_financeiro', { p_empresa: CTX.empresa || null, p_meses: 6 }) : null,
+    CTX.pode('pedidos') ? db.rpc('painel_vendas_periodo', { p_empresa: CTX.empresa || null, p_de: per.de, p_ate: per.ate }) : null]);
   if (res.error) {
     $('kpis').innerHTML = `<div class="bloco bloco-estado erro" style="grid-column:1/-1">Não foi possível carregar os indicadores: ${esc(res.error.message)}. <button class="btn fino" onclick="carregar()">Tentar de novo</button></div>`;
     $('prio').innerHTML = '<div class="bloco-estado erro">Prioridades indisponíveis no momento.</div>';
     return;
   }
   const p = res.data || {};
+  window.__vendasPer = vp && !vp.error ? vp.data : null;
+  if (vp?.error) console.error(vp.error);
+  if (window.__vendasPer) p.vendas = window.__vendasPer;   // cartão de vendas segue o período escolhido
   const aprov = ap.error ? null : { decidir: (ap.data || []).filter(g => !g.aviso && !g.devolvido).reduce((t, g) => t + (g.itens || []).length, 0) };
   const bloco = (fn, ...a) => { try { fn(...a); } catch (e) { console.error(e); } };
   bloco(desenharKpis, p); bloco(desenharPrioridades, p, aprov); bloco(desenharCaixa, p.caixa);
@@ -395,6 +434,7 @@ function desenharEmpresas() {
   if (NUMEROS) { $('blCaixa').classList.add('fin-larga'); $('fin').querySelector('.fin-grade').insertBefore($('blCaixa'), $('dre').closest('section')); }
   if (NUMEROS) $('saudacao').textContent = $('saudacao').textContent.replace('Aqui está o que é seu para resolver hoje.', 'Os números da empresa.');
   desenharEmpresas(); desenharNovo(); desenharAcoes();
+  if (CTX.pode('pedidos')) { $('perFiltro').hidden = false; prepararPeriodo(); }
   $('segEmpresa').addEventListener('click', e => { const b = e.target.closest('[data-emp]'); if (!b) return;
     const sel = document.getElementById('seletorEmpresa');
     if (sel) { sel.value = b.dataset.emp; sel.dispatchEvent(new Event('change')); } });

@@ -69,6 +69,7 @@ const tempoReal = (() => {
     minhas_aprovacoes: ['categorias_financeiras', 'fornecedores', 'funcionarios', 'nfe_entrada', 'pagamentos', 'pedidos_compra', 'pedidos_compra_recebimentos', 'produtos', 'rh_vale_transporte', 'solicitacoes_compra', 'solicitacoes_compra_itens', 'titulos_anexos', 'titulos_pagar', 'aprovacoes_historico', 'despesas_diretas'],
     ml_status: ['canais_venda', 'ml_contas'],
     painel_financeiro: ['canais_venda', 'categorias_financeiras', 'contas_bancarias', 'extrato_lancamentos', 'pedidos_venda', 'pedidos_venda_encargos', 'titulos_pagar', 'titulos_pagar_rateio', 'titulos_receber'],
+    painel_vendas_periodo: ['pedidos_venda', 'canais_venda'],
     painel_gestor: ['canais_venda', 'categorias_financeiras', 'estoque_movimentos', 'integracao_jobs', 'ml_contas', 'pedidos_venda', 'pedidos_venda_entregas', 'produtos', 'titulos_pagar', 'titulos_receber', 'pagamentos', 'recebimentos', 'extrato_lancamentos'],
     pc_pendencias: ['fornecedores', 'pedidos_compra', 'pedidos_compra_itens', 'produtos'],
     producao_historico: ['estoque_movimentos', 'producao_apontamentos', 'producao_ordens', 'produtos'],

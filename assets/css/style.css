@@ -855,3 +855,13 @@ table.uso .tg-parado { background: #fde8ea; color: var(--destaque-texto); border
 .graf-legenda { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--texto); margin: -4px 0 6px; }
 .area-sub small { text-transform: none; letter-spacing: 0; font-weight: 500; }
 .graf-legenda > span { display: inline-flex; align-items: center; gap: 6px; } .graf-legenda .leg-cor { margin: 0; flex: 0 0 10px; }
+
+/* Dashboard: filtro de período das vendas */
+.empresa-cab { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.empresa-cab .area-sub { margin-bottom: 10px; }
+.per-filtro { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 13px; color: var(--texto-suave); flex-wrap: wrap; }
+.per-filtro label { font-weight: 600; }
+.per-filtro select, .per-filtro input { padding: 5px 8px; font-size: 13px; border-radius: 8px; border: 1px solid var(--linha); background: var(--superficie); color: inherit; }
+.per-filtro label { display: inline; margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+.per-filtro select { width: auto; }
+.per-filtro input[type=date] { width: auto; }
