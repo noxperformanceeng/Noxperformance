@@ -6,7 +6,7 @@
 <title>Pedidos de compra · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611301800">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611302043">
 <style>
   .pc-alertas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
   .pc-alertas button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 8px; padding: 6px 10px; font: 500 12.5px var(--fonte); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
@@ -52,12 +52,12 @@
 <body data-modulo="compras" data-titulo="Pedidos de compra" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611301800"></script>
-<script src="../../assets/js/ui.js?v=202611301800"></script>
-<script src="../../assets/js/auth.js?v=202611301800"></script>
-<script src="../../assets/js/layout.js?v=202611301800"></script>
-<script src="../../assets/js/destino-estoque.js?v=202611301800"></script>
-<script src="../../assets/js/cadastro.js?v=202611301800"></script>
+<script src="../../assets/js/supabase.js?v=202611302043"></script>
+<script src="../../assets/js/ui.js?v=202611302043"></script>
+<script src="../../assets/js/auth.js?v=202611302043"></script>
+<script src="../../assets/js/layout.js?v=202611302043"></script>
+<script src="../../assets/js/destino-estoque.js?v=202611302043"></script>
+<script src="../../assets/js/cadastro.js?v=202611302043"></script>
 <script>
 /* =====================================================================
    Pedidos de compra
@@ -1566,6 +1566,8 @@ const cfg = {
     { id: 'valor_total', label: 'Total (R$)', tipo: 'moeda', somenteLeitura: true, lista: true },
     { id: 'condicao_pagamento_id', label: 'Condição de pagamento', tipo: 'select', opcoes: () => CONDS.map(c => ({ v: c.id, n: c.nome })), ajuda: 'Gera as parcelas previstas e as da NF. Fora das cadastradas: digite os prazos na caixa de baixo (fica só neste pedido). Sem nenhuma: prazo padrão do fornecedor.' },
     { id: 'forma_pagamento_id', label: 'Forma de pagamento', tipo: 'select', cadastro: false, opcoes: () => FORMAS.map(f => ({ v: f.id, n: f.nome })), ajuda: 'Obrigatória para enviar à aprovação: a forma combinada com o fornecedor no fechamento da compra (Pix, boleto…).' },
+    { id: 'conta_bancaria_id', label: 'Cartão / conta prevista', tipo: 'select', cadastro: false, opcoes: () => CONTAS.filter(c => c.situacao === 'ativo').map(c => ({ v: c.id, n: (c.tipo === 'cartao' ? '💳 ' : '') + c.descricao })),
+      ajuda: 'Compra no cartão de crédito: escolha qual cartão. No contas a pagar, as parcelas aparecem em destaque como "CARTÃO … · PARCELA x/y" (pagas na fatura, não por Pix). Nas outras formas é opcional.' },
     { id: 'frete', label: 'Frete (R$)', tipo: 'moeda', secao: 'Valores' },
     { id: 'outras_despesas', label: 'Outras despesas (R$)', tipo: 'moeda' },
     { id: 'desconto', label: 'Desconto no pedido (R$)', tipo: 'moeda' },
