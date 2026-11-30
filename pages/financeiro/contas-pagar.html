@@ -6,7 +6,7 @@
 <title>Contas a pagar · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611292249">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611292305">
 <style>
   .aviso-box { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 6px 0; }
   .sub-ed table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -58,12 +58,12 @@
 <body data-modulo="pagar" data-titulo="Contas a pagar" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611292249"></script>
-<script src="../../assets/js/ui.js?v=202611292249"></script>
-<script src="../../assets/js/auth.js?v=202611292249"></script>
-<script src="../../assets/js/layout.js?v=202611292249"></script>
-<script src="../../assets/js/cadastro.js?v=202611292249"></script>
-<script src="../../assets/js/comprovante.js?v=202611292249"></script>
+<script src="../../assets/js/supabase.js?v=202611292305"></script>
+<script src="../../assets/js/ui.js?v=202611292305"></script>
+<script src="../../assets/js/auth.js?v=202611292305"></script>
+<script src="../../assets/js/layout.js?v=202611292305"></script>
+<script src="../../assets/js/cadastro.js?v=202611292305"></script>
+<script src="../../assets/js/comprovante.js?v=202611292305"></script>
 <script>
 /* =====================================================================
    Contas a pagar
@@ -650,6 +650,19 @@ function confirmarSemPedido(fornId) {
   });
 }
 
+/* Compra no Mercado Livre: o Pix copia e cola chega sozinho e vence em 24 h; o ML avisa quando foi pago */
+const horaBR = d => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+function tagPixML(r) {
+  if (!ABERTOS.includes(r.situacao) && r.situacao !== 'pago') return '';
+  if (r.ml_pagamento === 'pago') return ABERTOS.includes(r.situacao) ? `<span class="tg ok" title="O Mercado Livre confirmou o pagamento em ${esc(horaBR(r.ml_pago_em))}: falta dar a baixa">ML: pago ✓ dar baixa</span> ` : '';
+  if (r.ml_pagamento === 'vencido') return '<span class="tg erro" title="O Pix do Mercado Livre venceu sem pagamento. O comprador precisa gerar um novo Pix no ML (chega aqui sozinho). Não pague o código antigo.">Pix do ML vencido</span> ';
+  if (r.pix_expira && ABERTOS.includes(r.situacao)) { const h = (Date.parse(r.pix_expira) - Date.now()) / 36e5;
+    return `<span class="tg ${h < 3 ? 'erro pisca' : 'alerta'}" title="Pix do Mercado Livre: vale até ${esc(horaBR(r.pix_expira))} (24 h depois da compra). Depois disso o código não funciona.">Pix vence ${esc(horaBR(r.pix_expira))}</span> `; }
+  if (r.origem_ref?.antecipado && !r.pix && ABERTOS.includes(r.situacao) && /^MERCADO LIVRE$/i.test((FORN.find(f => f.v === r.fornecedor_id)?.nome || '').trim()))
+    return '<span class="tg neutro" title="OC do Mercado Livre aprovada: o Pix chega aqui sozinho quando o comprador fizer a compra no ML">aguardando o Pix do ML</span> ';
+  return '';
+}
+
 const cfg = {
   tabela: 'titulos_pagar', modulo: 'pagar', titulo: 'Contas a pagar', singular: 'título', plural: 'títulos',
   subtitulo: 'Despesas e títulos por empresa. Compra de produto entra pelo pedido de compra / NF; aqui, manualmente, só despesas.',
@@ -688,6 +701,7 @@ const cfg = {
     { id: 'documento', label: 'Documento', lista: true, placeholder: 'NF, boleto, guia, contrato',
       listaHtml: r => (r.urgente && ABERTOS.includes(r.situacao) ? '<span class="tg erro pisca" title="Marcado como urgente pelo comprador">URGENTE</span> ' : '')
         + (r.origem_ref?.antecipado ? '<span class="tg alerta" title="Pedido de compra com pagamento antecipado: pagar antes da mercadoria chegar">PC · antecipado</span> ' : '')
+        + tagPixML(r)
         + (r.origem === 'pedido_compra' && r.projecao ? '<span class="tg pc" title="Pedido de compra aprovado: previsão até chegar a NF">PC · aguardando NF</span> ' : '')
         + (r.documento ? `<span class="texto-curto" style="max-width:150px" title="${esc(r.documento)}">${esc(r.documento)}</span>` : '') },
     { id: 'descricao', label: 'Descrição / histórico', col: 2, ajuda: 'Nos títulos do Tiny: o histórico de lá.' },
@@ -714,7 +728,7 @@ const cfg = {
     { id: 'forma_pagamento_id', label: 'Forma de pagamento', tipo: 'select', filtro: true, opcoes: () => FORMAS.map(f => ({ v: f.id, n: f.nome })) },
     { id: 'projecao', label: 'Projeção', tipo: 'bool', textoBool: 'Valor estimado', ajuda: 'Valor ainda estimado (ex.: conta de luz antes de chegar). Desmarque quando chegar a conta/boleto real.' },
     { id: 'codigo_barras', label: 'Código de barras / linha digitável', col: 4 },
-    { id: 'pix', label: 'Pix (chave ou copia e cola)', col: 2 },
+    { id: 'pix', label: 'Pix (chave ou copia e cola)', col: 2, ajuda: 'Compra do Mercado Livre: o código chega sozinho e vale só 24 h (a hora aparece na lista, em "Pix vence").' },
     { id: 'link_pagamento', label: 'Link de pagamento', col: 2 },
     { id: 'urgente', label: 'Urgência', tipo: 'bool', textoBool: 'URGENTE (aparece primeiro na lista)' },
     { id: 'origem', label: 'Origem', tipo: 'select', opcoes: ORIGENS, padrao: 'manual', filtro: true, secao: 'Origem', oculto: r => !r.id },

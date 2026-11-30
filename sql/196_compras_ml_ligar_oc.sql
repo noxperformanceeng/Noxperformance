@@ -12,6 +12,15 @@
 --        da conta do ML, compra cancelada no ML.
 --  · Compra do Elvis no ML sem OC aprovada que bata fica numa lista "compras no ML sem OC" (aviso no topo
 --    da tela de pedidos). Dali: ligar à OC certa (comprador) ou ignorar com motivo (só diretoria).
+--  · Pagamento (Pix do ML): o código Pix copia e cola e a hora em que ele vence (24 h) vão sozinhos para a OC e
+--    para a conta no Contas a pagar (urgente, vencimento = dia do Pix). Pix venceu sem pagar → aviso para gerar
+--    outro; o ML confirmou o pagamento → aparece na OC (o Elvis vê se foi pago) e no Contas a pagar (dar baixa).
+--  · Entrega: o sistema acompanha o envio do ML (separando, enviado com rastreio, entregue) na linha do tempo da OC,
+--    atualiza a previsão de entrega (atraso aparece sozinho) e, quando o ML entrega, avisa o almoxarifado.
+--    A OC fica "em andamento" até o Glauvens dar entrada; aí vira "concluída" (como já é hoje).
+--  · Regra de aprovação: toda compra no ML precisa de OC aprovada (Paulo ou Leila), mesmo abaixo de R$ 500.
+--    Acima de R$ 500 o ML volta a exigir cotação (antes passava direto por ser "loja" / pagamento antecipado).
+--    Na OC do ML não se exige mais "pagar até" na aprovação: a data vem do Pix depois da compra.
 --  · Compras do Paulo e da Leila (sem operador) não mudam: continuam sendo lançadas como hoje.
 --  · Sem drop. Para desfazer: apagar os 2 agendamentos (nox-ml-compras*) e a chave ml_operadores.
 -- =====================================================================
@@ -71,6 +80,7 @@ begin
     jsonb_build_object('ml_order_id', p_ml, 'vinculo', p_vinculo));
   if array_length(v_alertas, 1) > 0 then
     perform pc_evento(p_pedido, 'alerta_ml', '⚠ Conferir: ' || array_to_string(v_alertas, ' · '), jsonb_build_object('ml_order_id', p_ml)); end if;
+  perform ml_compra_sincronizar(p_ml);
 end $$;
 revoke execute on function public.ml_compra_ligar(bigint, bigint, text) from public, anon, authenticated;
 
@@ -101,6 +111,117 @@ begin
 end $$;
 revoke execute on function public.ml_compra_vincular(bigint) from public, anon, authenticated;
 
+
+-- =====================================================================
+-- Pagamento e entrega do ML acompanhados pela OC e pelo Contas a pagar
+-- =====================================================================
+alter table public.ml_compras add column if not exists pag_situacao text;   -- aguardando / pago / vencido / recusado / cancelado
+alter table public.ml_compras add column if not exists pix_codigo text;     -- Pix copia e cola do pagamento em aberto
+alter table public.ml_compras add column if not exists pix_expira timestamptz;
+alter table public.ml_compras add column if not exists pix_link text;
+alter table public.ml_compras add column if not exists pago_em timestamptz;
+alter table public.ml_compras add column if not exists pag_visto text;      -- último estado já registrado na linha do tempo
+alter table public.ml_compras add column if not exists envio_visto text;
+alter table public.titulos_pagar add column if not exists pix_expira timestamptz;   -- até quando o Pix vale (Pix do ML vence em 24 h)
+alter table public.titulos_pagar add column if not exists ml_pagamento text;        -- aguardando / pago / vencido (compra do ML)
+alter table public.titulos_pagar add column if not exists ml_pago_em timestamptz;   -- quando o ML confirmou o pagamento
+
+create or replace function public.ml_compra_sincronizar(p_ml bigint) returns void
+language plpgsql security definer set search_path = public as $$
+declare c record; p record; v_pg jsonb; v_sit text; v_qr text; v_exp timestamptz; v_link text; v_pago timestamptz;
+  v_env text; v_prev date; v_txt text; v_de uuid; v_hora text;
+begin
+  select * into c from ml_compras where ml_order_id = p_ml;
+  if c.pedido_compra_id is null then return; end if;
+  select * into p from pedidos_compra where id = c.pedido_compra_id;
+  if p.situacao = 'cancelado' then return; end if;
+  -- comprada no ML: a OC aprovada passa para "em andamento" (aguardando entrega)
+  if p.situacao = 'aprovado' then
+    update pedidos_compra set situacao = 'enviado', enviado_em = coalesce(enviado_em, c.data_compra), enviado_via = 'mercado_livre',
+           enviado_para = 'PEDIDO ML ' || p_ml where id = p.id;
+    select * into p from pedidos_compra where id = c.pedido_compra_id;
+  end if;
+
+  -- ---- Pagamento ----
+  select x into v_pg from jsonb_array_elements(coalesce(c.pagamentos, '[]')) x order by x->>'date_created' desc nulls last limit 1;
+  select min((x->>'date_approved')::timestamptz) into v_pago from jsonb_array_elements(coalesce(c.pagamentos, '[]')) x where x->>'status' = 'approved';
+  v_sit := case when c.status = 'cancelled' then 'cancelado'
+                when v_pago is not null or c.status in ('paid', 'confirmed') then 'pago'
+                when v_pg->>'status' in ('pending', 'in_process', 'authorized', 'in_mediation') then 'aguardando'
+                when v_pg->>'status' = 'rejected' then 'recusado'
+                when v_pg->>'status' = 'cancelled' then 'vencido'
+                else 'aguardando' end;
+  if v_sit = 'aguardando' then
+    v_qr := v_pg->'point_of_interaction'->'transaction_data'->>'qr_code';
+    v_link := v_pg->'point_of_interaction'->'transaction_data'->>'ticket_url';
+    v_exp := (v_pg->>'date_of_expiration')::timestamptz;
+  end if;
+  v_hora := to_char(v_exp at time zone 'America/Sao_Paulo', 'DD/MM "às" HH24:MI');
+
+  if v_sit is distinct from c.pag_visto or v_qr is distinct from c.pix_codigo then
+    v_txt := case v_sit
+      when 'aguardando' then case when v_qr is not null then 'Pix gerado no ML · ' || ml_reais(c.valor_total) || ' · vence ' || v_hora || ' · já está no Contas a pagar (urgente)'
+                                  else 'Compra no ML aguardando pagamento' end
+      when 'pago' then 'Pagamento confirmado pelo Mercado Livre em ' || to_char(v_pago at time zone 'America/Sao_Paulo', 'DD/MM "às" HH24:MI')
+      when 'vencido' then '⚠ O Pix venceu sem pagamento · gere um novo Pix no ML (a compra continua aberta lá) ou cancele a OC'
+      when 'recusado' then '⚠ Pagamento recusado no ML · pague de novo ou cancele a OC'
+      else null end;
+    if v_txt is not null then perform pc_evento(p.id, case when v_sit in ('vencido', 'recusado') then 'alerta_ml' else 'pagamento_ml' end, v_txt, jsonb_build_object('ml_order_id', p_ml)); end if;
+  end if;
+  update ml_compras set pag_situacao = v_sit, pix_codigo = v_qr, pix_expira = v_exp, pix_link = v_link, pago_em = v_pago, pag_visto = v_sit
+   where ml_order_id = p_ml;
+
+  -- Pix na OC (o comprador vê) e na conta do Contas a pagar (o financeiro paga antes de vencer)
+  if v_qr is not null and p.pagamento_pix is distinct from v_qr then
+    update pedidos_compra set pagamento_pix = v_qr, pagamento_link = v_link, pagamento_data = (v_exp at time zone 'America/Sao_Paulo')::date,
+           pagamento_antecipado = true, pagamento_urgente = true where id = p.id;
+  end if;
+  update titulos_pagar t set
+         pix = case when v_sit = 'aguardando' and v_qr is not null then v_qr when v_sit = 'vencido' then null else t.pix end,
+         link_pagamento = case when v_sit = 'aguardando' and v_link is not null then v_link else t.link_pagamento end,
+         pix_expira = case when v_sit = 'aguardando' then coalesce(v_exp, t.pix_expira) else t.pix_expira end,
+         data_vencimento = case when v_sit = 'aguardando' and v_exp is not null then (v_exp at time zone 'America/Sao_Paulo')::date else t.data_vencimento end,
+         data_programada = case when v_sit = 'aguardando' and v_exp is not null then (v_exp at time zone 'America/Sao_Paulo')::date else t.data_programada end,
+         urgente = case when v_sit = 'aguardando' then true else t.urgente end,
+         valor = case when v_sit = 'aguardando' and t.parcelas = 1 and abs(t.valor - c.valor_total) >= 0.01 then c.valor_total else t.valor end,
+         saldo = case when v_sit = 'aguardando' and t.parcelas = 1 and abs(t.valor - c.valor_total) >= 0.01 then c.valor_total else t.saldo end,
+         ml_pagamento = v_sit, ml_pago_em = v_pago
+   where t.pedido_compra_id = p.id and t.origem = 'pedido_compra' and t.origem_ref->>'antecipado' = 'true'
+     and t.situacao <> 'cancelado' and (coalesce(t.valor_pago, 0) = 0 or v_sit = 'pago')
+     and (t.ml_pagamento is distinct from v_sit or t.pix is distinct from v_qr or t.ml_pago_em is distinct from v_pago);
+
+  -- ---- Entrega ----
+  v_env := c.envio->>'status';
+  v_prev := left(c.envio->'shipping_option'->'estimated_delivery_time'->>'date', 10)::date;
+  if v_prev is not null and p.situacao in ('aprovado', 'enviado', 'recebido_parcial') and p.data_entrega_prevista is distinct from v_prev then
+    update pedidos_compra set data_entrega_prevista = v_prev where id = p.id;
+  end if;
+  if v_env is not null and v_env is distinct from c.envio_visto then
+    v_txt := case v_env
+      when 'handling' then 'Vendedor preparando o envio' || coalesce(' · previsão ' || to_char(v_prev, 'DD/MM'), '')
+      when 'ready_to_ship' then 'Vendedor separou e etiquetou' || coalesce(' · previsão ' || to_char(v_prev, 'DD/MM'), '')
+      when 'shipped' then 'Vendedor enviou' || coalesce(' · rastreio ' || (c.envio->>'tracking_number'), '') || coalesce(' · previsão ' || to_char(v_prev, 'DD/MM'), '')
+      when 'delivered' then 'Entregue pelo Mercado Livre' || coalesce(' em ' || to_char(((c.envio->'status_history'->>'date_delivered')::timestamptz) at time zone 'America/Sao_Paulo', 'DD/MM "às" HH24:MI'), '')
+                            || ' · falta o almoxarifado conferir e dar entrada'
+      when 'not_delivered' then '⚠ O Mercado Livre informa que NÃO foi entregue · acompanhe no ML'
+      when 'cancelled' then '⚠ Envio cancelado no Mercado Livre'
+      else null end;
+    if v_txt is not null then perform pc_evento(p.id, case when v_env in ('not_delivered', 'cancelled') then 'alerta_ml' else 'envio_ml' end, v_txt, jsonb_build_object('ml_order_id', p_ml, 'envio', v_env)); end if;
+    -- chegou: avisa o almoxarifado no Dashboard (se ainda não deu entrada; na primeira leitura não, para não repetir aviso antigo)
+    if v_env = 'delivered' and c.envio_visto is not null and p.situacao in ('aprovado', 'enviado', 'recebido_parcial') then
+      v_de := coalesce(p.comprador_id, p.criado_por);
+      if v_de is not null then
+        insert into recados (de_id, para_id, texto, link)
+        select v_de, u.id, 'Chegou pelo Mercado Livre: ordem de compra ' || p.numero || coalesce(' · ' || c.vendedor_nome, '')
+               || '. Confira o material e dê entrada no pedido.', 'pages/compras/pedidos.html?abrir=' || p.id
+          from usuarios u where u.ativo and u.perfil_id = 'estoque' and u.id <> v_de;
+      end if;
+    end if;
+    update ml_compras set envio_visto = v_env where ml_order_id = p_ml;
+  end if;
+end $$;
+revoke execute on function public.ml_compra_sincronizar(bigint) from public, anon, authenticated;
+
 -- ---------- Gatilhos em ml_compras ----------
 create or replace function public.ml_compras_operador() returns trigger
 language plpgsql set search_path = public as $$
@@ -120,9 +241,12 @@ begin
     update ml_compras set alerta = concat_ws(' · ', nullif(alerta, ''), 'Compra cancelada no ML') where ml_order_id = new.ml_order_id;
     perform pc_evento(new.pedido_compra_id, 'alerta_ml', '⚠ A compra ' || new.ml_order_id || ' foi CANCELADA no Mercado Livre · confira a OC (cancelar ou comprar de novo)');
   end if;
+  -- já ligada: acompanha pagamento e entrega a cada busca (na hora de ligar, quem sincroniza é o ml_compra_ligar)
+  if new.pedido_compra_id is not null and (tg_op = 'INSERT' or old.pedido_compra_id is not distinct from new.pedido_compra_id) then
+    perform ml_compra_sincronizar(new.ml_order_id); end if;
   return null;
 end $$;
-create or replace trigger ml_compras_ligar after insert or update of status, situacao_oc, ordem on public.ml_compras
+create or replace trigger ml_compras_ligar after insert or update of status, situacao_oc, ordem, pagamentos, envio on public.ml_compras
   for each row execute function public.ml_compras_ligar_trg();
 
 -- OC do Mercado Livre acabou de ser aprovada: tenta ligar na hora as compras que estão esperando
@@ -146,11 +270,11 @@ create or replace trigger pc_ml_tentar_ligar after update of situacao on public.
 create or replace function public.pc_ml_compras(p_pedidos bigint[])
 returns table (pedido_id bigint, ml_order_id bigint, conta text, data_compra timestamptz, vendedor text, valor_total numeric, frete numeric,
                forma_pagamento text, parcelas integer, status text, envio_status text, envio_substatus text, rastreio text,
-               previsao text, vinculo text, alerta text)
+               previsao text, vinculo text, alerta text, pag_situacao text, pix_expira timestamptz, pago_em timestamptz)
 language sql stable security definer set search_path = public as $$
   select m.pedido_compra_id, m.ml_order_id, m.conta_nome, m.data_compra, m.vendedor_nome, m.valor_total, m.frete, m.forma_pagamento, m.parcelas,
          m.status, m.envio->>'status', m.envio->>'substatus', m.envio->>'tracking_number',
-         m.envio->'shipping_option'->'estimated_delivery_time'->>'date', m.vinculo, m.alerta
+         m.envio->'shipping_option'->'estimated_delivery_time'->>'date', m.vinculo, m.alerta, m.pag_situacao, m.pix_expira, m.pago_em
     from ml_compras m
    where m.pedido_compra_id = any(p_pedidos) and (select public.pode('compras'))
 $$;
@@ -199,6 +323,91 @@ begin
 end $$;
 revoke execute on function public.ml_compra_resolver(bigint, text, bigint, text) from public, anon;
 grant execute on function public.ml_compra_resolver(bigint, text, bigint, text) to authenticated;
+
+
+-- =====================================================================
+-- Regras de aprovação da OC do Mercado Livre
+-- =====================================================================
+create or replace function public.pc_eh_ml(p_id bigint) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from pedidos_compra p join fornecedores f on f.id = p.fornecedor_id where p.id = p_id and upper(trim(f.nome)) = 'MERCADO LIVRE')
+$$;
+revoke execute on function public.pc_eh_ml(bigint) from public, anon, authenticated;
+
+-- Cotação: ML acima do mínimo (R$ 500) não passa mais direto por ser "loja" nem por ter pagamento antecipado
+create or replace function public.pc_dispensa_cotacao(p_id bigint)
+ returns text language sql stable security definer set search_path = public as $$
+  select case
+    when p.id is null then null
+    when p.origem = 'tiny' then 'tiny'
+    when p.valor_total < cfg.minimo then 'abaixo_limite'
+    when not public.pc_eh_ml(p.id) and exists (select 1 from public.fornecedores f where f.id = p.fornecedor_id and f.compra_sem_cotacao) then 'loja'
+    when exists (select 1 from public.cotacoes_compra_fornecedores cf where cf.pedido_id = p.id) then 'cotacao'
+    when p.cotacao_dispensa is not null then 'dispensa_diretoria'
+    when not public.pc_eh_ml(p.id) and (coalesce(p.pagamento_antecipado, false) or coalesce(p.pagamento_urgente, false)) then 'urgente'
+    when exists (select 1 from public.pedidos_compra_itens i where i.pedido_id = p.id)
+     and not exists (
+       select 1 from public.pedidos_compra_itens i
+        where i.pedido_id = p.id
+          and not coalesce((
+            select i.valor_unitario <= u.valor_unitario * (1 + cfg.tol / 100)
+              from public.pedidos_compra_itens u join public.pedidos_compra q on q.id = u.pedido_id
+             where q.id <> p.id and q.fornecedor_id = p.fornecedor_id
+               and q.situacao in ('aprovado','enviado','recebido_parcial','recebido')
+               and (i.produto_id is not null or i.servico_id is not null)
+               and u.produto_id is not distinct from i.produto_id and u.servico_id is not distinct from i.servico_id
+               and u.valor_unitario > 0
+             order by q.data_pedido desc, u.id desc limit 1), false))
+    then 'recompra'
+  end
+  from (select 1) d
+  left join public.pedidos_compra p on p.id = p_id
+  cross join lateral (select coalesce(max(cotacao_valor_minimo), 500) minimo, coalesce(max(recompra_tolerancia_pct), 5) tol from public.compras_config) cfg
+  where (select public.pode('compras'))
+$$;
+
+-- Pendências: na OC do ML o "pagar até" não é exigido na aprovação (o Pix e o vencimento vêm do ML depois da compra)
+create or replace function public.pc_pendencias(p_id bigint)
+ returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(x), '[]') from (
+    select jsonb_build_object('id', 'sem_categoria', 'bloqueia', true, 'texto', count(*) || ' item(ns) sem categoria financeira válida (vazia, de grupo ou inativa): ' || string_agg(i.descricao, ', ')) x
+      from public.pedidos_compra_itens i where i.pedido_id = p_id
+       and (i.categoria_financeira_id is null or not exists (select 1 from public.categorias_financeiras c
+             where c.id = i.categoria_financeira_id and c.aceita_lancamento and c.situacao = 'ativo')) having count(*) > 0
+    union all
+    select jsonb_build_object('id', 'avulso', 'bloqueia', true, 'texto', 'Item sem cadastro aguardando liberação: ' || array_to_string(public.pc_avulsos_pendentes(p_id), ', '))
+     where cardinality(public.pc_avulsos_pendentes(p_id)) > 0
+    union all
+    select jsonb_build_object('id', 'antecipado_incompleto', 'bloqueia', true, 'texto', 'Pagamento antecipado: informe "Pagar até" (ou a data em que já pagou)')
+      from public.pedidos_compra p where p.id = p_id and p.pagamento_antecipado and p.pagamento_data is null and not public.pc_eh_ml(p_id)
+    union all
+    select jsonb_build_object('id', 'sem_forma', 'bloqueia', true, 'texto', 'Sem forma de pagamento (Pix, boleto, cartão…)')
+      from public.pedidos_compra p where p.id = p_id and p.forma_pagamento_id is null
+    union all
+    select jsonb_build_object('id', 'produto_sem_categoria', 'bloqueia', false, 'texto', 'Produto sem categoria no cadastro: ' || string_agg(distinct coalesce(pr.codigo, pr.descricao), ', '))
+      from public.pedidos_compra_itens i join public.produtos pr on pr.id = i.produto_id
+     where i.pedido_id = p_id and pr.categoria_financeira_id is null and not i.uso_consumo and i.servico_id is null having count(*) > 0
+    union all
+    select jsonb_build_object('id', 'aumento_preco', 'bloqueia', false, 'texto', 'Preço acima da última compra: ' ||
+           string_agg((a->>'descricao') || ' R$ ' || replace(to_char((a->>'ultimo')::numeric, 'FM999999990.00'), '.', ',') || ' → R$ ' || replace(to_char((a->>'atual')::numeric, 'FM999999990.00'), '.', ',')
+                      || ' (+' || replace(a->>'pct', '.', ',') || '%)', '; '))
+      from jsonb_array_elements(public.pc_aumentos(p_id)) a having count(*) > 0
+    union all
+    select jsonb_build_object('id', 'sem_condicao', 'bloqueia', false, 'texto', 'Sem condição de pagamento')
+      from public.pedidos_compra p where p.id = p_id and p.condicao_pagamento_id is null and coalesce(cardinality(p.prazo_livre_dias), 0) = 0 and not public.pc_eh_ml(p_id)
+    union all
+    select jsonb_build_object('id', 'sem_entrega', 'bloqueia', false, 'texto', 'Sem previsão de entrega')
+      from public.pedidos_compra p where p.id = p_id and p.data_entrega_prevista is null and not public.pc_eh_ml(p_id)
+    union all
+    select jsonb_build_object('id', 'cotacao_obrigatoria', 'bloqueia', not public.eh_admin(), 'texto',
+           'Compra de R$' || replace(replace(replace(to_char(p.valor_total, 'FM999,999,990.00'), ',', '#'), '.', ','), '#', '.')
+           || ' (a partir de R$' || replace(replace(replace(to_char(cfg.minimo, 'FM999,999,990.00'), ',', '#'), '.', ','), '#', '.')
+           || ') precisa passar pela COTAÇÃO (Mercado Livre também). Dispensa: recompra sem aumento de preço, pagamento antecipado/urgente de fornecedor tradicional ou liberação da diretoria')
+      from public.pedidos_compra p
+      cross join lateral (select coalesce(max(cotacao_valor_minimo), 500) minimo from public.compras_config) cfg
+     where p.id = p_id and public.pc_dispensa_cotacao(p_id) is null
+  ) z where (select public.pode('compras'))
+$$;
 
 -- ---------- Busca automática das compras no ML ----------
 select cron.schedule('nox-ml-compras', '12,42 * * * *', $$select public.integracao_disparar('ml-compras', '{"dias":5}'::jsonb)$$);

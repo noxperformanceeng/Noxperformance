@@ -6,7 +6,7 @@
 <title>Pedidos de compra · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611292249">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611292305">
 <style>
   .pc-alertas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
   .pc-alertas button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 8px; padding: 6px 10px; font: 500 12.5px var(--fonte); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
@@ -52,12 +52,12 @@
 <body data-modulo="compras" data-titulo="Pedidos de compra" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611292249"></script>
-<script src="../../assets/js/ui.js?v=202611292249"></script>
-<script src="../../assets/js/auth.js?v=202611292249"></script>
-<script src="../../assets/js/layout.js?v=202611292249"></script>
-<script src="../../assets/js/destino-estoque.js?v=202611292249"></script>
-<script src="../../assets/js/cadastro.js?v=202611292249"></script>
+<script src="../../assets/js/supabase.js?v=202611292305"></script>
+<script src="../../assets/js/ui.js?v=202611292305"></script>
+<script src="../../assets/js/auth.js?v=202611292305"></script>
+<script src="../../assets/js/layout.js?v=202611292305"></script>
+<script src="../../assets/js/destino-estoque.js?v=202611292305"></script>
+<script src="../../assets/js/cadastro.js?v=202611292305"></script>
 <script>
 /* =====================================================================
    Pedidos de compra
@@ -69,9 +69,9 @@
    ===================================================================== */
 const SIT = [
   { v: 'rascunho', n: 'Rascunho', cor: 'neutro' }, { v: 'em_aprovacao', n: 'Em aprovação', cor: 'alerta' },
-  { v: 'recusado', n: 'Recusado (ajustar)', cor: 'erro' }, { v: 'aprovado', n: 'Aprovado · aguardando entrega', cor: 'pc' },
-  { v: 'enviado', n: 'Aguardando entrega', cor: 'pc' }, { v: 'recebido_parcial', n: 'Entregue parcial · falta saldo', cor: 'alerta' },
-  { v: 'recebido', n: 'Recebido', cor: 'ok' }, { v: 'cancelado', n: 'Cancelado', cor: 'neutro' }];
+  { v: 'recusado', n: 'Recusado (ajustar)', cor: 'erro' }, { v: 'aprovado', n: 'Aprovado · em andamento', cor: 'pc' },
+  { v: 'enviado', n: 'Em andamento · aguardando entrega', cor: 'pc' }, { v: 'recebido_parcial', n: 'Entregue parcial · falta saldo', cor: 'alerta' },
+  { v: 'recebido', n: 'Concluído (recebido)', cor: 'ok' }, { v: 'cancelado', n: 'Cancelado', cor: 'neutro' }];
 const EDITAVEL = ['rascunho', 'recusado'], FINAL = ['recebido', 'cancelado'];
 // Entrega parcial: quanto falta (ou foi cancelado ao encerrar o saldo) de cada item
 const falta = x => Math.max(0, Number(x.quantidade) - Number(x.quantidade_recebida || 0) - Number(x.quantidade_cancelada || 0));
@@ -113,11 +113,19 @@ const ehML = r => /^MERCADO LIVRE$/i.test((forn(r?.fornecedor_id)?.nome || '').t
 const POS_APROV = ['aprovado', 'enviado', 'recebido_parcial', 'recebido'];
 const ML_ENVIO = { pending: 'aguardando o vendedor', handling: 'vendedor preparando', ready_to_ship: 'pronto para envio', shipped: 'a caminho', delivered: 'entregue', not_delivered: 'não entregue', cancelled: 'cancelado' };
 const ML_PAG = { paid: 'pago', payment_required: 'aguardando pagamento', payment_in_process: 'pagamento em análise', confirmed: 'confirmado', cancelled: 'CANCELADO' };
+// Pagamento da compra no ML (vem do Mercado Pago): o comprador vê se o financeiro já pagou o Pix
+const horaBR = d => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+const pagML = m => !m ? null : m.pag_situacao === 'pago' ? { t: 'pago', cls: 'ok', d: 'Pago · confirmado pelo ML em ' + horaBR(m.pago_em) }
+  : m.pag_situacao === 'vencido' ? { t: 'Pix vencido', cls: 'erro', d: 'O Pix venceu sem pagamento · gere um novo Pix no ML (a compra continua aberta lá) ou cancele a OC' }
+  : m.pag_situacao === 'recusado' ? { t: 'pagamento recusado', cls: 'erro', d: 'Pagamento recusado no ML · pague de novo ou cancele a OC' }
+  : m.pag_situacao === 'cancelado' ? { t: 'cancelada no ML', cls: 'erro', d: 'Compra cancelada no Mercado Livre' }
+  : { t: 'aguardando pagamento', cls: 'alerta', d: 'Aguardando o financeiro pagar o Pix' + (m.pix_expira ? ' · vence ' + horaBR(m.pix_expira) : '') + ' · já está no Contas a pagar' };
 // "Para você resolver": aprovador vê o que precisa aprovar/liberar/conferir; comprador vê os rascunhos e recusados dele e as entregas atrasadas
 const paraVoce = r => r.origem !== 'tiny' && !FINAL.includes(r.situacao) && (possoAprovar(r)
   || (possoLiberar() && EDITAVEL.includes(r.situacao) && avulsosPendentes(r).length > 0)
   || ((CTX.admin || ACOES.has('compras.aprovar')) && !!ML[r.id]?.alerta)
-  || (!CTX.admin && CTX.pode('compras', 'criar') && ((EDITAVEL.includes(r.situacao) && [r.comprador_id, r.criado_por].includes(CTX.usuario.id)) || atrasado(r))));
+  || (!CTX.admin && CTX.pode('compras', 'criar') && ((EDITAVEL.includes(r.situacao) && [r.comprador_id, r.criado_por].includes(CTX.usuario.id)) || atrasado(r)
+       || ['vencido', 'recusado', 'cancelado'].includes(ML[r.id]?.pag_situacao))));
 
 /* ---------- Escala de aprovação ---------- */
 const nivelAtual = r => (r.niveis_exigidos || []).filter(n => !(r.niveis_aprovados || []).includes(n)).sort((a, b) => a - b)[0];
@@ -677,13 +685,14 @@ function secaoPedido(r) {
   else if (r.liberacao_avulso && (ex.itens[r.id] || []).some(i => !i.produto_id && !i.servico_id)) avisos.push(`<div class="aviso-box">Item sem cadastro <b>liberado</b> por ${esc(usu(r.liberacao_avulso.por) || 'administrador')} em ${dataHoraBR(r.liberacao_avulso.em)} · ${esc(r.liberacao_avulso.motivo || '')}</div>`);
   const temUsi = (ex.itens[r.id] || []).some(i => i.tipo_item === 'servico_usinagem') && pos.includes(s);
   const ml = ML[r.id];
-  if (ehML(r) && s === 'aprovado' && !ml) avisos.push('<div class="aviso-box">Aprovado · pode comprar no Mercado Livre pela conta <b>NOXPEÇAS</b>. Depois da compra, em até 30 minutos ela aparece aqui sozinha (pedido ML, valor pago e rastreio) · não precisa lançar nada.</div>');
+  if (ehML(r) && s === 'aprovado' && !ml) avisos.push('<div class="aviso-box">Aprovado · pode comprar no Mercado Livre pela conta <b>NOXPEÇAS</b>. Depois da compra, em até 30 minutos ela aparece aqui sozinha (pedido ML, Pix com o vencimento, rastreio) e o Pix vai sozinho para o Contas a pagar · não precisa lançar nada.</div>');
+  if (ml && ['vencido', 'recusado'].includes(ml.pag_situacao) && !FINAL.includes(s)) avisos.push(`<div class="aviso-box erro"><b>⚠ ${esc(pagML(ml).t)}:</b> ${esc(pagML(ml).d)}</div>`);
   if (ml?.alerta) avisos.push(`<div class="aviso-box erro"><b>⚠ Conferir a compra do ML:</b> ${esc(ml.alerta)}</div>`);
   const mlHtml = !ml ? '' : `<div class="secao">Compra no Mercado Livre</div>
     <table class="lista-mini"><tbody>
       <tr><td>Pedido ML</td><td><b>${esc(String(ml.ml_order_id))}</b> · ${esc(ml.conta || '')} · ${dataHoraBR(ml.data_compra)}${ml.vinculo === 'automatico' ? ' <span class="tg ok">ligado sozinho</span>' : ''}</td></tr>
       <tr><td>Vendedor</td><td>${esc(ml.vendedor || '')}</td></tr>
-      <tr><td>Pago</td><td>${reais(ml.valor_total)}${Number(ml.frete) ? ` (frete ${reais(ml.frete)})` : ''} · ${esc(ml.forma_pagamento || '')}${ml.parcelas > 1 ? ` · ${ml.parcelas}x` : ''} · <span class="tg ${ml.status === 'paid' ? 'ok' : ml.status === 'cancelled' ? 'erro' : 'alerta'}">${esc(ML_PAG[ml.status] || ml.status || '')}</span></td></tr>
+      <tr><td>Pagamento</td><td>${reais(ml.valor_total)}${Number(ml.frete) ? ` (frete ${reais(ml.frete)})` : ''} · ${esc(ml.forma_pagamento || '')}${ml.parcelas > 1 ? ` · ${ml.parcelas}x` : ''} · <span class="tg ${pagML(ml).cls}">${esc(pagML(ml).t)}</span> <small class="sub">${esc(pagML(ml).d)}</small></td></tr>
       <tr><td>Entrega</td><td><span class="tg ${ml.envio_status === 'delivered' ? 'ok' : 'pc'}">${esc(ML_ENVIO[ml.envio_status] || ml.envio_status || 'sem envio')}</span>${ml.previsao ? ` · previsão ${dataCurta(ml.previsao)}` : ''}${ml.rastreio ? ` · rastreio <b>${esc(ml.rastreio)}</b>` : ''}</td></tr>
     </tbody></table>`;
   return `<div class="secao">Andamento</div>
@@ -1347,6 +1356,7 @@ function desenharAlertas(linhas) {
     { aba: 'voce', n: nAprovar, t: 'aguardando a sua aprovação', cls: 'erro' },
     { acao: 'fila', n: FILA.length, t: 'item(ns) aprovado(s) aguardando compra', cls: 'erro' },
     { acao: 'mlsemoc', n: ML_SEM_OC.length, t: 'compra(s) no Mercado Livre sem OC aprovada', cls: 'erro' },
+    { aba: 'receber', n: ls.filter(r => !FINAL.includes(r.situacao) && ML[r.id]?.pag_situacao === 'aguardando').length, t: 'compra(s) do ML aguardando pagamento do financeiro', cls: 'alerta' },
     { aba: 'voce', n: nVoce, t: 'para você resolver (ajustar, liberar, conferir, atrasado)', cls: 'alerta' },
     { aba: 'atrasados', n: CTX.admin ? ls.filter(atrasado).length : 0, t: 'com entrega atrasada', cls: 'alerta' }
   ].filter(x => x.n > 0);
@@ -1387,6 +1397,8 @@ const cfg = {
       listaHtml: r => (r.origem === 'tiny' ? `<span class="tg alerta" title="Ordem de compra feita no Tiny (${esc(r.numero)} no sistema)">TINY ${esc(r.numero_tiny || '')}</span>` : esc(r.numero || ''))
         + (r.pagamento_antecipado ? ` <span class="tg ${r.pagamento_urgente ? 'erro' : 'alerta'}" title="Pagamento antecipado: na aprovação vai para o contas a pagar${r.pagamento_data ? ', pagar até ' + dataCurta(r.pagamento_data) : ''}">${r.pagamento_urgente ? 'URGENTE · ' : ''}pagto antecipado</span>` : '')
         + (ML[r.id] ? ` <span class="tg ${ML[r.id].alerta ? 'erro' : 'ok'}" title="Pedido ML ${ML[r.id].ml_order_id} · ${esc(ML_ENVIO[ML[r.id].envio_status] || '')}${ML[r.id].alerta ? ' · ' + esc(ML[r.id].alerta) : ''}">${ML[r.id].alerta ? '⚠ ' : ''}comprado no ML</span>`
+          + (pagML(ML[r.id]).t !== 'pago' && !FINAL.includes(r.situacao) ? ` <span class="tg ${pagML(ML[r.id]).cls}" title="${esc(pagML(ML[r.id]).d)}">${esc(pagML(ML[r.id]).t)}${ML[r.id].pag_situacao === 'aguardando' && ML[r.id].pix_expira ? ' · vence ' + esc(horaBR(ML[r.id].pix_expira)) : ''}</span>` : '')
+          + (ML[r.id].envio_status && !FINAL.includes(r.situacao) ? ` <span class="tg ${ML[r.id].envio_status === 'delivered' ? 'alerta' : 'neutro'}" title="${ML[r.id].envio_status === 'delivered' ? 'Entregue pelo ML: falta o almoxarifado conferir e dar entrada' : 'Situação do envio no Mercado Livre'}">${esc(ML_ENVIO[ML[r.id].envio_status] || ML[r.id].envio_status)}</span>` : '')
           : ehML(r) && r.situacao === 'aprovado' ? ' <span class="tg alerta" title="Aprovado: falta comprar no Mercado Livre (a compra se liga sozinha)">falta comprar no ML</span>' : '') },
     { id: 'data_pedido', label: 'Data', tipo: 'data', obrig: true, lista: true, padrao: () => hojeISO() },
     { id: 'empresa_id', label: 'Empresa (CNPJ)', tipo: 'empresa', obrig: true, lista: true, opcoes: ctx => ctx.empresas.map(e => ({ v: e.id, n: e.nome })), padrao: ctx => ctx.empresa || ctx.empresas[0]?.id },
@@ -1485,12 +1497,12 @@ const cfg = {
     { id: 'sem_cat', nome: 'Item sem categoria financeira', cor: 'erro', teste: (r, e) => !FINAL.includes(r.situacao) && (e.itens[r.id] || []).some(i => !i.categoria_financeira_id) },
     { id: 'sem_itens', nome: 'Sem itens', cor: 'erro', teste: (r, e) => r.situacao !== 'cancelado' && !(e.itens[r.id] || []).length },
     { id: 'atrasado', nome: 'Entrega atrasada', cor: 'erro', teste: atrasado },
-    { id: 'sem_entrega', nome: 'Sem data de entrega', cor: 'neutro', teste: r => !FINAL.includes(r.situacao) && !r.data_entrega_prevista && r.origem !== 'tiny' },
-    { id: 'antecipado_incompleto', nome: 'Pagamento antecipado sem data', cor: 'erro', teste: r => EDITAVEL.includes(r.situacao) && r.pagamento_antecipado && !r.pagamento_data },
+    { id: 'sem_entrega', nome: 'Sem data de entrega', cor: 'neutro', teste: r => !FINAL.includes(r.situacao) && !r.data_entrega_prevista && r.origem !== 'tiny' && !ehML(r) },
+    { id: 'antecipado_incompleto', nome: 'Pagamento antecipado sem data', cor: 'erro', teste: r => EDITAVEL.includes(r.situacao) && r.pagamento_antecipado && !r.pagamento_data && !ehML(r) },
     { id: 'sem_forma', nome: 'Sem forma de pagamento (não vai para aprovação)', cor: 'erro', teste: r => EDITAVEL.includes(r.situacao) && !r.forma_pagamento_id && r.origem !== 'tiny' },
     { id: 'aumento', nome: 'Preço acima da última compra', cor: 'alerta', teste: (r, e) => !FINAL.includes(r.situacao) && r.origem !== 'tiny' && (e.itens[r.id] || []).some(i => {
         const u = historico(i.produto_id, i.servico_id, false, r.id)[0]; return u && Number(i.valor_unitario) > Number(u.valor_unitario) + 0.005; }) },
-    { id: 'sem_cond', nome: 'Sem condição de pagamento', cor: 'alerta', teste: r => !FINAL.includes(r.situacao) && !r.condicao_pagamento_id && !r.prazo_livre_dias?.length && r.origem !== 'tiny' },
+    { id: 'sem_cond', nome: 'Sem condição de pagamento', cor: 'alerta', teste: r => !FINAL.includes(r.situacao) && !r.condicao_pagamento_id && !r.prazo_livre_dias?.length && r.origem !== 'tiny' && !ehML(r) },
     { id: 'prod_sem_cat', nome: 'Produto sem categoria no cadastro', cor: 'alerta', teste: (r, e) => !FINAL.includes(r.situacao) && (e.itens[r.id] || []).some(i => i.produto_id && !i.servico_id && !prod(i.produto_id)?.categoria_financeira_id && !i.uso_consumo) }
   ],
   apagado: r => r.situacao === 'cancelado',
