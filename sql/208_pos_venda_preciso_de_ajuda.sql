@@ -1,5 +1,5 @@
 -- =====================================================================
--- 207 · Pós-venda: variação do produto, devolução que chegou depois da reclamação encerrada e "Preciso de ajuda"
+-- 208 · Pós-venda: variação do produto, devolução que chegou depois da reclamação encerrada e "Preciso de ajuda"
 --  · Reclamações e Devoluções mostram a variação vendida (ex.: cor, motor), além do produto.
 --  · Devolução de reclamação já encerrada no ML (ex.: o ML decidiu, o produto passou pela triagem e voltou para a
 --    NOX) passa a aparecer em Devoluções com a etapa real (chegou → conferir), e a reclamação mostra o que o ML
@@ -48,7 +48,7 @@ declare def text;
 begin
   def := pg_get_functiondef('public.pos_venda_pedir(text,text,text,numeric)'::regprocedure);
   if position(novo in def) > 0 then return; end if;
-  if position(velho in def) = 0 then raise exception '207: trecho não encontrado em pos_venda_pedir'; end if;
+  if position(velho in def) = 0 then raise exception '208: trecho não encontrado em pos_venda_pedir'; end if;
   execute replace(def, velho, novo);
 end $$;
 

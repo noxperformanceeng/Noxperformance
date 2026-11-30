@@ -466,7 +466,12 @@ Deno.serve(async req => {
     if (corpo.acao === 'uma') return resp(await uma(db, String(corpo.id)));
     if (corpo.acao === 'executar') return resp(await executar(db, Number(corpo.id)));
     if (corpo.acao === 'motivos') return resp(await motivos(db, String(corpo.id)));
-    if (corpo.acao === 'reprocessar') return resp(await reprocessar(db, Math.min(Number(corpo.dias ?? 15), 60)));
+    if (corpo.acao === 'reprocessar') {   // pode demorar: roda em segundo plano e deixa o resultado no log
+      const dias = Math.min(Number(corpo.dias ?? 15), 60);
+      // @ts-ignore EdgeRuntime existe no Supabase
+      EdgeRuntime.waitUntil(reprocessar(db, dias).then(r => console.log('pos-venda reprocessar', JSON.stringify(r))));
+      return resp({ ok: true, dias });
+    }
     const fim = Math.floor(Date.now() / 1000);
     if (corpo.acao === 'sync') {
       const [ml, sh] = await Promise.all([syncML(db).catch(e => ({ erro: erroTxt(e) })), syncShopee(db, fim - 3 * 86400, fim, 'update').catch(e => ({ erro: erroTxt(e) }))]);
