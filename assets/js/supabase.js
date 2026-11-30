@@ -41,6 +41,7 @@ const tempoReal = (() => {
     recados_pessoas: ['usuarios'],
     compra_conjunto: ['pedidos_compra', 'pedidos_compra_itens', 'produto_arquivos', 'produto_estrutura', 'produtos'],
     desenhos_vigentes: ['produto_arquivos', 'produtos'],
+    intake_familias: ['produtos'],
     painel_ml_curva_abc: ['pedidos_venda', 'pedidos_venda_itens', 'produtos'],
     painel_shopee: ['pedidos_venda', 'pedidos_venda_itens', 'shopee_item_dia', 'shopee_ads_dia'],
     impostos_painel: ['impostos_mes', 'pedidos_venda'],
