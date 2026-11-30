@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reclamações · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611301442">
+<style>
+  .chat { display: grid; grid-template-columns: minmax(280px, 370px) 1fr; gap: 12px; align-items: start; }
+  @media (max-width: 900px) { .chat { grid-template-columns: 1fr; } }
+  .lista { max-height: calc(100vh - 250px); overflow: auto; padding: 0; }
+  .rec { padding: 9px 12px; border-bottom: 1px solid var(--linha); cursor: pointer; }
+  .rec:hover { background: var(--fundo-suave, #f6f7f8); }
+  .rec.sel { background: #fffbe6; border-left: 3px solid #f5c400; padding-left: 9px; }
+  .rec .l1 { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; font-size: 13.5px; }
+  .rec .l1 small { font-weight: 400; color: var(--texto-suave); white-space: nowrap; }
+  .rec .l2 { font-size: 12.5px; color: var(--texto-suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rec.urg .l1 span::before { content: '●'; color: #c62828; margin-right: 4px; }
+  .conta { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 4px; color: #333; background: #f5c400; margin-right: 4px; }
+  .conta.shopee { background: #ee4d2d; color: #fff; }
+  .prazo { font-size: 11.5px; font-weight: 600; }
+  .prazo.vermelho { color: #c62828; } .prazo.laranja { color: #b45309; } .prazo.cinza { color: var(--texto-suave); font-weight: 400; }
+  .painel { padding: 0; display: flex; flex-direction: column; min-height: 420px; }
+  .painel .cab { padding: 10px 14px; border-bottom: 1px solid var(--linha); font-size: 13px; line-height: 1.65; }
+  .painel .cab b.t { font-size: 15px; }
+  .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 14px; font-size: 12.5px; margin-top: 6px; }
+  .grade div span { display: block; font-size: 10.5px; color: var(--texto-suave); text-transform: uppercase; letter-spacing: .02em; }
+  .espera { margin-top: 8px; padding: 7px 10px; border-radius: 8px; background: #fff4e5; font-size: 12.5px; }
+  .espera.ok { background: #e8f5ec; }
+  .andam { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 14px; border-bottom: 1px solid var(--linha); background: #fcfcfd; font-size: 12.5px; }
+  .andam select, .resp .linha select { width: auto; padding: 4px 6px; }
+  .andam label, .resp .linha label { display: inline; margin: 0; font-size: 12px; color: var(--texto-suave); }
+  .msgs { padding: 12px 14px; max-height: calc(100vh - 560px); min-height: 160px; overflow: auto; display: flex; flex-direction: column; gap: 6px; background: #fafafa; }
+  .msg { max-width: 82%; padding: 7px 10px; border-radius: 10px; font-size: 13px; line-height: 1.38; white-space: pre-wrap; word-break: break-word; }
+  .msg small { display: block; font-size: 10.5px; opacity: .7; margin-top: 3px; }
+  .msg.complainant { align-self: flex-start; background: #fff; border: 1px solid var(--linha); }
+  .msg.mediator { align-self: flex-start; background: #e8f0fe; border: 1px solid #c9d8fb; }
+  .msg.respondent { align-self: flex-end; background: #fff6cc; }
+  .resp { padding: 10px 14px; border-top: 1px solid var(--linha); }
+  .resp textarea { width: 100%; min-height: 80px; }
+  .resp .linha { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+  .cont { font-size: 12px; color: var(--texto-suave); margin-right: auto; }
+  .hist { padding: 8px 14px 12px; border-top: 1px solid var(--linha); font-size: 12px; }
+  .hist h4 { margin: 0 0 6px; font-size: 12px; color: var(--texto-suave); text-transform: uppercase; letter-spacing: .03em; }
+  .hist li { margin: 0 0 3px; } .hist ul { margin: 0; padding-left: 16px; max-height: 160px; overflow: auto; }
+  .hist small { color: var(--texto-suave); }
+  .nota { display: flex; gap: 6px; margin-top: 8px; } .nota input { flex: 1; }
+</style>
+</head>
+<body data-modulo="reclamacoes" data-titulo="Reclamações">
+<main id="conteudo">
+  <div class="cab-tela"><div><h1>Reclamações</h1>
+    <p class="sub">Reclamações das contas ML 30 e ML 37 e pedidos de devolução/reembolso da Shopee. Chegam sozinhas a cada 5 minutos, com o prazo que o marketplace dá para a NOX agir. Em vermelho, o que está esperando a NOX.</p></div>
+  </div>
+  <div class="barra-ferr">
+    <div class="abas" id="abas"></div>
+    <div class="ferr">
+      <input id="fBusca" class="busca" type="search" placeholder="Buscar: comprador, produto, pedido, nº da reclamação…">
+      <button class="btn fino" type="button" id="btnFiltros">Filtros<span class="nfilt" id="nFiltros"></span></button>
+      <button class="btn fino" type="button" id="btnAtualizar" title="Busca agora as reclamações no Mercado Livre e na Shopee">Atualizar agora</button>
+      <div id="relRecl"></div>
+    </div>
+  </div>
+  <div class="cartao filtros painel-filtros" hidden>
+    <div><label>Conta</label><select id="fConta"><option value="">Todas</option></select></div>
+    <div><label>Tipo</label><select id="fTipo"><option value="">Todos</option></select></div>
+    <div><label>Andamento</label><select id="fAndam"><option value="">Todos</option></select></div>
+    <div><label>Aberta de</label><input type="date" id="fDe"></div>
+    <div><label>até</label><input type="date" id="fAte"></div>
+    <div class="limpar"><button class="btn discreto fino" type="button" id="btnLimpar">Limpar filtros</button></div>
+  </div>
+  <div class="chat">
+    <div class="cartao lista" id="lista"><div class="vazio" style="padding:14px">Carregando…</div></div>
+    <div class="cartao painel" id="painel"><div class="vazio" style="padding:14px">Escolha uma reclamação.</div></div>
+  </div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/js/supabase.js?v=202611301442"></script>
+<script src="../../assets/js/ui.js?v=202611301442"></script>
+<script src="../../assets/js/auth.js?v=202611301442"></script>
+<script src="../../assets/js/layout.js?v=202611301442"></script>
+<script>
+/* =====================================================================
+   Reclamações (Mercado Livre e Shopee)
+   · pos-venda (a cada 5 min) grava as reclamações abertas, a conversa com o comprador / mediador e a devolução ligada.
+   · Responder: reclamacao_responder grava o texto e o servidor envia ao ML (comprador ou mediador, conforme o ML deixa).
+   · Andamento e anotação: reclamacao_andamento (fica no histórico com nome e hora).
+   · Ações que mexem em dinheiro (reembolso, aceitar devolução, contestar) continuam no ML / Shopee: botão "Abrir no …".
+   · Sem valores nesta tela.
+   ===================================================================== */
+const $ = s => document.querySelector(s);
+const ABAS = [{ v: 'esp', n: 'Esperando a NOX' }, { v: 'abertas', n: 'Abertas' }, { v: 'fechadas', n: 'Encerradas' }, { v: '', n: 'Todas' }];
+const ANDAM = [{ v: 'nova', n: 'Nova', c: 'erro' }, { v: 'em_andamento', n: 'Em andamento', c: 'alerta' }, { v: 'aguardando_comprador', n: 'Aguardando o comprador', c: 'info' },
+  { v: 'aguardando_ml', n: 'Aguardando o marketplace', c: 'pc' }, { v: 'resolvida', n: 'Resolvida', c: 'ok' }];
+const TIPOS = { mediations: 'Reclamação', returns: 'Devolução', fulfillment: 'Reclamação (Full)', ml_case: 'Atraso no envio', devolucao: 'Devolução e reembolso', reembolso: 'Só reembolso' };
+const ETAPAS = { claim: 'Com o comprador', dispute: 'Mediação do Mercado Livre', recontact: 'Reaberta', none: '' };
+const QUEM = { complainant: 'Comprador', respondent: 'NOX', mediator: 'Mediador do ML' };
+const ACOES = { send_message_to_complainant: 'Responder o comprador', send_message_to_mediator: 'Responder o mediador do ML', refund: 'Devolver o dinheiro',
+  open_dispute: 'Pedir a mediação do ML', allow_return: 'Autorizar a devolução', allow_return_label: 'Autorizar a devolução', allow_partial_refund: 'Oferecer reembolso parcial',
+  return_review_ok: 'Confirmar que o produto devolvido chegou bem', return_review_unified_ok: 'Confirmar que o produto devolvido chegou bem',
+  return_review_fail: 'Avisar problema no produto devolvido', return_review_unified_fail: 'Avisar problema no produto devolvido',
+  send_potential_shipping: 'Informar a data de envio', add_shipping_evidence: 'Enviar comprovante de envio', send_tracking_number: 'Informar o rastreio',
+  send_attachments: 'Enviar anexos', confirm_shortage_shipment_shipped: 'Confirmar que enviou o item faltante', confirm_shortage_shipment_not_shipped: 'Avisar que não vai enviar o item faltante',
+  recontact: 'Voltar a conversar', responder_pedido_shopee: 'Aceitar ou contestar o pedido na Shopee', enviar_provas_shopee: 'Enviar provas na Shopee' };
+const RESOL = { already_shipped: 'produto já enviado', product_delivered: 'produto entregue', refunded: 'dinheiro devolvido ao comprador', reimbursed: 'dinheiro devolvido ao comprador',
+  partial_refunded: 'reembolso parcial', item_returned: 'produto devolvido', return_ok: 'devolução concluída', prefered_to_keep_product: 'comprador ficou com o produto',
+  warehouse_decision: 'decisão do depósito do ML', payment_refunded: 'pagamento devolvido', not_delivered: 'produto não entregue', expired: 'prazo encerrado', timeout: 'prazo encerrado',
+  CLOSED: 'encerrado na Shopee', CANCELLED: 'cancelado pelo comprador' };
+const SHOPEE_ST = { REQUESTED: 'Pedido aberto: a NOX precisa responder', ACCEPTED: 'Aceito', CANCELLED: 'Cancelado', JUDGING: 'Em análise da Shopee', CLOSED: 'Encerrado',
+  PROCESSING: 'Em processamento', SELLER_DISPUTE: 'Contestado pela NOX' };
+const quando = v => v ? new Date(v).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+const semAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const andam = v => ANDAM.find(a => a.v === v) || { n: v, c: 'neutro' };
+const acoesTxt = r => [...new Set((r.acoes || []).map(a => ACOES[a] || a.replaceAll('_', ' ')))];
+const esperando = r => r.aberta && (r.precisa_acao || r.andamento === 'nova');
+const resolTxt = r => r.resolucao ? (RESOL[r.resolucao] || r.resolucao.replaceAll('_', ' ')) : '';
+const benefTxt = b => !b ? '' : /complainant/.test(b) ? ' · a favor do comprador' : /respondent/.test(b) ? ' · a favor da NOX' : '';
+const md = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+let CTX = null, RECS = [], MSGS = [], HIST = [], DEVS = [], CANAIS = new Map(), aba = 'esp', sel = null;
+const RASC = new Map(), NOTA = new Map();   // rascunhos por reclamação (a tela se atualiza sozinha sem perder o que se digita)
+
+function prazoTxt(r) {
+  if (!r.aberta || !r.prazo) return '';
+  const h = (Date.parse(r.prazo) - Date.now()) / 36e5;
+  const cor = h < 24 ? 'vermelho' : h < 72 ? 'laranja' : 'cinza';
+  return `<span class="prazo ${cor}">${h < 0 ? 'prazo vencido ' : 'prazo '}${quando(r.prazo)}</span>`;
+}
+function linkPedido(r) {
+  if (!r.pedido_numero) return '';
+  const tpl = CANAIS.get(r.canal_id)?.link_pedido;
+  return tpl ? tpl.replace('{pedido}', encodeURIComponent(r.pedido_numero)) : '';
+}
+
+async function carregar() {
+  guardarRascunho();
+  const [rs, cv] = await Promise.all([
+    buscarTodos(() => db.from('reclamacoes').select('*').order('aberta_em', { ascending: false, nullsFirst: false })),
+    db.from('canais_venda').select('id, nome, link_pedido')
+  ]);
+  RECS = rs; CANAIS = new Map((cv.data || []).map(x => [x.id, x]));
+  preencherFiltros();
+  if (sel) await carregarDetalhe();
+  desenhar();
+}
+async function carregarDetalhe() {
+  const [m, h, d] = await Promise.all([
+    db.from('reclamacao_mensagens').select('*').eq('reclamacao_id', sel).order('enviada_em').limit(500),
+    db.from('pos_venda_historico').select('*').eq('reclamacao_id', sel).order('criado_em', { ascending: false }).limit(200),
+    CTX.pode('devolucoes') ? db.from('devolucoes').select('id, etapa, rastreio, volta_para_nox, envio_situacao').eq('reclamacao_id', sel) : Promise.resolve({ data: [] })
+  ]);
+  MSGS = m.data || []; HIST = h.data || []; DEVS = d.data || [];
+}
+
+function preencherFiltros() {
+  const opc = (el, lista) => { const v = el.value; el.innerHTML = el.options[0].outerHTML + lista.map(o => `<option value="${esc(o.v)}">${esc(o.n)}</option>`).join(''); el.value = v; };
+  opc($('#fConta'), [...new Set(RECS.map(r => r.canal_id))].map(id => ({ v: id, n: CANAIS.get(id)?.nome || id })));
+  opc($('#fTipo'), [...new Set(RECS.map(r => r.tipo).filter(Boolean))].map(t => ({ v: t, n: TIPOS[t] || t })));
+  opc($('#fAndam'), ANDAM);
+}
+
+function filtradas(semAba = false) {
+  const b = semAc($('#fBusca').value).split(/\s+/).filter(Boolean);
+  const conta = $('#fConta').value, tipo = $('#fTipo').value, an = $('#fAndam').value, de = $('#fDe').value, ate = $('#fAte').value;
+  const dia = r => r.aberta_em ? new Date(r.aberta_em).toLocaleDateString('sv-SE') : '';
+  return RECS.filter(r => (semAba || !aba || (aba === 'esp' ? esperando(r) : aba === 'abertas' ? r.aberta : !r.aberta))
+    && (!conta || String(r.canal_id) === conta) && (!tipo || r.tipo === tipo) && (!an || r.andamento === an)
+    && (!de || dia(r) >= de) && (!ate || dia(r) <= ate)
+    && b.every(w => semAc([r.cliente_nome, r.produto, r.sku, r.pedido_numero, r.numero, r.motivo, r.detalhe_comprador, r.responsavel_nome].join(' ')).includes(w)))
+    .sort((x, y) => aba === 'esp' || aba === 'abertas'
+      ? (x.prazo ? Date.parse(x.prazo) : 9e15) - (y.prazo ? Date.parse(y.prazo) : 9e15) || Date.parse(y.aberta_em || 0) - Date.parse(x.aberta_em || 0)
+      : Date.parse(y.aberta_em || 0) - Date.parse(x.aberta_em || 0));
+}
+
+function desenhar() {
+  contarFiltros($('#conteudo'));
+  const base = filtradas(true);
+  const n = { esp: base.filter(esperando).length, abertas: base.filter(r => r.aberta).length, fechadas: base.filter(r => !r.aberta).length, '': base.length };
+  $('#abas').innerHTML = ABAS.map(x => `<button type="button" class="aba${aba === x.v ? ' ativa' : ''}" data-aba="${x.v}">${x.n} <span class="n">${n[x.v]}</span></button>`).join('');
+  $('#abas').querySelectorAll('button').forEach(b => b.onclick = () => { aba = b.dataset.aba; desenhar(); });
+  const l = filtradas();
+  $('#lista').innerHTML = l.length ? l.map(r => {
+    const c = CANAIS.get(r.canal_id);
+    return `<div class="rec${r.id === sel ? ' sel' : ''}${esperando(r) ? ' urg' : ''}" data-r="${esc(r.id)}">
+      <div class="l1"><span>${esc(r.cliente_nome || 'Comprador')}</span><small>${quando(r.aberta_em)}</small></div>
+      <div class="l2"><span class="conta${r.plataforma === 'shopee' ? ' shopee' : ''}">${esc(c?.nome || r.plataforma)}</span>${esc(r.produto || '')}</div>
+      <div class="l2">${esc(TIPOS[r.tipo] || r.tipo || '')} · ${esc(r.motivo || '')}</div>
+      <div class="l2"><span class="tg ${andam(r.andamento).c}">${esc(andam(r.andamento).n)}</span> ${prazoTxt(r)}${r.resposta_pendente && !r.resposta_erro ? ' ⏳ enviando…' : ''}</div></div>`;
+  }).join('') : `<div class="vazio" style="padding:14px">${aba === 'esp' ? 'Nenhuma reclamação esperando a NOX. 👍' : 'Nenhuma reclamação com esses filtros.'}</div>`;
+  $('#lista').querySelectorAll('[data-r]').forEach(d => d.onclick = async () => { guardarRascunho(); sel = d.dataset.r; await carregarDetalhe(); desenhar(); });
+  painel();
+}
+
+function guardarRascunho() { const t = $('#txResp'), n = $('#txNota'); if (t && sel) RASC.set(sel, t.value); if (n && sel) NOTA.set(sel, n.value); }
+
+function painel() {
+  const r = RECS.find(x => x.id === sel);
+  if (!r) { $('#painel').innerHTML = '<div class="vazio" style="padding:14px">Escolha uma reclamação.</div>'; return; }
+  const c = CANAIS.get(r.canal_id), pode = CTX.pode('reclamacoes', 'alterar'), ml = r.plataforma === 'ml';
+  const lp = linkPedido(r), acoes = acoesTxt(r), dest = r.destinatarios || [];
+  const dev = DEVS[0];
+  const ETDEV = { aguardando_envio: 'aguardando o comprador postar', a_caminho: 'a caminho', chegou: 'chegou — conferir', conferida: 'conferida', encerrada: 'encerrada', cancelada: 'cancelada' };
+  const rasc = RASC.has(r.id) ? RASC.get(r.id) : '';
+  $('#painel').innerHTML = `<div class="cab">
+      <b class="t">${esc(r.cliente_nome || 'Comprador')}</b> <span class="conta${ml ? '' : ' shopee'}">${esc(c?.nome || r.plataforma)}</span>
+      <span class="tg ${r.aberta ? 'alerta' : 'ok'}">${r.aberta ? 'Aberta' : 'Encerrada' + (resolTxt(r) ? ': ' + esc(resolTxt(r)) : '') + benefTxt(r.beneficiado)}</span>
+      <div class="grade">
+        <div><span>Produto</span>${esc(r.produto || '—')}${r.sku ? ` <small>(${esc(r.sku)})</small>` : ''}${r.quantidade ? ` · ${Number(r.quantidade)} un.` : ''}</div>
+        <div><span>Pedido</span>${lp ? `<a href="${esc(lp)}" target="_blank" rel="noopener">${esc(r.pedido_numero)}</a>` : esc(r.pedido_numero || '—')}</div>
+        <div><span>${ml ? 'Reclamação no ML' : 'Devolução na Shopee'}</span>${esc(r.numero)}</div>
+        <div><span>Tipo</span>${esc(TIPOS[r.tipo] || r.tipo || '—')}${r.etapa && ETAPAS[r.etapa] ? ` · ${esc(ETAPAS[r.etapa])}` : ''}${!ml && r.situacao_externa ? ` · ${esc(SHOPEE_ST[r.situacao_externa] || r.situacao_externa)}` : ''}</div>
+        <div><span>Motivo do comprador</span>${esc(r.motivo || '—')}</div>
+        <div><span>Aberta em</span>${quando(r.aberta_em)}${r.encerrada_em ? ` · encerrada ${quando(r.encerrada_em)}` : ''}</div>
+        ${r.detalhe_comprador ? `<div style="grid-column:1/-1"><span>O que o comprador escreveu</span>${esc(r.detalhe_comprador)}</div>` : ''}
+        ${dev ? `<div><span>Devolução do produto</span>${dev.volta_para_nox ? '' : 'vai para o depósito do ML · '}${esc(ETDEV[dev.etapa] || dev.etapa)}${dev.rastreio ? ` · ${esc(dev.rastreio)}` : ''}
+          · <a href="devolucoes.html?id=${dev.id}">abrir</a></div>` : ''}
+      </div>
+      ${r.aberta ? `<div class="espera${acoes.length ? '' : ' ok'}">${acoes.length
+        ? `<b>O marketplace espera da NOX${r.prazo ? ` até ${quando(r.prazo)}` : ''}:</b> ${acoes.map(esc).join(' · ')}`
+        : 'Nenhuma ação pendente da NOX no momento — o marketplace ou o comprador estão com a vez.'}</div>` : ''}
+    </div>
+    <div class="andam">
+      ${pode ? `<label>Andamento</label><select id="selAndam">${ANDAM.map(a => `<option value="${a.v}"${a.v === r.andamento ? ' selected' : ''}>${a.n}</option>`).join('')}</select>` : `<span class="tg ${andam(r.andamento).c}">${esc(andam(r.andamento).n)}</span>`}
+      ${r.responsavel_nome ? `<span>Responsável: <b>${esc(r.responsavel_nome)}</b></span>` : ''}
+      <span style="margin-left:auto;display:flex;gap:6px">
+        <button class="btn fino discreto" type="button" id="btnUma" title="Busca de novo esta reclamação e a conversa no marketplace">Atualizar</button>
+        ${lp ? `<a class="btn fino" href="${esc(lp)}" target="_blank" rel="noopener" title="Reembolso, aceitar ou contestar devolução: faça no marketplace">Abrir no ${ml ? 'Mercado Livre' : 'Seller Center'}</a>` : ''}
+      </span>
+    </div>
+    ${ml ? `<div class="msgs" id="msgs">${MSGS.map(m => `<div class="msg ${esc(m.de || 'complainant')}">${md(m.texto)}${(m.anexos || []).length ? `\n📎 ${m.anexos.length} anexo(s) — veja no Mercado Livre` : ''}<small>${esc(QUEM[m.de] || m.de || '')}${m.para && m.de === 'respondent' ? ' → ' + esc(QUEM[m.para] || m.para) : ''}${m.origem === 'sistema' ? ` · pelo sistema${m.enviada_por_nome ? ' (' + esc(m.enviada_por_nome) + ')' : ''}` : ''} · ${quando(m.enviada_em)}</small></div>`).join('')
+        || `<div class="vazio">${r.tipo === 'returns' ? 'Devolução simples: o ML não abre conversa neste tipo.' : r.msgs_lidas_em ? 'Sem mensagens nesta reclamação.' : 'Conversa ainda não carregada — clique em Atualizar.'}</div>`}</div>` : ''}
+    ${pode && ml && r.aberta ? `<div class="resp">
+      ${r.resposta_erro ? `<div style="color:#c62828;font-size:13px;margin-bottom:6px">Não enviou: ${esc(r.resposta_erro)}</div>` : ''}
+      ${dest.length ? `<textarea id="txResp" data-livre maxlength="2000" placeholder="Escreva a mensagem">${esc(rasc)}</textarea>
+        <div class="linha"><span class="cont" id="cont"></span>
+          <label>Para</label><select id="selPara">${dest.map(d => `<option value="${d}">${QUEM[d]}</option>`).join('')}</select>
+          <button class="btn primario" type="button" id="btnEnviar"${r.resposta_pendente && !r.resposta_erro ? ' disabled' : ''}>${r.resposta_pendente && !r.resposta_erro ? 'Enviando…' : 'Enviar'}</button></div>`
+        : '<div class="vazio">Nesta etapa o Mercado Livre não deixa a NOX mandar mensagem.</div>'}</div>` : ''}
+    ${!ml && r.aberta ? '<div class="resp"><div class="vazio">Na Shopee a conversa com o comprador é pelo Chat da Shopee; aceitar, contestar ou enviar provas é na Central do Vendedor.</div></div>' : ''}
+    <div class="hist"><h4>Histórico da NOX</h4>
+      ${pode ? `<div class="nota"><input id="txNota" maxlength="500" placeholder="Anotação: o que foi feito, combinado com o cliente…" value="${esc(NOTA.get(r.id) || '')}"><button class="btn fino" type="button" id="btnNota">Anotar</button></div>` : ''}
+      <ul style="margin-top:8px">${HIST.map(h => `<li>${esc(h.texto)} <small>· ${esc(h.usuario_nome || '')} · ${quando(h.criado_em)}</small></li>`).join('') || '<li><small>Nada ainda.</small></li>'}</ul></div>`;
+  const ms = $('#msgs'); if (ms) ms.scrollTop = ms.scrollHeight;
+  $('#btnUma').onclick = async () => { const { error } = await db.rpc('reclamacao_atualizar', { p_id: r.id }); aviso(error ? error.message : 'Buscando no marketplace: atualiza em alguns segundos', !!error); };
+  if (!pode) return;
+  $('#selAndam').onchange = async e => {
+    const { error } = await db.rpc('reclamacao_andamento', { p_id: r.id, p_andamento: e.target.value, p_nota: null });
+    if (error) { aviso(error.message, true); e.target.value = r.andamento; } else aviso('Andamento atualizado');
+  };
+  const anotar = async () => {
+    const t = $('#txNota').value.trim(); if (!t) return aviso('Escreva a anotação', true);
+    const { error } = await db.rpc('reclamacao_andamento', { p_id: r.id, p_andamento: null, p_nota: t });
+    if (error) return aviso(error.message, true);
+    $('#txNota').value = ''; NOTA.delete(r.id); aviso('Anotado');
+  };
+  $('#btnNota').onclick = anotar;
+  $('#txNota').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); anotar(); } });
+  const tx = $('#txResp'); if (!tx) return;
+  const cont = () => { $('#cont').textContent = `${tx.value.trim().length} de 2000 caracteres`; };
+  cont(); tx.oninput = () => { RASC.set(r.id, tx.value); cont(); };
+  $('#btnEnviar').onclick = async () => {
+    const texto = semCaps(tx.value.trim());
+    if (!texto) return aviso('Escreva a mensagem', true);
+    if (/(whats|zap|wpp|\(\d{2}\)\s*\d|\b\d{4,5}-\d{4}\b|@[a-z0-9-]+\.[a-z]|instagram|facebook|https?:\/\/(?!(www\.)?mercadoli[vb]re))/i.test(texto) && !confirm('A mensagem parece ter telefone, e-mail, rede social ou link de fora do ML, o que o Mercado Livre bloqueia. Enviar mesmo assim?')) return;
+    const para = $('#selPara').value;
+    if (!confirm(`Enviar esta mensagem para ${para === 'mediator' ? 'o MEDIADOR do Mercado Livre' : 'o COMPRADOR'}?`)) return;
+    $('#btnEnviar').disabled = true;
+    const { error } = await db.rpc('reclamacao_responder', { p_id: r.id, p_para: para, p_texto: texto });
+    if (error) { $('#btnEnviar').disabled = false; return aviso(error.message, true); }
+    RASC.delete(r.id); aviso('Enviando para o Mercado Livre…');
+  };
+}
+
+(async () => {
+  CTX = await iniciarTela(); if (!CTX) return;
+  ligarBusca($('#fBusca'), desenhar);
+  ['fConta', 'fTipo', 'fAndam', 'fDe', 'fAte'].forEach(id => $('#' + id).addEventListener('change', desenhar));
+  ligarPainelFiltros($('#conteudo'), 'reclamacoes', desenhar);
+  $('#btnAtualizar').onclick = async () => { const { error } = await db.rpc('reclamacao_atualizar', { p_id: null }); aviso(error ? error.message : 'Buscando no Mercado Livre e na Shopee: atualiza em alguns segundos', !!error); };
+  botoesRelatorio('relRecl', () => ({
+    arquivo: 'reclamacoes', titulo: 'Reclamações',
+    colunas: ['Aberta em', 'Conta', 'Nº', 'Pedido', 'Comprador', 'Produto', 'SKU', 'Tipo', 'Motivo', 'Situação', 'Prazo da NOX', 'O que o marketplace espera', 'Andamento', 'Responsável', 'Encerrada em', 'Como terminou'],
+    linhas: filtradas().map(r => [quando(r.aberta_em), CANAIS.get(r.canal_id)?.nome || r.plataforma, r.numero, r.pedido_numero || '', r.cliente_nome || '', r.produto || '', r.sku || '',
+      TIPOS[r.tipo] || r.tipo || '', r.motivo || '', r.aberta ? 'Aberta' : 'Encerrada', r.aberta && r.prazo ? quando(r.prazo) : '', acoesTxt(r).join(' · '),
+      andam(r.andamento).n, r.responsavel_nome || '', quando(r.encerrada_em), resolTxt(r) + benefTxt(r.beneficiado)])
+  }));
+  window.addEventListener('aba-ativa', carregar);
+  const q = new URLSearchParams(location.search).get('id');
+  if (q) { sel = q; aba = ''; }
+  await carregar();
+  if (!sel) { const p = filtradas()[0]; if (p) { sel = p.id; await carregarDetalhe(); desenhar(); } }
+})();
+</script>
+</body>
+</html>
