@@ -820,3 +820,31 @@ table.uso .tg-parado { background: #fde8ea; color: var(--destaque-texto); border
 .cat-op { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 6px 8px 6px 20px; font: inherit; font-size: 14px; color: var(--texto); cursor: pointer; }
 .cat-op:hover { background: #f1f3f9; } .cat-op.atual { background: #fde8ea; color: var(--destaque-texto, #a51c22); font-weight: 600; }
 .cat-op.inativa { color: var(--texto-suave); font-style: italic; }
+
+/* ---------- Dashboard do administrador: só números (faturamento, contas a pagar, gráficos e DRE) ---------- */
+.modo-numeros #mesa, .modo-numeros #blAtr, .modo-numeros .mesa-duas, .modo-numeros .painel-grade, .modo-numeros #menuNovo { display: none !important; }
+.fin-grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.fin-larga { grid-column: 1 / -1; }
+@media (max-width: 1024px) { .fin-grade { grid-template-columns: minmax(0, 1fr); } }
+.graf svg { width: 100%; height: auto; display: block; overflow: visible; }
+.g-grade { stroke: var(--linha); stroke-width: 1; } .g-eixo { font-size: 11px; fill: var(--texto-suave); font-family: var(--fonte); }
+.g-valor { font-size: 11.5px; font-weight: 600; fill: var(--texto); font-family: var(--fonte); }
+.g-alvo { fill: transparent; } .g-col.sob .g-alvo { fill: rgba(37, 125, 224, .06); } .g-col { cursor: default; }
+.graf-dica { position: fixed; z-index: 9999; pointer-events: none; background: var(--grafite); color: #fff; font-size: 12.5px; line-height: 1.45; padding: 7px 10px; border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+.fin-resumo { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+.fin-num small { display: block; font-size: 12px; color: var(--texto-suave); } .fin-num b { display: block; font-size: 18px; margin: 2px 0; }
+.fin-num span { font-size: 12px; color: var(--texto-suave); } .fin-num.neg b { color: var(--erro); }
+.fin-proj { grid-column: 1 / -1; margin: 0; }
+.hb { display: grid; grid-template-columns: 130px minmax(0, 1fr) 150px; align-items: center; gap: 10px; padding: 6px 0; font-size: 13.5px; }
+.hb-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .hb-trilho { height: 14px; }
+.hb-barra { display: block; height: 100%; border-radius: 0 4px 4px 0; min-width: 2px; } .hb:hover .hb-barra { filter: brightness(.9); }
+.hb-valor { text-align: right; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; } .hb-valor small { color: var(--texto-suave); font-weight: 500; margin-left: 4px; }
+.dre-caixa { overflow-x: auto; }
+.dre { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.dre th, .dre td { padding: 6px 10px; border-bottom: 1px solid var(--linha); white-space: nowrap; }
+.dre thead th { text-align: right; font-size: 12px; color: var(--texto-suave); font-weight: 600; } .dre thead th small { font-weight: 500; }
+.dre tbody th { text-align: left; font-weight: 500; color: var(--texto); } .dre td { text-align: right; }
+.dre td.neg { color: var(--erro); }
+.dre .dre-total th, .dre .dre-total td { font-weight: 700; background: #f8f9fb; }
+.dre .dre-final th, .dre .dre-final td { font-size: 14.5px; border-top: 2px solid var(--texto); }
+.dre .dre-alerta th { color: var(--alerta); } .dre .dre-margem th, .dre .dre-margem td { color: var(--texto-suave); font-size: 12.5px; }

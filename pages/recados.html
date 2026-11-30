@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recados · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/style.css?v=202611242100">
+</head>
+<body data-modulo="" data-titulo="Recados">
+<main id="conteudo">
+  <div class="cab-tela"><div><h1>Recados</h1><p class="sub">Pedidos e avisos entre a equipe. Viu o recado, aja: faça e marque como feito, ou responda.</p></div>
+    <button type="button" class="btn primario" id="btnRecado" style="margin-left:auto">✉ Mandar recado</button></div>
+  <section class="bloco mesa-rec" aria-labelledby="tRec"><div class="bloco-cab"><h2 id="tRec">Para você</h2></div><div id="rec"></div></section>
+  <section class="bloco" aria-labelledby="tEnv" style="margin-top:16px"><div class="bloco-cab"><h2 id="tEnv">Que eu mandei</h2>
+    <div class="seg" role="group" aria-label="Filtro"><button type="button" data-f="abertos" aria-pressed="true">Em aberto</button><button type="button" data-f="todos" aria-pressed="false">Todos (30 dias)</button></div></div>
+    <div id="env"></div></section>
+  <section class="bloco" aria-labelledby="tFei" style="margin-top:16px"><div class="bloco-cab"><h2 id="tFei">Que eu já fiz (30 dias)</h2></div><div id="fei"></div></section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../assets/js/supabase.js?v=202611242100"></script>
+<script src="../assets/js/ui.js?v=202611242100"></script>
+<script src="../assets/js/auth.js?v=202611242100"></script>
+<script src="../assets/js/layout.js?v=202611242100"></script>
+<script>
+/* Recados (tabela recados: cada um vê só os que mandou e os que recebeu). Antes ficavam no Dashboard. */
+const $ = id => document.getElementById(id);
+const dm = d => d ? String(d).slice(0, 10).split('-').reverse().slice(0, 2).join('/') : '';
+const dhm = d => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+let CTX, PESSOAS = null, FILTRO = 'abertos';
+const ABERTOS = new Set();   // recados abertos por clique (continuam abertos quando a tela se atualiza sozinha)
+const nomePessoa = id => ((PESSOAS || []).find(p => p.id === id)?.nome || 'alguém').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
+const prazoTxt = d => { if (!d) return ''; const h = hojeISO();
+  return d < h ? `<span class="rc-prazo atrasado">prazo ${dm(d)} · atrasado</span>` : `<span class="rc-prazo">${d === h ? 'para hoje' : 'até ' + dm(d)}</span>`; };
+const vazio = t => `<p class="bloco-sub" style="margin:4px 0">${t}</p>`;
+const sit = r => `<span class="rc-sit ${r.feito_em ? 'feito' : r.visto_em ? 'visto' : ''}">${r.feito_em ? 'feito ' + dhm(r.feito_em) : r.visto_em ? 'visto ' + dhm(r.visto_em) : 'ainda não viu'}</span>`;
+const linhaCurta = (r, quem) => `<div class="rc-env${ABERTOS.has(r.id) ? ' aberto' : ''}" data-env="${r.id}" title="Clique para ver o recado inteiro"><span><b>${esc(quem)}</b> ${prazoTxt(r.prazo)}<small class="rc-corpo">${esc(r.texto)}</small>${r.resposta ? `<small class="rc-resp rc-corpo">↳ ${esc(r.resposta)}</small>` : ''}</span>${sit(r)}</div>`;
+
+async function carregar() {
+  if (!PESSOAS) PESSOAS = (await db.rpc('recados_pessoas')).data || [];
+  const eu = CTX.usuario.id, desde = new Date(Date.now() - 30 * 864e5).toISOString();
+  const { data, error } = await db.from('recados').select('*').or(`feito_em.is.null,feito_em.gte.${desde}`).order('criado_em', { ascending: false }).limit(300);
+  if (error) return aviso('Não carregou os recados: ' + error.message, true);
+  const rec = data.filter(r => r.para_id === eu && !r.feito_em), fei = data.filter(r => r.para_id === eu && r.feito_em);
+  const ordem = r => r.feito_em ? 2 : r.visto_em ? 1 : 0;
+  const env = data.filter(r => r.de_id === eu && (FILTRO === 'todos' || !r.feito_em)).sort((a, b) => ordem(a) - ordem(b) || (b.criado_em > a.criado_em ? 1 : -1));
+  $('tRec').textContent = rec.length ? `Para você (${rec.length})` : 'Para você';
+  $('rec').innerHTML = rec.length ? rec.map(r => `<div class="rc-linha${ABERTOS.has(r.id) ? ' aberto' : ''}" data-id="${r.id}">
+      <div class="rc-txt"><small>${esc(nomePessoa(r.de_id))} · ${dhm(r.criado_em)} ${prazoTxt(r.prazo)}</small><p class="rc-corpo" title="Clique para ver o recado inteiro">${esc(r.texto)}</p>
+        ${r.resposta ? `<small>Sua resposta: ${esc(r.resposta)}</small>` : ''}</div>
+      <div class="rc-acoes">${/pedidos\.html\?abrir=\d+/.test(r.link || '') ? `<a class="btn fino" href="../${esc(r.link)}&imprimir=1" title="Abre o PDF do pedido já pronto para imprimir">🖨 Imprimir pedido</a>` : ''}${r.link ? `<a class="btn fino" href="../${esc(r.link)}">Abrir tela</a>` : ''}<button class="btn fino" data-resp>Responder</button><button class="btn fino primario" data-feito>✓ Feito</button></div></div>`).join('')
+    : vazio('Nenhum recado pendente para você.');
+  $('env').innerHTML = env.length ? env.map(r => linhaCurta(r, nomePessoa(r.para_id))).join('') : vazio(FILTRO === 'abertos' ? 'Todos os recados que você mandou já foram feitos.' : 'Você não mandou recados nos últimos 30 dias.');
+  $('fei').innerHTML = fei.length ? fei.map(r => linhaCurta(r, 'De ' + nomePessoa(r.de_id))).join('') : vazio('Nada concluído nos últimos 30 dias.');
+  // quem está com a tela aberta já viu
+  const novos = rec.filter(r => !r.visto_em).map(r => r.id);
+  if (novos.length && document.visibilityState === 'visible') await db.from('recados').update({ visto_em: new Date().toISOString() }).in('id', novos);
+}
+function responderRecado(id, feito) {
+  const m = abrirModal(`<h2>${feito ? 'Marcar como feito' : 'Responder recado'}</h2>
+    <div class="campo"><label>${feito ? 'Comentário (opcional)' : 'Resposta'}</label><textarea id="rcR" rows="3" maxlength="2000"></textarea></div>
+    <div class="acoes"><button class="btn" id="rcN">Voltar</button><button class="btn primario" id="rcS">${feito ? '✓ Feito' : 'Enviar resposta'}</button></div>`);
+  m.querySelector('#rcR').focus(); m.querySelector('#rcN').onclick = () => m.remove();
+  m.querySelector('#rcS').onclick = async () => {
+    const t = m.querySelector('#rcR').value.trim();
+    if (!feito && !t) return aviso('Escreva a resposta', true);
+    const dados = { ...(t ? { resposta: t } : {}), ...(feito ? { feito_em: new Date().toISOString() } : {}) };
+    const { error } = await db.from('recados').update(dados).eq('id', id);
+    if (error) return aviso('Não salvou: ' + error.message, true);
+    aviso(feito ? 'Recado concluído' : 'Resposta enviada'); m.remove(); carregar();
+  };
+}
+async function novoRecado() {
+  if (!PESSOAS) PESSOAS = (await db.rpc('recados_pessoas')).data || [];
+  const op = PESSOAS.filter(p => p.id !== CTX.usuario.id);
+  const m = abrirModal(`<h2>Mandar recado</h2>
+    <div class="campo"><label>Para *</label><select id="rcP"><option value="">Escolha a pessoa</option>${op.map(p => `<option value="${p.id}">${esc(nomePessoa(p.id))}</option>`).join('')}</select></div>
+    <div class="campo"><label>Recado *</label><textarea id="rcT" rows="4" maxlength="2000" placeholder="O que a pessoa precisa fazer"></textarea></div>
+    <div class="campo"><label>Prazo (opcional)</label><input type="date" id="rcD"></div>
+    <div class="acoes"><button class="btn" id="rcN">Voltar</button><button class="btn primario" id="rcS">Mandar</button></div>`);
+  m.querySelector('#rcN').onclick = () => m.remove();
+  m.querySelector('#rcS').onclick = async () => {
+    const para = m.querySelector('#rcP').value, texto = m.querySelector('#rcT').value.trim();
+    if (!para || !texto) return aviso('Escolha a pessoa e escreva o recado', true);
+    m.querySelector('#rcS').disabled = true;
+    const { error } = await db.from('recados').insert({ para_id: para, texto, prazo: m.querySelector('#rcD').value || null });
+    if (error) { m.querySelector('#rcS').disabled = false; return aviso('Não mandou: ' + error.message, true); }
+    aviso('Recado enviado: aparece na faixa azul e em Recados da pessoa'); m.remove(); carregar();
+  };
+}
+
+(async () => {
+  CTX = await iniciarTela();
+  if (!CTX) return;
+  $('btnRecado').onclick = novoRecado;
+  const alternar = (el, id) => { ABERTOS.has(id) ? ABERTOS.delete(id) : ABERTOS.add(id); el.classList.toggle('aberto'); };
+  $('rec').addEventListener('click', e => { const l = e.target.closest('[data-id]'); if (!l) return;
+    if (e.target.closest('[data-feito]')) responderRecado(Number(l.dataset.id), true);
+    else if (e.target.closest('[data-resp]')) responderRecado(Number(l.dataset.id), false);
+    else if (e.target.closest('.rc-corpo')) alternar(l, Number(l.dataset.id)); });
+  ['env', 'fei'].forEach(id => $(id).addEventListener('click', e => { const l = e.target.closest('[data-env]');
+    if (l && !getSelection().toString()) alternar(l, Number(l.dataset.env)); }));
+  document.querySelector('.seg').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b) return;
+    FILTRO = b.dataset.f; document.querySelectorAll('.seg [data-f]').forEach(x => x.setAttribute('aria-pressed', x === b)); carregar(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') carregar(); });
+  await carregar();   // carregar() global: o sistema já recarrega sozinho quando alguém mexe em recados
+})();
+</script>
+</body>
+</html>
