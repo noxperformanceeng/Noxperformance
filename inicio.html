@@ -6,7 +6,7 @@
 <title>NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/css/style.css?v=202611292355">
+<link rel="stylesheet" href="assets/css/style.css?v=202611300017">
 </head>
 <body data-modulo="" data-titulo="Dashboard" data-shell="sim">
 <main id="conteudo" class="painel" aria-live="polite">
@@ -46,10 +46,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="assets/js/supabase.js?v=202611292355"></script>
-<script src="assets/js/ui.js?v=202611292355"></script>
-<script src="assets/js/auth.js?v=202611292355"></script>
-<script src="assets/js/layout.js?v=202611292355"></script>
+<script src="assets/js/supabase.js?v=202611300017"></script>
+<script src="assets/js/ui.js?v=202611300017"></script>
+<script src="assets/js/auth.js?v=202611300017"></script>
+<script src="assets/js/layout.js?v=202611300017"></script>
 <script>
 /* Visão do gestor — todos os números vêm de public.painel_gestor() (um bloco por permissão). */
 const reais = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -254,7 +254,8 @@ async function desenharFavoritos() {
 }
 
 /* ---------- Recados (tabela recados: cada um vê os que mandou e os que recebeu) ---------- */
-let PESSOAS = null;
+let PESSOAS = null, ENV_TODOS = false;
+const ENV_MAX = 5, ABERTOS = new Set();   // recados abertos por clique (continuam abertos quando a tela se atualiza sozinha)
 const nomePessoa = id => ((PESSOAS || []).find(p => p.id === id)?.nome || 'alguém').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
 const prazoTxt = d => { if (!d) return ''; const h = new Date().toISOString().slice(0, 10);
   return d < h ? `<span class="rc-prazo atrasado">prazo ${dm(d)} · atrasado</span>` : `<span class="rc-prazo">${d === h ? 'para hoje' : 'até ' + dm(d)}</span>`; };
@@ -265,13 +266,19 @@ async function desenharRecados() {
   if (error) return;
   const rec = data.filter(r => r.para_id === eu && !r.feito_em), env = data.filter(r => r.de_id === eu);
   $('blRec').hidden = !rec.length;
-  $('rec').innerHTML = rec.map(r => `<div class="rc-linha" data-id="${r.id}">
-      <div class="rc-txt"><small>${esc(nomePessoa(r.de_id))} · ${dhm(r.criado_em)} ${prazoTxt(r.prazo)}</small><p>${esc(r.texto)}</p>
+  $('rec').innerHTML = rec.map(r => `<div class="rc-linha${ABERTOS.has(r.id) ? ' aberto' : ''}" data-id="${r.id}">
+      <div class="rc-txt"><small>${esc(nomePessoa(r.de_id))} · ${dhm(r.criado_em)} ${prazoTxt(r.prazo)}</small><p class="rc-corpo" title="Clique para ver o recado inteiro">${esc(r.texto)}</p>
         ${r.resposta ? `<small>Sua resposta: ${esc(r.resposta)}</small>` : ''}</div>
       <div class="rc-acoes">${/pedidos\.html\?abrir=\d+/.test(r.link || '') ? `<a class="btn fino" href="${esc(r.link)}&imprimir=1" title="Abre o PDF do pedido já pronto para imprimir">🖨 Imprimir pedido</a>` : ''}${r.link ? `<a class="btn fino" href="${esc(r.link)}">Abrir tela</a>` : ''}<button class="btn fino" data-resp>Responder</button><button class="btn fino primario" data-feito>✓ Feito</button></div></div>`).join('');
+  // Recados que mandei: compacto (uma linha cada; clique abre o texto). Primeiro os que ainda não foram feitos.
+  const ordem = r => r.feito_em ? 2 : r.visto_em ? 1 : 0;
+  env.sort((a, b) => ordem(a) - ordem(b) || (b.criado_em > a.criado_em ? 1 : -1));
+  const abertos = env.filter(r => !r.feito_em).length, vis = ENV_TODOS ? env : env.slice(0, ENV_MAX);
   $('blEnv').hidden = !env.length;
-  $('env').innerHTML = env.map(r => `<div class="rc-env"><span><b>${esc(nomePessoa(r.para_id))}</b> ${prazoTxt(r.prazo)}<small>${esc(r.texto)}</small>${r.resposta ? `<small class="rc-resp">↳ ${esc(r.resposta)}</small>` : ''}</span>
-      <span class="rc-sit ${r.feito_em ? 'feito' : r.visto_em ? 'visto' : ''}">${r.feito_em ? 'feito ' + dhm(r.feito_em) : r.visto_em ? 'visto ' + dhm(r.visto_em) : 'ainda não viu'}</span></div>`).join('');
+  $('tEnv').innerHTML = `Recados que mandei <small class="rc-cont">${abertos ? plural(abertos, 'em aberto', 'em aberto') : 'todos feitos'}</small>`;
+  $('env').innerHTML = vis.map(r => `<div class="rc-env${ABERTOS.has(r.id) ? ' aberto' : ''}" data-env="${r.id}" title="Clique para ver o recado inteiro"><span><b>${esc(nomePessoa(r.para_id))}</b> ${prazoTxt(r.prazo)}<small class="rc-corpo">${esc(r.texto)}</small>${r.resposta ? `<small class="rc-resp rc-corpo">↳ ${esc(r.resposta)}</small>` : ''}</span>
+      <span class="rc-sit ${r.feito_em ? 'feito' : r.visto_em ? 'visto' : ''}">${r.feito_em ? 'feito ' + dhm(r.feito_em) : r.visto_em ? 'visto ' + dhm(r.visto_em) : 'ainda não viu'}</span></div>`).join('')
+    + (env.length > ENV_MAX ? `<button type="button" class="btn fino discreto rc-mais" id="envMais">${ENV_TODOS ? 'Mostrar menos' : `Ver todos (${env.length})`}</button>` : '');
   // quem recebe e está com o Dashboard aberto já viu
   const novos = rec.filter(r => !r.visto_em).map(r => r.id);
   if (novos.length && document.visibilityState === 'visible') await db.from('recados').update({ visto_em: new Date().toISOString() }).in('id', novos);
@@ -342,9 +349,14 @@ function desenharEmpresas() {
   desenharFavoritos(); ouvirMudancas(['usuarios_favoritos'], desenharFavoritos);
   desenharRecados(); ouvirMudancas(['recados'], desenharRecados);
   $('btnRecado').onclick = novoRecado;
+  const alternar = (el, id) => { ABERTOS.has(id) ? ABERTOS.delete(id) : ABERTOS.add(id); el.classList.toggle('aberto'); };
   $('rec').addEventListener('click', e => { const l = e.target.closest('[data-id]'); if (!l) return;
     if (e.target.closest('[data-feito]')) responderRecado(Number(l.dataset.id), true);
-    else if (e.target.closest('[data-resp]')) responderRecado(Number(l.dataset.id), false); });
+    else if (e.target.closest('[data-resp]')) responderRecado(Number(l.dataset.id), false);
+    else if (e.target.closest('.rc-corpo')) alternar(l, Number(l.dataset.id)); });
+  $('env').addEventListener('click', e => {
+    if (e.target.closest('#envMais')) { ENV_TODOS = !ENV_TODOS; return desenharRecados(); }
+    const l = e.target.closest('[data-env]'); if (l && !getSelection().toString()) alternar(l, Number(l.dataset.env)); });
   desenharEmpresas(); desenharNovo(); desenharAcoes();
   $('segEmpresa').addEventListener('click', e => { const b = e.target.closest('[data-emp]'); if (!b) return;
     const sel = document.getElementById('seletorEmpresa');
