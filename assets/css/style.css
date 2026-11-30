@@ -795,6 +795,13 @@ table.uso .tg-parado { background: #fde8ea; color: var(--destaque-texto); border
 .rc-env small { white-space: pre-wrap; } .rc-env .rc-resp { color: var(--texto); }
 .rc-sit { white-space: nowrap; font-size: 12px; font-weight: 600; color: #b45309; background: #fef3e2; border-radius: 20px; padding: 2px 9px; }
 .rc-sit.visto { color: #3b4bb5; background: #eef1fb; } .rc-sit.feito { color: #15803d; background: #e7f6ec; }
+/* recados compactos: o texto mostra só o começo; clique abre inteiro */
+.rc-corpo { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+.rc-env .rc-corpo { -webkit-line-clamp: 1; white-space: normal; } .rc-txt p.rc-corpo { -webkit-line-clamp: 3; }
+.aberto .rc-corpo { -webkit-line-clamp: unset; display: block; white-space: pre-wrap; }
+.rc-env { cursor: pointer; padding: 7px 0; } .rc-env:hover b { text-decoration: underline; }
+.rc-cont { font-size: 12px; font-weight: 500; color: var(--texto-suave); margin-left: 6px; }
+.rc-mais { margin-top: 8px; font-size: 13px; }
 
 /* Escolha de categoria financeira (lista em grupos) */
 .cat-sel { display: flex; align-items: baseline; gap: 8px; width: 100%; min-height: 38px; text-align: left; padding: 7px 30px 7px 11px; border: 1px solid var(--linha); border-radius: 8px;
