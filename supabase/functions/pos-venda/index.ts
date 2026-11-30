@@ -367,7 +367,8 @@ async function motivos(db: Db, id: string) {
 
 // relê as reclamações do ML encerradas nos últimos dias que tinham devolução (traz a devolução que faltava)
 async function reprocessar(db: Db, dias: number) {
-  const { data } = await db.from('reclamacoes').select('id').eq('plataforma', 'ml').eq('tem_devolucao', true)
+  // todas as do ML no período: as trazidas do histórico podem ter vindo sem a marca de devolução
+  const { data } = await db.from('reclamacoes').select('id').eq('plataforma', 'ml')
     .gte('aberta_em', new Date(Date.now() - dias * 864e5).toISOString());
   let n = 0; const erros: string[] = [];
   for (const r of data ?? []) { try { await uma(db, r.id); n++; } catch (e) { erros.push(`${r.id}: ${erroTxt(e)}`); } }
