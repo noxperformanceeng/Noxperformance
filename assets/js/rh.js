@@ -112,17 +112,42 @@ async function carregarEscalas(mes) {
 const diaSemana = d => { const w = new Date(d + 'T12:00:00Z').getUTCDay(); return w === 0 ? 7 : w; };   // 1 = segunda … 7 = domingo
 const PADRAO_ESCALA = { 1: {}, 2: {}, 3: {}, 4: {}, 5: {} };                                            // sem escala: seg a sex
 // Como é o dia para o funcionário: { tipo: 'trabalho'|'folga'|'feriado', h: {e, si, vi, s} | null, previstoMin }
+/* ---------- Feriados automáticos (nacionais, SP e Mogi das Cruzes) ----------
+   Ninguém precisa cadastrar: o calendário é calculado para qualquer ano (Páscoa pelo cálculo gregoriano).
+   Municipais de Mogi das Cruzes: Sexta-feira Santa, Corpus Christi, Sant'Ana (26/07) e aniversário da cidade (01/09).
+   Carnaval é ponto facultativo: não entra; se a empresa fechar, o Ponto vê que ninguém marcou.
+   Uma exceção na Escala (ex.: trabalhar no feriado) vale mais que o calendário. */
+const FERIADOS_ANO = {};
+function feriadosDoAno(a) {
+  if (FERIADOS_ANO[a]) return FERIADOS_ANO[a];
+  const b = a % 19, c = Math.floor(a / 100), e = a % 100;
+  // Páscoa (algoritmo de Meeus/Jones/Butcher)
+  const h = (19 * b + c - Math.floor(c / 4) - Math.floor((8 * c + 13) / 25) + 15) % 30, i = Math.floor(e / 4), k = e % 4;
+  const l = (32 + 2 * (c % 4) + 2 * i - h - k) % 7, m = Math.floor((b + 11 * h + 22 * l) / 451);
+  const mes = Math.floor((h + l - 7 * m + 114) / 31), dia = ((h + l - 7 * m + 114) % 31) + 1;
+  const pascoa = Date.UTC(a, mes - 1, dia), mais = n => new Date(pascoa + n * 864e5).toISOString().slice(0, 10);
+  const fx = (md, n) => [`${a}-${md}`, n];
+  return (FERIADOS_ANO[a] = Object.fromEntries([
+    fx('01-01', 'Confraternização universal'), [mais(-2), 'Sexta-feira Santa'], fx('04-21', 'Tiradentes'), fx('05-01', 'Dia do Trabalho'),
+    [mais(60), 'Corpus Christi'], fx('07-09', 'Revolução Constitucionalista (SP)'), fx('07-26', "Sant'Ana, padroeira de Mogi"),
+    fx('09-01', 'Aniversário de Mogi das Cruzes'), fx('09-07', 'Independência'), fx('10-12', 'Nossa Senhora Aparecida'),
+    fx('11-02', 'Finados'), fx('11-15', 'Proclamação da República'), fx('11-20', 'Consciência Negra'), fx('12-25', 'Natal')]));
+}
+const feriado = d => feriadosDoAno(Number(String(d).slice(0, 4)))[String(d).slice(0, 10)] || null;
+
 function diaDaEscala(f, d) {
   const exc = EXCECOES.find(x => x.data === d && x.funcionario_id === f.id)
     || EXCECOES.find(x => x.data === d && !x.funcionario_id && (!x.empresa_id || x.empresa_id === f.empresa_id));
   const esc_ = ESCALAS.find(e => e.id === f.escala_id);
   let h = (esc_?.dias || PADRAO_ESCALA)[diaSemana(d)] || null, tipo = h ? 'trabalho' : 'folga';
+  const fer = feriado(d);
+  if (!exc && fer) { tipo = 'feriado'; h = null; }
   if (exc) {
     if (exc.tipo === 'trabalho' || exc.tipo === 'compensacao') { tipo = 'trabalho'; if (exc.entrada) h = { e: exc.entrada?.slice(0, 5), si: exc.saida_intervalo?.slice(0, 5), vi: exc.volta_intervalo?.slice(0, 5), s: exc.saida?.slice(0, 5) }; h ||= {}; }
     else { tipo = exc.tipo; h = null; }
   }
   const prev = h && h.e && h.s ? (minutos(h.s) - minutos(h.e)) - (h.si && h.vi ? minutos(h.vi) - minutos(h.si) : 0) : (h ? 8 * 60 : 0);
-  return { tipo, h, previstoMin: tipo === 'trabalho' ? prev : 0, excecao: exc };
+  return { tipo, h, previstoMin: tipo === 'trabalho' ? prev : 0, excecao: exc, feriado: fer };
 }
 function diasDeTrabalho(f, mes) {
   let n = 0; for (let i = 1; i <= diasNoMes(mes); i++) if (diaDaEscala(f, `${mes}-${String(i).padStart(2, '0')}`).tipo === 'trabalho') n++;

@@ -6,7 +6,7 @@
 <title>Ponto · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611301306">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611301320">
 <style>
   .cab-tela .acoes-cab { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .cab-tela input[type=month] { width: 150px; padding: 6px 8px; }
@@ -23,12 +23,12 @@
 <body data-modulo="ponto" data-titulo="Ponto" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611301306"></script>
-<script src="../../assets/js/ui.js?v=202611301306"></script>
-<script src="../../assets/js/auth.js?v=202611301306"></script>
-<script src="../../assets/js/layout.js?v=202611301306"></script>
-<script src="../../assets/js/cadastro.js?v=202611301306"></script>
-<script src="../../assets/js/rh.js?v=202611301306"></script>
+<script src="../../assets/js/supabase.js?v=202611301320"></script>
+<script src="../../assets/js/ui.js?v=202611301320"></script>
+<script src="../../assets/js/auth.js?v=202611301320"></script>
+<script src="../../assets/js/layout.js?v=202611301320"></script>
+<script src="../../assets/js/cadastro.js?v=202611301320"></script>
+<script src="../../assets/js/rh.js?v=202611301320"></script>
 <script>
 /* =====================================================================
    Ponto — leitura do relógio
@@ -37,11 +37,14 @@
      código no relógio ou matrícula (cadastro de Funcionários). Marcação repetida é ignorada.
    - Mês a mês: horas previstas (escala) × trabalhadas, horas extras 50% / 100% (folga, domingo, feriado),
      atrasos, faltas (dia de escala sem marcação) e dias com marcação ímpar.
+   - Feriados nacionais, de SP e de Mogi das Cruzes vêm do calendário automático (rh.js): não são falta.
+   - Dia útil em que NINGUÉM marcou (ponte, folga coletiva, relógio parado) não é falta: fica como
+     "sem expediente" e aparece no topo para conferência.
    - Marcação esquecida: incluir à mão com motivo. Marcação errada: desconsiderar (não apaga).
    - "Fechar ponto" grava as horas do mês e manda HE e atrasos para os Lançamentos (150, 9161, 8069).
      Faltas vão para a tela Faltas, onde são abonadas ou descontadas.
    ===================================================================== */
-let CTX, MES = lerCompetencia(), MARC = [], FALTAS = [], FECH = {}, PODE = false, RES = [], ordem = { campo: 'nome', asc: true };
+let CTX, MES = lerCompetencia(), MARC = [], DIAS_MARC = new Set(), ULTIMO_DIA = '', FALTAS = [], FECH = {}, PODE = false, RES = [], ordem = { campo: 'nome', asc: true };
 
 (async () => {
   CTX = await iniciarTela(); if (!CTX) return;
@@ -72,7 +75,9 @@ async function carregar() {
     buscarTodos(() => db.from('rh_marcacoes').select('*').gte('data', ini).lte('data', fim).order('data').order('hora')),
     db.from('rh_faltas').select('*').gte('data', ini).lte('data', fim).neq('situacao', 'cancelado'),
     db.from('rh_ponto_fechamentos').select('*').eq('competencia', ini), carregarEscalas(MES)]);
-  MARC = m; FALTAS = fa.data || []; FECH = Object.fromEntries((fe.data || []).map(x => [x.funcionario_id, x]));
+  MARC = m; FALTAS = fa.data || [];
+  const validas = m.filter(x => !x.desconsiderada);
+  DIAS_MARC = new Set(validas.map(x => x.data)); ULTIMO_DIA = validas.reduce((a, x) => x.data > a ? x.data : a, ''); FECH = Object.fromEntries((fe.data || []).map(x => [x.funcionario_id, x]));
   desenhar();
 }
 
@@ -90,14 +95,19 @@ function calcular(f) {
     if (ms.length) r.diasMarc++;
     if (ms.length % 2) { dia.oc.push('ímpar'); r.impares.push(d); }
     const falta = FALTAS.find(y => y.funcionario_id === f.id && y.data === d);
-    if (x.tipo === 'trabalho' || x.tipo === 'compensacao') {
+    // Dia sem expediente: ninguém da empresa marcou (ponte, folga coletiva, relógio parado) ou o arquivo ainda não chegou até esse dia
+    const semExp = (x.tipo === 'trabalho' || x.tipo === 'compensacao') && !ms.length && MARC.length && (!DIAS_MARC.has(d) || d > ULTIMO_DIA);
+    if (semExp) dia.oc.push(d > ULTIMO_DIA ? 'aguardando importação' : 'sem expediente (ninguém marcou)');
+    else if (x.tipo === 'feriado' && x.feriado && !trab) dia.oc.push('feriado: ' + x.feriado);
+    if (semExp) { /* não é falta nem hora prevista */ }
+    else if (x.tipo === 'trabalho' || x.tipo === 'compensacao') {
       if (!ms.length) { if (d < h && f.situacao !== 'afastado') { dia.oc.push(falta ? 'falta registrada (' + falta.tipo + ')' : 'falta'); if (!falta) r.faltas.push(d); } }
       else { const dif = trab - prev; if (dif > tol) dia.he50 = dif; else if (dif < -tol && !(falta && falta.horas != null)) dia.atraso = -dif; }
     } else if (trab > 0) {
       if (x.tipo === 'feriado' || diaSemana(d) === 7) dia.he100 = trab; else dia.he50 = trab;
     }
     if (dia.he50) dia.oc.push('extra'); if (dia.he100) dia.oc.push('extra 100%'); if (dia.atraso) dia.oc.push('atraso');
-    r.prev += (x.tipo === 'trabalho' || x.tipo === 'compensacao') && (d < h || ms.length) ? prev : 0;   // dias que ainda não vieram não contam
+    r.prev += (x.tipo === 'trabalho' || x.tipo === 'compensacao') && !semExp && (d < h || ms.length) ? prev : 0;   // dias que ainda não vieram não contam
     r.trab += trab; r.he50 += dia.he50; r.he100 += dia.he100; r.atraso += dia.atraso;
     r.dias.push(dia);
   }
@@ -113,9 +123,14 @@ function desenhar() {
   ordenarLista(RES, ordem, { nome: r => r.f.nome, diasMarc: nz('diasMarc'), prev: nz('prev'), trab: nz('trab'), he50: nz('he50'), he100: nz('he100'), atraso: nz('atraso'),
     faltas: r => r.faltas.length || null, pend: r => r.impares.length + r.faltas.length || null, folha: r => (FECH[r.f.id] ? 0 : null) });
   ligarOrdenacao(document.getElementById('lista').closest('table'), ordem, desenhar);
-  const semMarc = RES.filter(r => !r.diasMarc).length;
+  const semMarc = RES.filter(r => !r.diasMarc).length, h = hoje(), dm = d => dataCurta(d).slice(0, 5);
+  const dias = Array.from({ length: diasNoMes(MES) }, (_, i) => `${MES}-${String(i + 1).padStart(2, '0')}`);
+  const fers = dias.filter(d => feriado(d) && diaSemana(d) < 7);
+  const vazios = MARC.length ? dias.filter(d => d < h && d <= ULTIMO_DIA && diaSemana(d) < 6 && !feriado(d) && !DIAS_MARC.has(d)) : [];
   document.getElementById('pend').innerHTML = !MARC.length ? '<span class="tg alerta">Nenhuma marcação neste mês: importe o arquivo do relógio</span>'
-    : (semMarc ? `<span class="tg neutro">${semMarc} funcionário(s) sem marcação no mês (confira PIS/CPF/código no relógio no cadastro)</span>` : '');
+    : (semMarc ? `<span class="tg neutro">${semMarc} funcionário(s) sem marcação no mês (confira PIS/CPF/código no relógio no cadastro)</span>` : '')
+      + (fers.length ? `<span class="tg ok" title="Calendário automático: feriados nacionais, de SP e de Mogi das Cruzes. Não contam como falta; quem trabalhou recebe HE 100%.">Feriados: ${fers.map(d => dm(d) + ' ' + esc(feriado(d))).join(' · ')}</span>` : '')
+      + vazios.map(d => `<span class="tg alerta" title="Ninguém marcou ponto neste dia útil e não é feriado: o dia não conta como falta. Se foi ponte ou folga coletiva, registre na Escala (linha Todos); se o relógio ficou parado, inclua as marcações à mão.">${dm(d)}: ninguém marcou ponto (não conta como falta)</span>`).join('');
   document.getElementById('lista').innerHTML = RES.length ? RES.map(r => { const fe = FECH[r.f.id];
     return `<tr data-f="${r.f.id}" style="cursor:pointer"><td class="forte">${esc(r.f.nome)}<small class="sub2">${esc(ESCALAS.find(e => e.id === r.f.escala_id)?.nome || 'Seg a sex (padrão)')}</small></td>
       <td class="num">${r.diasMarc}</td><td class="num">${horasBR(r.prev / 60)}</td><td class="num">${horasBR(r.trab / 60)}</td>
@@ -136,7 +151,7 @@ function detalhe(fid) {
     <p class="sub" style="margin:-6px 0 10px">${esc(ESCALAS.find(e => e.id === f.escala_id)?.nome || 'Seg a sex (padrão)')}${PODE ? ' · clique numa marcação para desconsiderar/considerar' : ''}</p>
     <div class="tabela-rolagem ${PODE ? 'podeeditar' : ''}" style="max-height:50vh"><table class="lista-mini"><thead><tr><th>Dia</th><th>Escala</th><th>Marcações</th><th class="num">Trabalhado</th><th class="num">Extra</th><th class="num">Atraso</th><th>Ocorrência</th>${PODE ? '<th></th>' : ''}</tr></thead>
     <tbody>${r.dias.map(d => `<tr class="${d.x.tipo !== 'trabalho' ? 'fds' : ''}"><td>${dataCurta(d.d).slice(0, 5)} <small>${['', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'][diaSemana(d.d)]}</small></td>
-      <td><small>${d.x.tipo === 'trabalho' ? horasBR(d.prev / 60) : d.x.tipo}</small></td>
+      <td><small>${d.x.tipo === 'trabalho' ? horasBR(d.prev / 60) : d.x.tipo === 'feriado' && d.x.feriado ? 'feriado · ' + esc(d.x.feriado) : d.x.tipo}</small></td>
       <td>${d.todas.map(x => `<span class="marc${x.origem === 'manual' ? ' manual' : ''}${x.desconsiderada ? ' fora' : ''}" data-m="${x.id}" title="${esc(x.motivo || (x.origem === 'manual' ? 'manual' : 'relógio' + (x.nsr ? ' · NSR ' + x.nsr : '')))}">${x.hora.slice(0, 5)}</span>`).join('')}</td>
       <td class="num">${d.trab ? horasBR(d.trab / 60) : ''}</td><td class="num">${d.he50 || d.he100 ? horasBR((d.he50 + d.he100) / 60) + (d.he100 ? ' (100%)' : '') : ''}</td><td class="num">${d.atraso ? horasBR(d.atraso / 60) : ''}</td>
       <td>${d.oc.map(o => `<span class="tg ${o === 'falta' || o === 'ímpar' ? 'erro' : o.startsWith('falta') ? 'neutro' : o === 'atraso' ? 'alerta' : 'ok'}">${esc(o)}</span>`).join('')}</td>
