@@ -14,6 +14,10 @@ async function carregarSessao() {
   const { data: { session } } = await db.auth.getSession();
   if (!session) { irTopo(RAIZ + 'index.html'); return null; }
 
+  // Verificação em duas etapas (SQL 195): sem o código do dia, vai para a tela do código
+  const { data: df } = await db.rpc('dois_fatores_status');
+  if (df?.exigido && !df?.liberado) { irTopo(RAIZ + 'verificacao.html'); return null; }
+
   const [{ data: usuario }, { data: perms, error }] = await Promise.all([
     db.from('usuarios').select('id, nome, email, perfil_id, ativo, perfis(nome)').eq('id', session.user.id).maybeSingle(),
     db.rpc('minhas_permissoes')

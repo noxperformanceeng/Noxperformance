@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Código de acesso · NOX ERP</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css?v=202611292140">
+<link rel="icon" href="assets/img/favicon.png">
+</head>
+<body>
+<!-- Verificação em duas etapas (SQL 195): todo dia, no primeiro acesso, o sistema manda um código de 6 dígitos
+     para o e-mail do login. Sem ele, nenhum dado aparece. Vale para este login até a meia-noite. -->
+<div class="login-pagina">
+  <div class="login cartao">
+    <div class="marca"><img src="assets/img/logo-nox.png" alt="NOX Performance Engineering"><span>Sistema de gestão</span></div>
+
+    <form id="formCodigo">
+      <h2 style="margin:0 0 4px">Código de acesso</h2>
+      <p class="sub" id="onde" style="margin:0 0 12px">Preparando o envio do código…</p>
+      <div class="campo"><label for="codigo">Código de 6 números</label>
+        <input id="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" required
+               style="font-size:24px;letter-spacing:6px;text-align:center"></div>
+      <button class="btn primario" id="btnConfirmar">Entrar</button>
+      <a class="link" id="linkReenviar">Enviar outro código</a>
+      <a class="link" id="linkSair">Sair e entrar com outro login</a>
+    </form>
+
+    <div class="msg" id="msg"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="assets/js/supabase.js?v=202611292140"></script>
+<script>
+  const $ = id => document.getElementById(id);
+  const msg = (t, erro) => { $('msg').textContent = t; $('msg').style.color = erro ? 'var(--erro)' : 'var(--texto-suave)'; };
+  const destino = () => { const v = new URLSearchParams(location.search).get('voltar') || ''; return v && !v.includes('//') ? v : 'inicio.html'; };
+  let espera = 0, relogio = null;
+
+  const contarEspera = s => {
+    espera = s; clearInterval(relogio);
+    const r = $('linkReenviar'), mostrar = () => { r.textContent = espera > 0 ? `Enviar outro código (em ${espera}s)` : 'Enviar outro código'; r.style.opacity = espera > 0 ? .5 : 1; };
+    mostrar(); relogio = setInterval(() => { espera--; mostrar(); if (espera <= 0) clearInterval(relogio); }, 1000);
+  };
+
+  async function enviar() {
+    if (espera > 0) return;
+    msg('Enviando o código…');
+    const { data, error } = await db.functions.invoke('dois-fatores', { body: { acao: 'enviar' } });
+    let erro = data?.erro;
+    if (error) { erro = 'Não foi possível enviar o código. Tente de novo.'; try { erro = (await error.context.json()).erro || erro; } catch {} }
+    if (erro) { msg(erro, true); if (/1 minuto/.test(erro)) contarEspera(60); return; }
+    $('onde').textContent = `Mandamos um código para ${data.email}. Confira também a caixa de spam.`;
+    msg(''); contarEspera(60); $('codigo').focus();
+  }
+
+  (async () => {
+    const { data: { session } } = await db.auth.getSession();
+    if (!session) return location.replace('index.html');
+    const { data: st } = await db.rpc('dois_fatores_status');
+    if (st?.liberado && st?.exigido) return location.replace(destino());
+    enviar();
+  })();
+
+  $('codigo').addEventListener('input', e => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6); if (e.target.value.length === 6) $('formCodigo').requestSubmit(); });
+
+  $('formCodigo').addEventListener('submit', async e => {
+    e.preventDefault();
+    const cod = $('codigo').value.replace(/\D/g, '');
+    if (cod.length !== 6) return msg('Digite os 6 números do código.', true);
+    $('btnConfirmar').disabled = true; msg('Conferindo…');
+    const { data, error } = await db.rpc('dois_fatores_verificar', { p_codigo: cod });
+    $('btnConfirmar').disabled = false;
+    if (error || !data?.ok) { $('codigo').value = ''; $('codigo').focus(); return msg(data?.erro || 'Não foi possível conferir. Tente de novo.', true); }
+    msg('Tudo certo! Entrando…');
+    location.replace(destino());
+  });
+
+  $('linkReenviar').addEventListener('click', enviar);
+  $('linkSair').addEventListener('click', async () => { await db.auth.signOut(); location.replace('index.html'); });
+</script>
+</body>
+</html>
