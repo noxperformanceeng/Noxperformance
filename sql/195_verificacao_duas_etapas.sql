@@ -3,8 +3,9 @@
 --  · Todo dia, no primeiro acesso, o sistema manda um código de 6 dígitos para o e-mail do login
 --    (remetente sistema@noxpecas.com.br, pelo Resend). Sem o código do dia, a pessoa não vê nenhum dado.
 --  · O código vale 10 minutos e trava depois de 5 tentativas erradas; dá para pedir outro depois de 1 minuto.
---  · A liberação vale para aquele login (sessão) até a meia-noite (horário de Brasília). Saiu e entrou de novo,
---    ou abriu em outro aparelho → pede código de novo. Senha descoberta sozinha não abre o sistema.
+--  · A liberação vale até a meia-noite (horário de Brasília), naquele aparelho: ao acertar o código, o navegador
+--    guarda uma "marca do aparelho" do dia. Saiu (ou foi desconectado por 1 hora parado) e entrou de novo no mesmo
+--    aparelho → só a senha. Outro aparelho → código de novo. Senha descoberta sozinha não abre o sistema.
 --  · A trava é no banco: todas as permissões (pode, eh_admin, meu_nivel, pode_acao…) passam a exigir a
 --    verificação do dia. Vale também para quem tentar entrar "por fora" da tela.
 --  · Chave liga/desliga (tabela dois_fatores_config): nasce DESLIGADA. Liga primeiro só para alguns usuários
@@ -69,6 +70,19 @@ end $$;
 revoke all on table public.dois_fatores_sessoes from anon;
 revoke insert, update, delete on table public.dois_fatores_sessoes from authenticated;
 
+-- ---------- Aparelhos liberados no dia (marca guardada no navegador; aqui só a versão embaralhada) ----------
+create table if not exists public.dois_fatores_aparelhos (
+  id          bigserial primary key,
+  usuario_id  uuid not null references auth.users(id) on delete cascade,
+  token_hash  text not null unique,
+  dia         date not null,
+  criado_em   timestamptz not null default now(),
+  usado_em    timestamptz
+);
+create index if not exists dois_fatores_aparelhos_usuario on public.dois_fatores_aparelhos (usuario_id, dia);
+alter table public.dois_fatores_aparelhos enable row level security;   -- sem política: ninguém lê pela tela
+revoke all on table public.dois_fatores_aparelhos from anon, authenticated;
+
 -- ---------- Regras ----------
 create or replace function public.dois_fatores_hoje() returns date
 language sql stable set search_path = public as $$ select (now() at time zone 'America/Sao_Paulo')::date $$;
@@ -128,7 +142,7 @@ grant execute on function public.dois_fatores_novo_codigo(uuid, uuid) to service
 -- Confere o código digitado (não dá erro: devolve ok/erro, para a tentativa errada ficar contada)
 create or replace function public.dois_fatores_verificar(p_codigo text) returns jsonb
 language plpgsql volatile security definer set search_path = public as $$
-declare v_uid uuid := auth.uid(); v_sessao uuid := nullif(auth.jwt() ->> 'session_id', '')::uuid; c public.dois_fatores_codigos; v_cod text;
+declare v_uid uuid := auth.uid(); v_sessao uuid := nullif(auth.jwt() ->> 'session_id', '')::uuid; c public.dois_fatores_codigos; v_cod text; v_marca text;
 begin
   if v_uid is null or v_sessao is null then return jsonb_build_object('ok', false, 'erro', 'Login vencido. Entre de novo.'); end if;
   select * into c from public.dois_fatores_codigos
@@ -148,10 +162,43 @@ begin
   update public.dois_fatores_codigos set usado_em = now() where id = c.id;
   insert into public.dois_fatores_sessoes (sessao_id, usuario_id, dia) values (v_sessao, v_uid, public.dois_fatores_hoje())
   on conflict (sessao_id, dia) do nothing;
-  return jsonb_build_object('ok', true);
+  v_marca := encode(extensions.gen_random_bytes(24), 'hex');   -- marca do aparelho, vale só hoje
+  insert into public.dois_fatores_aparelhos (usuario_id, token_hash, dia)
+  values (v_uid, encode(extensions.digest(v_marca, 'sha256'), 'hex'), public.dois_fatores_hoje());
+  return jsonb_build_object('ok', true, 'aparelho', v_marca);
 end $$;
 revoke execute on function public.dois_fatores_verificar(text) from public, anon;
 grant execute on function public.dois_fatores_verificar(text) to authenticated;
+
+-- Entrou de novo no mesmo aparelho no mesmo dia (ex.: depois de 1 hora parado): a marca do aparelho libera sem código
+create or replace function public.dois_fatores_lembrar(p_aparelho text) returns boolean
+language plpgsql volatile security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); v_sessao uuid := nullif(auth.jwt() ->> 'session_id', '')::uuid; v_id bigint;
+begin
+  if v_uid is null or v_sessao is null or coalesce(length(p_aparelho), 0) < 40 then return false; end if;
+  select id into v_id from public.dois_fatores_aparelhos
+   where token_hash = encode(extensions.digest(p_aparelho, 'sha256'), 'hex') and usuario_id = v_uid and dia = public.dois_fatores_hoje();
+  if v_id is null then return false; end if;
+  update public.dois_fatores_aparelhos set usado_em = now() where id = v_id;
+  insert into public.dois_fatores_sessoes (sessao_id, usuario_id, dia) values (v_sessao, v_uid, public.dois_fatores_hoje())
+  on conflict (sessao_id, dia) do nothing;
+  return true;
+end $$;
+revoke execute on function public.dois_fatores_lembrar(text) from public, anon;
+grant execute on function public.dois_fatores_lembrar(text) to authenticated;
+
+-- Limpeza: códigos e marcas com mais de 30 dias saem sozinhos (todo dia às 3h)
+create or replace function public.dois_fatores_limpar() returns void
+language sql security definer set search_path = public as $$
+  delete from public.dois_fatores_codigos where criado_em < now() - interval '30 days';
+  delete from public.dois_fatores_aparelhos where criado_em < now() - interval '30 days';
+$$;
+revoke execute on function public.dois_fatores_limpar() from public, anon, authenticated;
+do $$ begin
+  if not exists (select 1 from cron.job where jobname = 'dois_fatores_limpar') then
+    perform cron.schedule('dois_fatores_limpar', '0 6 * * *', 'select public.dois_fatores_limpar()');
+  end if;
+end $$;
 
 -- ---------- A trava: todas as permissões passam a exigir a verificação do dia ----------
 create or replace function public.eh_admin() returns boolean

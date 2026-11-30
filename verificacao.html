@@ -7,12 +7,13 @@
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/css/style.css?v=202611292140">
+<link rel="stylesheet" href="assets/css/style.css?v=202611292149">
 <link rel="icon" href="assets/img/favicon.png">
 </head>
 <body>
 <!-- Verificação em duas etapas (SQL 195): todo dia, no primeiro acesso, o sistema manda um código de 6 dígitos
-     para o e-mail do login. Sem ele, nenhum dado aparece. Vale para este login até a meia-noite. -->
+     para o e-mail do login. Sem ele, nenhum dado aparece. Vale neste aparelho até a meia-noite (o navegador guarda
+     a "marca do aparelho" do dia: saiu e entrou de novo no mesmo aparelho → só a senha). -->
 <div class="login-pagina">
   <div class="login cartao">
     <div class="marca"><img src="assets/img/logo-nox.png" alt="NOX Performance Engineering"><span>Sistema de gestão</span></div>
@@ -33,12 +34,12 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="assets/js/supabase.js?v=202611292140"></script>
+<script src="assets/js/supabase.js?v=202611292149"></script>
 <script>
   const $ = id => document.getElementById(id);
   const msg = (t, erro) => { $('msg').textContent = t; $('msg').style.color = erro ? 'var(--erro)' : 'var(--texto-suave)'; };
   const destino = () => { const v = new URLSearchParams(location.search).get('voltar') || ''; return v && !v.includes('//') ? v : 'inicio.html'; };
-  let espera = 0, relogio = null;
+  let espera = 0, relogio = null, uid = null;
 
   const contarEspera = s => {
     espera = s; clearInterval(relogio);
@@ -60,6 +61,10 @@
   (async () => {
     const { data: { session } } = await db.auth.getSession();
     if (!session) return location.replace('index.html');
+    uid = session.user.id;
+    // mesmo aparelho, mesmo dia (ex.: voltou depois de 1 hora parado) → entra sem código
+    let marca = null; try { marca = localStorage.getItem('nox_aparelho_' + uid); } catch {}
+    if (marca && (await db.rpc('dois_fatores_lembrar', { p_aparelho: marca })).data === true) return location.replace(destino());
     const { data: st } = await db.rpc('dois_fatores_status');
     if (st?.liberado && st?.exigido) return location.replace(destino());
     enviar();
@@ -75,12 +80,13 @@
     const { data, error } = await db.rpc('dois_fatores_verificar', { p_codigo: cod });
     $('btnConfirmar').disabled = false;
     if (error || !data?.ok) { $('codigo').value = ''; $('codigo').focus(); return msg(data?.erro || 'Não foi possível conferir. Tente de novo.', true); }
+    try { if (data.aparelho) localStorage.setItem('nox_aparelho_' + uid, data.aparelho); localStorage.setItem('nox_ultima_atividade', String(Date.now())); } catch {}
     msg('Tudo certo! Entrando…');
     location.replace(destino());
   });
 
   $('linkReenviar').addEventListener('click', enviar);
-  $('linkSair').addEventListener('click', async () => { await db.auth.signOut(); location.replace('index.html'); });
+  $('linkSair').addEventListener('click', async () => { try { localStorage.removeItem('nox_ultima_atividade'); } catch {} await db.auth.signOut(); location.replace('index.html'); });
 </script>
 </body>
 </html>

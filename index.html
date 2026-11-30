@@ -6,7 +6,7 @@
 <title>Entrar · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/css/style.css?v=202611292140">
+<link rel="stylesheet" href="assets/css/style.css?v=202611292149">
 <link rel="icon" href="assets/img/favicon.png">
 </head>
 <body>
@@ -32,10 +32,13 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="assets/js/supabase.js?v=202611292140"></script>
+<script src="assets/js/supabase.js?v=202611292149"></script>
 <script>
   const msg = (t, erro) => { const m = document.getElementById('msg'); m.textContent = t; m.style.color = erro ? 'var(--erro)' : 'var(--texto-suave)'; };
   let recuperando = false;
+  // entrou agora: zera o relógio de "1 hora parado" (auth.js)
+  const entrar = () => { try { localStorage.setItem('nox_ultima_atividade', String(Date.now())); } catch {} location.href = 'inicio.html'; };
+  if (new URLSearchParams(location.search).get('inativo')) msg('Você ficou 1 hora sem usar o sistema e foi desconectado. Entre de novo.');
 
   // Link vencido ou já usado: o Supabase devolve o erro no endereço
   const erroLink = new URLSearchParams(location.hash.slice(1));
@@ -69,7 +72,7 @@
     });
     btn.disabled = false;
     if (error) return msg('E-mail ou senha incorretos.', true);
-    location.href = 'inicio.html';
+    entrar();
   });
 
   document.getElementById('linkEsqueci').addEventListener('click', async () => {
@@ -83,7 +86,7 @@
     e.preventDefault();
     const { error } = await db.auth.updateUser({ password: document.getElementById('novaSenha').value });
     if (error) return msg('Não foi possível salvar: ' + error.message, true);
-    location.href = 'inicio.html';
+    entrar();
   });
 </script>
 </body>

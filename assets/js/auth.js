@@ -14,9 +14,13 @@ async function carregarSessao() {
   const { data: { session } } = await db.auth.getSession();
   if (!session) { irTopo(RAIZ + 'index.html'); return null; }
 
-  // Verificação em duas etapas (SQL 195): sem o código do dia, vai para a tela do código
+  // Saiu por 1 hora parado (computador dormiu, aba esquecida) → login de novo
+  if (inativoDemais()) { await sairPorInatividade(); return null; }
+
+  // Verificação em duas etapas (SQL 195): sem o código do dia, tenta a marca do aparelho; senão, tela do código
   const { data: df } = await db.rpc('dois_fatores_status');
-  if (df?.exigido && !df?.liberado) { irTopo(RAIZ + 'verificacao.html'); return null; }
+  if (df?.exigido && !df?.liberado && !(await lembrarAparelho(session.user.id))) { irTopo(RAIZ + 'verificacao.html'); return null; }
+  vigiarInatividade();
 
   const [{ data: usuario }, { data: perms, error }] = await Promise.all([
     db.from('usuarios').select('id, nome, email, perfil_id, ativo, perfis(nome)').eq('id', session.user.id).maybeSingle(),
@@ -46,7 +50,38 @@ async function carregarSessao() {
   };
 }
 
+// ---------- Verificação em duas etapas: marca do aparelho (vale só no dia em que o código foi acertado) ----------
+const chaveAparelho = uid => 'nox_aparelho_' + uid;
+async function lembrarAparelho(uid) {
+  let marca = null; try { marca = localStorage.getItem(chaveAparelho(uid)); } catch {}
+  if (!marca) return false;
+  const { data } = await db.rpc('dois_fatores_lembrar', { p_aparelho: marca });
+  return data === true;
+}
+
+// ---------- Saída automática depois de 1 hora sem usar o sistema ----------
+// A última atividade fica no navegador (compartilhada entre a casca e as telas abertas nas abas).
+const INATIVO_MIN = 60, CHAVE_ATIV = 'nox_ultima_atividade';
+const ultimaAtividade = () => { try { return Number(localStorage.getItem(CHAVE_ATIV)) || 0; } catch { return 0; } };
+const marcarAtividade = () => { try { localStorage.setItem(CHAVE_ATIV, String(Date.now())); } catch {} };
+const inativoDemais = () => { const u = ultimaAtividade(); return u > 0 && Date.now() - u > INATIVO_MIN * 60000; };
+async function sairPorInatividade() {
+  try { localStorage.removeItem(CHAVE_ATIV); } catch {}
+  await db.auth.signOut();
+  irTopo(RAIZ + 'index.html?inativo=1');
+}
+let vigiando = false;
+function vigiarInatividade() {
+  if (vigiando) return; vigiando = true;
+  marcarAtividade();
+  let ult = 0;
+  const ativo = () => { const t = Date.now(); if (t - ult > 20000) { ult = t; marcarAtividade(); } };
+  ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'wheel'].forEach(ev => addEventListener(ev, ativo, { passive: true, capture: true }));
+  if (!EMBUTIDO) setInterval(() => { if (inativoDemais()) sairPorInatividade(); }, 60000);   // a casca confere a cada minuto
+}
+
 async function sair() {
+  try { localStorage.removeItem(CHAVE_ATIV); } catch {}
   await db.auth.signOut();
   irTopo(RAIZ + 'index.html');
 }
