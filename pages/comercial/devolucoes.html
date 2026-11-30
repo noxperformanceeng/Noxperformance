@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Devoluções · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611301440">
+<style>
+  tbody tr { cursor: pointer; }
+  .conta { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 4px; color: #333; background: #f5c400; white-space: nowrap; }
+  .conta.shopee { background: #ee4d2d; color: #fff; } .conta.manual { background: var(--fundo); color: var(--texto-suave); border: 1px solid var(--linha); }
+  .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 14px; font-size: 13px; }
+  .grade div span { display: block; font-size: 10.5px; color: var(--texto-suave); text-transform: uppercase; letter-spacing: .02em; }
+  .bloco { border-top: 1px solid var(--linha); margin-top: 12px; padding-top: 10px; }
+  .bloco h4 { margin: 0 0 8px; font-size: 12px; color: var(--texto-suave); text-transform: uppercase; letter-spacing: .03em; }
+  .hist { font-size: 12.5px; margin: 0; padding-left: 16px; max-height: 180px; overflow: auto; } .hist small { color: var(--texto-suave); }
+  .acoes { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-top: 12px; }
+  .form-conf { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; } .form-conf .todo { grid-column: 1 / -1; }
+  .form-conf label { font-size: 11px; display: block; } .form-conf select, .form-conf input, .form-conf textarea { width: 100%; }
+</style>
+</head>
+<body data-modulo="devolucoes" data-titulo="Devoluções">
+<main id="conteudo">
+  <div class="cab-tela"><div><h1>Devoluções</h1>
+    <p class="sub">Produtos voltando do comprador: devoluções do Mercado Livre e da Shopee (chegam sozinhas, com o rastreio) e as de distribuidor ou venda direta, registradas aqui. Quando o produto chegar, marque "Chegou", confira e diga para onde ele vai.</p></div>
+    <div><button class="btn primario" type="button" id="btnNovo" hidden>+ Registrar devolução</button></div>
+  </div>
+  <div class="barra-ferr">
+    <div class="abas" id="abas"></div>
+    <div class="ferr">
+      <input id="fBusca" class="busca" type="search" placeholder="Buscar: produto, comprador, pedido, rastreio…">
+      <button class="btn fino" type="button" id="btnFiltros">Filtros<span class="nfilt" id="nFiltros"></span></button>
+      <div id="relDev"></div>
+    </div>
+  </div>
+  <div class="cartao filtros painel-filtros" hidden>
+    <div><label>Origem</label><select id="fOrigem"><option value="">Todas</option><option value="ml">Mercado Livre</option><option value="shopee">Shopee</option><option value="manual">Registrada à mão</option></select></div>
+    <div><label>Para onde volta</label><select id="fDestino"><option value="">Todas</option><option value="nox">Volta para a NOX</option><option value="ml">Depósito do ML (Full)</option></select></div>
+    <div><label>Como chegou</label><select id="fResultado"><option value="">Todos</option></select></div>
+    <div><label>Aberta de</label><input type="date" id="fDe"></div>
+    <div><label>até</label><input type="date" id="fAte"></div>
+    <div class="limpar"><button class="btn discreto fino" type="button" id="btnLimpar">Limpar filtros</button></div>
+  </div>
+  <div class="barra-lista"><span id="contagem"></span></div>
+  <div class="cartao tabela-rolagem">
+    <table>
+      <thead><tr><th>Aberta em</th><th>Origem</th><th>Pedido</th><th>Comprador</th><th>Produto</th><th>Qtd.</th><th>Motivo</th><th>Rastreio</th><th>Etapa</th><th>Conferência</th></tr></thead>
+      <tbody id="lista"><tr><td colspan="10" class="vazio">Carregando…</td></tr></tbody>
+    </table>
+  </div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/js/supabase.js?v=202611301440"></script>
+<script src="../../assets/js/ui.js?v=202611301440"></script>
+<script src="../../assets/js/auth.js?v=202611301440"></script>
+<script src="../../assets/js/layout.js?v=202611301440"></script>
+<script>
+/* =====================================================================
+   Devoluções — produto voltando do comprador
+   · ML e Shopee: o pos-venda grava a devolução e acompanha o envio de volta (aguardando envio → a caminho →
+     chegou, pelo rastreio). Daí em diante é a equipe: confere, diz como chegou e para onde vai o produto.
+   · Distribuidor / venda direta: "+ Registrar devolução".
+   · Tudo pela função devolucao_salvar (fica no histórico com nome e hora). Sem valores nesta tela.
+   · O estoque ainda não é movimentado por aqui (fica para depois do inventário).
+   ===================================================================== */
+const $ = s => document.querySelector(s);
+const ETAPAS = [{ v: 'aguardando_envio', n: 'Aguardando o envio', c: 'neutro' }, { v: 'a_caminho', n: 'A caminho', c: 'info' }, { v: 'chegou', n: 'Chegou — conferir', c: 'erro' },
+  { v: 'conferida', n: 'Conferida', c: 'ok' }, { v: 'encerrada', n: 'Encerrada', c: 'neutro' }, { v: 'cancelada', n: 'Cancelada', c: 'neutro' }];
+const RESULT = [{ v: 'bom_revenda', n: 'Bom para revenda' }, { v: 'defeito', n: 'Com defeito' }, { v: 'incompleto', n: 'Incompleto (faltando peça)' },
+  { v: 'produto_errado', n: 'Não é o produto que enviamos' }, { v: 'avariado_transporte', n: 'Avariado no transporte' }, { v: 'nao_chegou', n: 'Não chegou' }];
+const DESTINOS = [{ v: 'estoque', n: 'Volta para o estoque' }, { v: 'quarentena', n: 'Quarentena' }, { v: 'conserto', n: 'Conserto' }, { v: 'descarte', n: 'Descarte' }, { v: 'reenviar_cliente', n: 'Reenviar ao cliente' }];
+const ABAS = [{ v: 'conferir', n: 'Para conferir', t: r => r.etapa === 'chegou' }, { v: 'caminho', n: 'A caminho', t: r => r.etapa === 'a_caminho' },
+  { v: 'aguardando', n: 'Aguardando o envio', t: r => r.etapa === 'aguardando_envio' }, { v: 'feitas', n: 'Conferidas e encerradas', t: r => ['conferida', 'encerrada', 'cancelada'].includes(r.etapa) },
+  { v: '', n: 'Todas', t: () => true }];
+const SIT_ML = { label_generated: 'etiqueta gerada (comprador ainda não postou)', pending: 'aguardando', shipped: 'enviada pelo comprador', delivered: 'entregue', closed: 'encerrada',
+  cancelled: 'cancelada', expired: 'prazo encerrado', failed: 'falhou', not_delivered: 'não entregue',
+  REQUESTED: 'pedido aberto', ACCEPTED: 'aceita', CANCELLED: 'cancelada', JUDGING: 'em análise da Shopee', CLOSED: 'encerrada', PROCESSING: 'em processamento', SELLER_DISPUTE: 'contestada pela NOX' };
+const ENVIO = { ready_to_ship: 'aguardando postagem', shipped: 'em trânsito', delivered: 'entregue', not_delivered: 'não entregue', cancelled: 'cancelado' };
+const DINHEIRO = { retained: 'dinheiro retido pelo ML', refunded: 'dinheiro devolvido ao comprador', available: 'dinheiro liberado para a NOX' };
+const quando = v => v ? new Date(v).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+const semAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const nomeDe = (lista, v) => lista.find(x => x.v === v)?.n || v || '';
+const etapa = v => ETAPAS.find(e => e.v === v) || { n: v, c: 'neutro' };
+let CTX = null, DEVS = [], CANAIS = new Map(), aba = 'conferir', VIS = [], abertaId = null;
+
+function origemTag(r) {
+  if (r.origem === 'manual') return '<span class="conta manual">À mão</span>';
+  return `<span class="conta${r.origem === 'shopee' ? ' shopee' : ''}">${esc(CANAIS.get(r.canal_id)?.nome || r.origem)}</span>`;
+}
+
+async function carregar() {
+  const [ds, cv] = await Promise.all([
+    buscarTodos(() => db.from('devolucoes').select('*').order('aberta_em', { ascending: false })),
+    db.from('canais_venda').select('id, nome')
+  ]);
+  DEVS = ds; CANAIS = new Map((cv.data || []).map(x => [x.id, x]));
+  desenhar();
+  if (abertaId) { const r = DEVS.find(x => x.id === abertaId); const m = document.querySelector('.modal-fundo[data-dev]'); if (r && m) preencherModal(m, r); }
+}
+
+function filtradas(semAba = false) {
+  const b = semAc($('#fBusca').value).split(/\s+/).filter(Boolean);
+  const o = $('#fOrigem').value, d = $('#fDestino').value, res = $('#fResultado').value, de = $('#fDe').value, ate = $('#fAte').value;
+  const t = (ABAS.find(a => a.v === aba) || ABAS[4]).t;
+  const dia = r => new Date(r.aberta_em).toLocaleDateString('sv-SE');
+  return DEVS.filter(r => (semAba || t(r)) && (!o || r.origem === o) && (!d || (d === 'nox') === !!r.volta_para_nox) && (!res || r.resultado === res)
+    && (!de || dia(r) >= de) && (!ate || dia(r) <= ate)
+    && b.every(w => semAc([r.produto, r.sku, r.cliente_nome, r.pedido_numero, r.rastreio, r.motivo, r.observacao].join(' ')).includes(w)));
+}
+
+function desenhar() {
+  contarFiltros($('#conteudo'));
+  const base = filtradas(true);
+  $('#abas').innerHTML = ABAS.map(x => `<button type="button" class="aba${aba === x.v ? ' ativa' : ''}" data-aba="${x.v}">${x.n} <span class="n">${base.filter(x.t).length}</span></button>`).join('');
+  $('#abas').querySelectorAll('button').forEach(b => b.onclick = () => { aba = b.dataset.aba; desenhar(); });
+  VIS = filtradas();
+  $('#contagem').textContent = `${VIS.length} devolução(ões)`;
+  $('#lista').innerHTML = VIS.length ? VIS.map(r => `<tr data-id="${r.id}">
+      <td>${quando(r.aberta_em)}</td><td>${origemTag(r)}</td><td>${esc(r.pedido_numero || '')}</td><td>${esc(r.cliente_nome || '')}</td>
+      <td>${esc(r.produto || '')}${r.sku ? ` <small>(${esc(r.sku)})</small>` : ''}</td><td>${Number(r.quantidade)}${r.parcial ? ' <small>parcial</small>' : ''}</td>
+      <td>${esc(r.motivo || '')}</td><td>${esc(r.rastreio || '')}</td>
+      <td><span class="tg ${etapa(r.etapa).c}">${esc(etapa(r.etapa).n)}</span>${r.volta_para_nox ? '' : ' <span class="tg pc" title="Devolução de venda Full: o produto vai para o depósito do Mercado Livre">depósito ML</span>'}</td>
+      <td>${r.resultado ? esc(nomeDe(RESULT, r.resultado)) + (r.destino_produto ? ' → ' + esc(nomeDe(DESTINOS, r.destino_produto)) : '') : ''}</td></tr>`).join('')
+    : `<tr><td colspan="10" class="vazio">${aba === 'conferir' ? 'Nenhuma devolução esperando conferência. 👍' : 'Nenhuma devolução com esses filtros.'}</td></tr>`;
+  $('#lista').querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => abrir(Number(tr.dataset.id)));
+}
+
+async function salvar(id, dados, msg) {
+  const { error } = await db.rpc('devolucao_salvar', { p_id: id, p_dados: dados });
+  if (error) { aviso(error.message, true); return false; }
+  aviso(msg || 'Salvo'); return true;
+}
+
+function abrir(id) {
+  const r = DEVS.find(x => x.id === id); if (!r) return;
+  abertaId = id;
+  const m = abrirModal('<div id="corpoDev"></div>');
+  m.dataset.dev = id; m.querySelector('.modal').style.maxWidth = '760px';
+  const obs = new MutationObserver(() => { if (!m.isConnected) { abertaId = null; obs.disconnect(); } }); obs.observe(document.body, { childList: true });
+  preencherModal(m, r);
+}
+
+async function preencherModal(m, r) {
+  const { data: hist } = await db.from('pos_venda_historico').select('*').eq('devolucao_id', r.id).order('criado_em', { ascending: false }).limit(200);
+  const pode = CTX.pode('devolucoes', 'alterar'), aberta = !['conferida', 'encerrada', 'cancelada'].includes(r.etapa);
+  const conf = pode && r.etapa !== 'cancelada' && (r.volta_para_nox || r.origem === 'manual');
+  // guarda o que já estava escolhido/digitado quando a tela se atualiza sozinha
+  const atual = id => m.querySelector('#' + id)?.value;
+  const vRes = atual('dRes') ?? r.resultado ?? '', vDest = atual('dDest') ?? r.destino_produto ?? '', vObs = atual('dObs') ?? r.observacao ?? '', vNota = atual('dNota') ?? '', vRast = atual('dRast') ?? r.rastreio ?? '';
+  m.querySelector('#corpoDev').innerHTML = `<h2 style="margin:0 0 4px">${esc(r.produto || 'Devolução')}</h2>
+    <div style="margin-bottom:10px">${origemTag(r)} <span class="tg ${etapa(r.etapa).c}">${esc(etapa(r.etapa).n)}</span>
+      ${r.volta_para_nox ? '' : '<span class="tg pc">Venda Full: o produto vai para o depósito do Mercado Livre, não para a NOX</span>'}</div>
+    <div class="grade">
+      <div><span>Comprador</span>${esc(r.cliente_nome || '—')}</div>
+      <div><span>Pedido</span>${esc(r.pedido_numero || '—')}</div>
+      <div><span>Produto</span>${esc(r.produto || '—')}${r.sku ? ` <small>(${esc(r.sku)})</small>` : ''} · ${Number(r.quantidade)} un.${r.parcial ? ' (parcial)' : ''}</div>
+      <div><span>Motivo</span>${esc(r.motivo || '—')}</div>
+      ${r.origem !== 'manual' ? `<div><span>Situação no marketplace</span>${esc(SIT_ML[r.situacao_externa] || r.situacao_externa || '—')}${r.envio_situacao ? ` · envio ${esc(ENVIO[r.envio_situacao] || r.envio_situacao)}` : ''}</div>` : ''}
+      ${r.dinheiro ? `<div><span>Dinheiro</span>${esc(DINHEIRO[r.dinheiro] || r.dinheiro)}</div>` : ''}
+      <div><span>Rastreio</span>${r.origem === 'manual' && pode ? `<input id="dRast" value="${esc(vRast)}" style="width:100%">` : esc(r.rastreio || '—')}</div>
+      ${r.prazo_envio ? `<div><span>Comprador posta até</span>${quando(r.prazo_envio)}</div>` : ''}
+      <div><span>Aberta em</span>${quando(r.aberta_em)}</div>
+      ${r.chegou_em ? `<div><span>Chegou</span>${quando(r.chegou_em)}${r.recebida_por_nome ? ' · ' + esc(r.recebida_por_nome) : ''}</div>` : ''}
+      ${r.conferida_em ? `<div><span>Conferida</span>${quando(r.conferida_em)}${r.conferida_por_nome ? ' · ' + esc(r.conferida_por_nome) : ''}</div>` : ''}
+      ${r.reclamacao_id && CTX.pode('reclamacoes') ? `<div><span>Reclamação</span><a href="reclamacoes.html?id=${encodeURIComponent(r.reclamacao_id)}">abrir a reclamação</a></div>` : ''}
+    </div>
+    ${conf ? `<div class="bloco"><h4>Conferência</h4><div class="form-conf">
+      <div><label>Como o produto chegou</label><select id="dRes"><option value="">—</option>${RESULT.map(o => `<option value="${o.v}"${o.v === vRes ? ' selected' : ''}>${o.n}</option>`).join('')}</select></div>
+      <div><label>Para onde vai</label><select id="dDest"><option value="">—</option>${DESTINOS.map(o => `<option value="${o.v}"${o.v === vDest ? ' selected' : ''}>${o.n}</option>`).join('')}</select></div>
+      <div class="todo"><label>Observação</label><textarea id="dObs" rows="2">${esc(vObs)}</textarea></div></div></div>` : ''}
+    <div class="bloco"><h4>Histórico</h4>
+      ${pode ? `<div style="display:flex;gap:6px;margin-bottom:8px"><input id="dNota" style="flex:1" maxlength="500" placeholder="Anotação" value="${esc(vNota)}"><button class="btn fino" type="button" id="dAnotar">Anotar</button></div>` : ''}
+      <ul class="hist">${(hist || []).map(h => `<li>${esc(h.texto)} <small>· ${esc(h.usuario_nome || '')} · ${quando(h.criado_em)}</small></li>`).join('') || '<li><small>Nada ainda.</small></li>'}</ul></div>
+    <div class="acoes">
+      <button class="btn discreto" type="button" id="dFechar">Fechar</button>
+      ${pode && ['aguardando_envio', 'a_caminho'].includes(r.etapa) && (r.volta_para_nox || r.origem === 'manual') ? '<button class="btn" type="button" id="dChegou">Chegou na NOX</button>' : ''}
+      ${pode && aberta ? '<button class="btn discreto" type="button" id="dEncerrar" title="Sem conferência: ex.: comprador desistiu de devolver, ou foi para o depósito do ML">Encerrar</button>' : ''}
+      ${conf ? `<button class="btn primario" type="button" id="dConferir">${r.etapa === 'conferida' ? 'Salvar conferência' : 'Conferir'}</button>` : ''}
+    </div>`;
+  const q = s => m.querySelector(s);
+  q('#dFechar').onclick = () => m.remove();
+  if (!pode) return;
+  const comuns = () => ({ ...(q('#dObs') ? { observacao: q('#dObs').value } : {}), ...(q('#dRast') ? { rastreio: q('#dRast').value } : {}) });
+  q('#dAnotar').onclick = async () => { const t = q('#dNota').value.trim(); if (!t) return aviso('Escreva a anotação', true);
+    if (await salvar(r.id, { nota: t }, 'Anotado')) q('#dNota').value = ''; };
+  if (q('#dChegou')) q('#dChegou').onclick = () => salvar(r.id, { ...comuns(), etapa: 'chegou' }, 'Marcada como chegou');
+  if (q('#dEncerrar')) q('#dEncerrar').onclick = async () => {
+    const motivo = prompt('Por que encerrar sem conferir? (fica no histórico)'); if (motivo === null) return;
+    if (await salvar(r.id, { ...comuns(), etapa: 'encerrada', nota: motivo ? 'Encerrada: ' + motivo : '' }, 'Encerrada')) m.remove();
+  };
+  if (q('#dConferir')) q('#dConferir').onclick = async () => {
+    if (!q('#dRes').value || !q('#dDest').value) return aviso('Diga como o produto chegou e para onde ele vai', true);
+    if (await salvar(r.id, { ...comuns(), etapa: 'conferida', resultado: q('#dRes').value, destino_produto: q('#dDest').value }, 'Conferência salva')) m.remove();
+  };
+}
+
+function novo() {
+  const m = abrirModal(`<h2 style="margin:0 0 10px">Registrar devolução</h2>
+    <p class="sub" style="margin-top:0">Para distribuidor e venda direta. As do Mercado Livre e da Shopee chegam sozinhas.</p>
+    <div class="form-conf">
+      <div><label>Pedido (PV-…, ORC-… ou nº)</label><input id="nPed"></div>
+      <div><label>Cliente</label><input id="nCli"></div>
+      <div class="todo"><label>Produto *</label><input id="nProd"></div>
+      <div><label>Código (SKU)</label><input id="nSku"></div>
+      <div><label>Quantidade</label><input id="nQtd" type="number" min="1" value="1"></div>
+      <div class="todo"><label>Motivo *</label><input id="nMot" placeholder="Ex.: NÃO SERVIU NO CARRO, VEIO COM DEFEITO…"></div>
+      <div><label>Rastreio (se vier pelos Correios)</label><input id="nRast"></div>
+      <div><label>Etapa</label><select id="nEt"><option value="aguardando_envio">Aguardando o envio</option><option value="a_caminho">A caminho</option><option value="chegou">Já chegou na NOX</option></select></div>
+      <div class="todo"><label>Observação</label><textarea id="nObs" rows="2"></textarea></div>
+    </div>
+    <div class="acoes"><button class="btn discreto" type="button" id="nCanc">Cancelar</button><button class="btn primario" type="button" id="nSalvar">Registrar</button></div>`);
+  const q = s => m.querySelector(s);
+  q('#nCanc').onclick = () => m.remove();
+  q('#nSalvar').onclick = async () => {
+    const d = { pedido_numero: q('#nPed').value, cliente_nome: q('#nCli').value, produto: q('#nProd').value, sku: q('#nSku').value, quantidade: q('#nQtd').value,
+      motivo: q('#nMot').value, rastreio: q('#nRast').value, etapa: q('#nEt').value, observacao: q('#nObs').value };
+    if (!d.produto.trim() || !d.motivo.trim()) return aviso('Informe o produto e o motivo', true);
+    q('#nSalvar').disabled = true;
+    if (await salvar(null, d, 'Devolução registrada')) m.remove(); else q('#nSalvar').disabled = false;
+  };
+}
+
+(async () => {
+  CTX = await iniciarTela(); if (!CTX) return;
+  $('#fResultado').innerHTML += RESULT.map(o => `<option value="${o.v}">${o.n}</option>`).join('');
+  ligarBusca($('#fBusca'), desenhar);
+  ['fOrigem', 'fDestino', 'fResultado', 'fDe', 'fAte'].forEach(id => $('#' + id).addEventListener('change', desenhar));
+  ligarPainelFiltros($('#conteudo'), 'devolucoes', desenhar);
+  if (CTX.pode('devolucoes', 'criar')) { $('#btnNovo').hidden = false; $('#btnNovo').onclick = novo; }
+  botoesRelatorio('relDev', () => ({
+    arquivo: 'devolucoes', titulo: 'Devoluções',
+    colunas: ['Aberta em', 'Origem', 'Pedido', 'Comprador', 'Produto', 'SKU', 'Qtd.', 'Motivo', 'Rastreio', 'Situação no marketplace', 'Etapa', 'Chegou em', 'Como chegou', 'Destino', 'Conferida por', 'Observação'],
+    linhas: VIS.map(r => [quando(r.aberta_em), r.origem === 'manual' ? 'À mão' : (CANAIS.get(r.canal_id)?.nome || r.origem), r.pedido_numero || '', r.cliente_nome || '', r.produto || '', r.sku || '',
+      Number(r.quantidade), r.motivo || '', r.rastreio || '', SIT_ML[r.situacao_externa] || r.situacao_externa || '', etapa(r.etapa).n + (r.volta_para_nox ? '' : ' (depósito ML)'),
+      quando(r.chegou_em), nomeDe(RESULT, r.resultado), nomeDe(DESTINOS, r.destino_produto), r.conferida_por_nome || '', r.observacao || ''])
+  }));
+  window.addEventListener('aba-ativa', carregar);
+  const q = Number(new URLSearchParams(location.search).get('id'));
+  await carregar();
+  if (q) { aba = ''; desenhar(); abrir(q); }
+  else if (!filtradas().length) { aba = ['caminho', 'aguardando', ''].find(a => { aba = a; return filtradas().length; }) ?? ''; desenhar(); }
+})();
+</script>
+</body>
+</html>
