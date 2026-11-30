@@ -4,8 +4,8 @@
 --    categoria, link do anúncio, quantidade e preço; acima de R$ 500, os outros orçamentos no mesmo pedido) → Paulo ou
 --    Leila aprovam → o Elvis compra na conta NOXPEÇAS (ML1) → daí em diante é tudo automático.
 --    O pedido de aprovação é a própria OC, montada pelo sistema (fornecedor MERCADO LIVRE, Pix, pagamento antecipado);
---    o Elvis não preenche OC. Item de compra única pode ir sem cadastro (com categoria): a aprovação da diretoria vale
---    como liberação.
+--    o Elvis não preenche OC. Todo item precisa estar no cadastro: se não existir, o Elvis pede o cadastro ao
+--    almoxarifado (recado no Dashboard) e o pedido só sai depois do produto cadastrado (e aprovado pelo master).
 --  · O sistema passa a buscar as compras do ML a cada 30 minutos (e uma varredura de 45 dias por dia).
 --  · Compra feita pelo usuário operador do Elvis no ML é ligada sozinha à OC do fornecedor MERCADO LIVRE
 --    já aprovada: primeiro pelo número do anúncio (link colado no pedido); se não der, pelo mesmo valor dos produtos
@@ -428,17 +428,23 @@ end $$;
 revoke execute on function public.pc_ml_dados(bigint, text, text) from public, anon;
 grant execute on function public.pc_ml_dados(bigint, text, text) to authenticated;
 
--- Item sem cadastro no pedido do ML não precisa de liberação à parte: a aprovação da diretoria já libera
-create or replace function public.pc_avulsos_pendentes(p_id bigint)
-returns text[] language sql stable security definer set search_path = public as $$
-  select coalesce(array_agg(i.descricao order by i.id), '{}') from public.pedidos_compra_itens i, public.pedidos_compra p
-   where (select public.pode('compras')) and p.id = p_id and i.pedido_id = p_id and i.produto_id is null and i.servico_id is null
-     and not public.pc_eh_ml(p_id)
-     and not (lower(trim(i.descricao)) in (select lower(trim(x)) from jsonb_array_elements_text(coalesce(p.liberacao_avulso->'itens', '[]')) x))
-     and not exists (select 1 from public.solicitacoes_compra_itens si join public.solicitacoes_compra s on s.id = si.solicitacao_id
-                      where si.pedido_id = p_id and s.situacao = 'aprovado' and si.produto_id is null and si.servico_id is null
-                        and lower(trim(si.descricao)) = lower(trim(i.descricao)))
-$$;
+-- Comprador pede ao almoxarifado o cadastro de um produto que não existe (recado para quem é do Estoque)
+create or replace function public.pc_pedir_cadastro(p_texto text) returns integer
+language plpgsql security definer set search_path = public as $$
+declare v_n integer;
+begin
+  if not public.pode('compras', 'criar') then raise exception 'Sem permissão'; end if;
+  if coalesce(trim(p_texto), '') = '' then raise exception 'Descreva o produto'; end if;
+  insert into recados (de_id, para_id, texto, link, prazo)
+  select auth.uid(), u.id, left('Cadastrar produto para compra no Mercado Livre: ' || upper(trim(p_texto))
+         || '. Antes de cadastrar, confira se já não existe com outro nome. Depois responda aqui para o comprador.', 2000),
+         'pages/cadastros/produtos.html?novo=1', (now() at time zone 'America/Sao_Paulo')::date
+    from usuarios u where u.ativo and u.perfil_id = 'estoque' and u.id <> auth.uid();
+  get diagnostics v_n = row_count;
+  return v_n;
+end $$;
+revoke execute on function public.pc_pedir_cadastro(text) from public, anon;
+grant execute on function public.pc_pedir_cadastro(text) to authenticated;
 
 -- Cotação: ML acima do mínimo (R$ 500) não passa mais direto por ser "loja" nem por ter pagamento antecipado
 create or replace function public.pc_dispensa_cotacao(p_id bigint)

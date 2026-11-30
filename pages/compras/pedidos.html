@@ -6,7 +6,7 @@
 <title>Pedidos de compra · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611292335">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611292349">
 <style>
   .pc-alertas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
   .pc-alertas button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 8px; padding: 6px 10px; font: 500 12.5px var(--fonte); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
@@ -52,12 +52,12 @@
 <body data-modulo="compras" data-titulo="Pedidos de compra" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611292335"></script>
-<script src="../../assets/js/ui.js?v=202611292335"></script>
-<script src="../../assets/js/auth.js?v=202611292335"></script>
-<script src="../../assets/js/layout.js?v=202611292335"></script>
-<script src="../../assets/js/destino-estoque.js?v=202611292335"></script>
-<script src="../../assets/js/cadastro.js?v=202611292335"></script>
+<script src="../../assets/js/supabase.js?v=202611292349"></script>
+<script src="../../assets/js/ui.js?v=202611292349"></script>
+<script src="../../assets/js/auth.js?v=202611292349"></script>
+<script src="../../assets/js/layout.js?v=202611292349"></script>
+<script src="../../assets/js/destino-estoque.js?v=202611292349"></script>
+<script src="../../assets/js/cadastro.js?v=202611292349"></script>
 <script>
 /* =====================================================================
    Pedidos de compra
@@ -105,7 +105,7 @@ const usu = id => USU.find(u => u.id === id)?.nome || '';
 const sit = v => SIT.find(s => s.v === v) || { n: v, cor: 'neutro' };
 const norm = t => String(t || '').trim().toLowerCase();
 // itens sem cadastro ainda não liberados pelo administrador (bloqueiam o envio para aprovação)
-const avulsosPendentes = r => ehML(r) ? [] : (ex.itens?.[r.id] || []).filter(i => !i.produto_id && !i.servico_id && !((r.liberacao_avulso?.itens) || []).map(norm).includes(norm(i.descricao)));
+const avulsosPendentes = r => (ex.itens?.[r.id] || []).filter(i => !i.produto_id && !i.servico_id && !((r.liberacao_avulso?.itens) || []).map(norm).includes(norm(i.descricao)));
 const possoLiberar = () => CTX.admin || ACOES.has('compras.liberar_avulso');
 /* ---------- Mercado Livre: a compra do comprador (conta NOXPEÇAS) se liga sozinha à OC aprovada ---------- */
 let ML = {}, ML_SEM_OC = [];
@@ -1310,19 +1310,38 @@ function parecidos(txt) {
   return PRODS.filter(p => p.situacao === 'ativo').map(p => { const pw = new Set(palavras(p.descricao)); return { p, n: ws.filter(w => pw.has(w)).length }; })
     .filter(x => x.n >= Math.min(2, ws.length)).sort((a, b) => b.n - a.n).slice(0, 4).map(x => x.p);
 }
+// Produto não existe: confere os parecidos e pede o cadastro ao almoxarifado (recado no Dashboard)
+function pedirCadastro(sugestao = '') {
+  const m = abrirModal(`<h2>Pedir cadastro ao almoxarifado</h2>
+    <div class="campo"><label>Produto (nome, medida, material, marca/modelo)</label><input id="pcdD" value="${esc(sugestao)}"></div>
+    <div id="pcdP" class="ro" style="margin:4px 0 8px"></div>
+    <div class="campo"><label>Link do anúncio (ajuda o almoxarifado a cadastrar certo)</label><input id="pcdL"></div>
+    <div class="acoes"><button class="btn" id="pcdX">Voltar</button><button class="btn primario" id="pcdS">Pedir cadastro</button></div>`);
+  const q = s => m.querySelector(s);
+  const ver = () => { const ps = parecidos(q('#pcdD').value);
+    q('#pcdP').innerHTML = ps.length ? '⚠ Confira antes, já existe parecido no cadastro: ' + ps.map(p => `<b>${esc((p.codigo || '') + ' · ' + p.descricao)}</b>`).join(' · ') : ''; };
+  q('#pcdD').addEventListener('input', ver); ver();
+  q('#pcdX').onclick = () => m.remove();
+  q('#pcdS').onclick = async () => { const d = q('#pcdD').value.trim(); if (!d) return aviso('Descreva o produto', true);
+    const { data, error } = await db.rpc('pc_pedir_cadastro', { p_texto: d + (q('#pcdL').value.trim() ? ' · ANÚNCIO: ' + q('#pcdL').value.trim() : '') });
+    if (error) return aviso('Não deu: ' + error.message, true);
+    m.remove(); aviso(data ? 'Pedido de cadastro enviado ao almoxarifado · quando cadastrarem, faça o pedido de aprovação' : 'Não há ninguém com perfil Estoque ativo para receber', !data); };
+}
 function abrirPedidoML(pre = []) {
   const fML = FORN.find(f => /^MERCADO LIVRE$/i.test((f.nome || '').trim())), pix = FORMAS.find(f => /pix/i.test(f.nome));
   if (!fML) return aviso('Cadastre o fornecedor MERCADO LIVRE antes', true);
   const emp = (EMPRESAS.find(e => /30/.test(e.nome || '')) || EMPRESAS[0])?.id;   // compras do comprador saem pela conta NOXPEÇAS (NOX 30)
-  const linha = (i = {}) => `<tr><td style="min-width:260px"><select data-k="prod">${optProds(i.produto_id || null, !i.produto_id && !!i.descricao)}</select>
-      <input data-k="desc" placeholder="Descreva o item (compra única, sem cadastro)" value="${esc(i.produto_id ? '' : i.descricao || '')}" style="margin-top:3px;${i.produto_id || !i.descricao ? 'display:none' : ''}"><div data-k="dup" class="ro"></div></td>
+  // só produto do cadastro (sem "item sem cadastro"): não achou → pede o cadastro ao almoxarifado
+  const linha = (i = {}) => `<tr><td style="min-width:260px"><select data-k="prod">${optProds(i.produto_id || null).replace(/<option value="avulso"[^]*?<\/option>/, '')}</select>
+      ${!i.produto_id && i.descricao ? `<div class="ro">Pedido na solicitação: <b>${esc(i.descricao)}</b> · escolha o produto do cadastro</div>` : ''}
+      <div class="ro"><a href="#" data-pedircad="${esc(i.produto_id ? '' : i.descricao || '')}" style="color:var(--destaque-texto)">Não achou no cadastro? Pedir cadastro ao almoxarifado</a></div></td>
     <td style="min-width:170px"><select data-k="cat">${optCats(i.produto_id ? prod(i.produto_id)?.categoria_financeira_id : null)}</select></td>
     <td style="width:80px"><input data-k="qtd" inputmode="decimal" value="${num(i.quantidade || 1)}"></td>
     <td style="width:100px"><input data-k="vu" inputmode="decimal" placeholder="0,00"></td>
     <td style="width:22px"><button type="button" class="rm" title="Remover">×</button></td></tr>`;
   const sols = [...new Map(pre.filter(i => i.sol).map(i => [i.solicitacao_id, i])).values()];
   const m = abrirModal(`<h2>Pedido de aprovação · Mercado Livre</h2>
-    <p class="sub" style="margin:0 0 8px">Escolha o produto do cadastro (a categoria vem sozinha), cole o link do anúncio e o preço. Vai direto para a aprovação do Paulo ou da Leila. Depois de aprovado, compre na conta <b>NOXPEÇAS</b>: a OC, o Pix no Contas a pagar e a entrega se acompanham sozinhos.</p>
+    <p class="sub" style="margin:0 0 8px">Escolha o produto do cadastro (a categoria vem sozinha; se não existir, peça o cadastro ao almoxarifado), cole o link do anúncio e o preço. Vai direto para a aprovação do Paulo ou da Leila. Depois de aprovado, compre na conta <b>NOXPEÇAS</b>: a OC, o Pix no Contas a pagar e a entrega se acompanham sozinhos.</p>
     ${sols.length ? `<div class="aviso-box">Solicitação: ${esc(sols.map(i => i.sol.numero + (i.sol.justificativa ? ' · ' + i.sol.justificativa : '')).join(' | '))}</div>` : ''}
     <div class="campo"><label>Link do anúncio no Mercado Livre <span class="obrig">*</span></label><input id="mlL" placeholder="https://produto.mercadolivre.com.br/MLB-..."></div>
     <div class="sub-ed" id="mlItens"><table><thead><tr><th>Produto</th><th>Categoria</th><th>Qtd</th><th>Preço un. (R$)</th><th></th></tr></thead>
@@ -1337,23 +1356,17 @@ function abrirPedidoML(pre = []) {
     <div class="acoes"><button class="btn" id="mlX">Cancelar</button><button class="btn primario" id="mlS">Enviar para aprovação</button></div>`);
   m.querySelector('.modal').style.maxWidth = '900px';
   const q = s => m.querySelector(s), tb = q('#mlItens tbody');
-  const itens = () => [...tb.querySelectorAll('tr')].map(tr => { const v = tr.querySelector('[data-k=prod]').value, pid = Number(v) || null;
-    return { tr, produto_id: pid, avulso: v === 'avulso', descricao: pid ? prod(pid)?.descricao : tr.querySelector('[data-k=desc]').value.trim().toUpperCase(),
-      unidade: pid ? (prod(pid)?.unidade_compra || prod(pid)?.unidade) : 'UN', categoria_financeira_id: Number(tr.querySelector('[data-k=cat]').value) || null,
+  const itens = () => [...tb.querySelectorAll('tr')].map(tr => { const pid = Number(tr.querySelector('[data-k=prod]').value) || null;
+    return { tr, produto_id: pid, descricao: prod(pid)?.descricao || '', unidade: prod(pid)?.unidade_compra || prod(pid)?.unidade || 'UN', categoria_financeira_id: Number(tr.querySelector('[data-k=cat]').value) || null,
       quantidade: lerNumero(tr.querySelector('[data-k=qtd]').value) || 0, valor_unitario: lerNumero(tr.querySelector('[data-k=vu]').value) || 0 }; });
   const total = () => itens().reduce((s, i) => s + i.quantidade * i.valor_unitario, 0) + (lerNumero(q('#mlF').value) || 0);
   const atualizar = () => { const t = total(); q('#mlTot').innerHTML = `<span>Total <b>${reais(t)}</b></span>`; q('#mlOutBox').style.display = t >= 500 ? '' : 'none'; };
-  const aoProduto = tr => { const v = tr.querySelector('[data-k=prod]').value, p = prod(Number(v)), d = tr.querySelector('[data-k=desc]');
-    d.style.display = v === 'avulso' ? '' : 'none'; tr.querySelector('[data-k=dup]').innerHTML = '';
-    if (p?.categoria_financeira_id) tr.querySelector('[data-k=cat]').value = p.categoria_financeira_id; };
-  const aoDescrever = tr => { const box = tr.querySelector('[data-k=dup]'), ps = parecidos(tr.querySelector('[data-k=desc]').value);
-    box.innerHTML = ps.length ? '⚠ Já existe no cadastro? ' + ps.map(p => `<a href="#" data-usar="${p.id}" style="color:var(--destaque-texto)">${esc((p.codigo || '') + ' · ' + p.descricao)}</a>`).join(' · ') : ''; };
+  const aoProduto = tr => { const p = prod(Number(tr.querySelector('[data-k=prod]').value)); if (p?.categoria_financeira_id) tr.querySelector('[data-k=cat]').value = p.categoria_financeira_id; };
   tb.addEventListener('change', e => { const tr = e.target.closest('tr'); if (e.target.dataset.k === 'prod') aoProduto(tr); atualizar(); });
-  tb.addEventListener('input', e => { if (e.target.dataset.k === 'desc') aoDescrever(e.target.closest('tr')); atualizar(); });
-  tb.addEventListener('click', e => { const a = e.target.closest('[data-usar]'), tr = e.target.closest('tr');
-    if (a) { e.preventDefault(); tr.querySelector('[data-k=prod]').value = a.dataset.usar; aoProduto(tr); atualizar(); }
+  tb.addEventListener('input', atualizar);
+  tb.addEventListener('click', e => { const tr = e.target.closest('tr'), pc = e.target.closest('[data-pedircad]');
+    if (pc) { e.preventDefault(); pedirCadastro(pc.dataset.pedircad); }
     if (e.target.classList.contains('rm')) { tr.remove(); atualizar(); } });
-  tb.querySelectorAll('tr').forEach(tr => { if (tr.querySelector('[data-k=desc]').value) aoDescrever(tr); });
   q('#mlF').addEventListener('input', atualizar);
   q('#mlAdd').onclick = () => { tb.insertAdjacentHTML('beforeend', linha()); };
   q('#mlX').onclick = () => m.remove();
@@ -1362,8 +1375,7 @@ function abrirPedidoML(pre = []) {
     const link = q('#mlL').value.trim(), its = itens(), t = total();
     if (!/mercadoli[vb]re|MLB/i.test(link)) return aviso('Cole o link do anúncio do Mercado Livre', true);
     if (!its.length) return aviso('Inclua o item', true);
-    if (its.some(i => !i.produto_id && !i.avulso)) return aviso('Escolha o produto do cadastro (ou "item sem cadastro")', true);
-    if (its.some(i => i.avulso && !i.descricao)) return aviso('Descreva o item sem cadastro', true);
+    if (its.some(i => !i.produto_id)) return aviso('Escolha o produto do cadastro. Se não existir, use "Pedir cadastro ao almoxarifado" e faça o pedido depois do cadastro', true);
     if (its.some(i => !i.categoria_financeira_id)) return aviso('Escolha a categoria de todos os itens', true);
     if (its.some(i => !(i.quantidade > 0) || !(i.valor_unitario > 0))) return aviso('Informe quantidade e preço de todos os itens', true);
     if (t >= 500 && !q('#mlOut').value.trim()) return aviso('Acima de R$ 500: informe os outros orçamentos', true);
@@ -1372,7 +1384,7 @@ function abrirPedidoML(pre = []) {
     const { data: id, error } = await db.rpc('pedido_compra_salvar', { p_pedido: { empresa_id: emp, fornecedor_id: fML.id, forma_pagamento_id: pix?.id || null,
         pagamento_antecipado: true, frete: lerNumero(q('#mlF').value) || 0, data_pedido: hojeISO(),
         observacoes_internas: ['PEDIDO DE APROVAÇÃO · MERCADO LIVRE', obs].filter(Boolean).join(' · ') },
-      p_itens: its.map(({ tr, avulso, ...i }) => i) });
+      p_itens: its.map(({ tr, ...i }) => i) });
     if (error) { q('#mlS').disabled = false; return aviso('Não salvou: ' + error.message, true); }
     const e2 = (await db.rpc('pc_ml_dados', { p_id: id, p_link: link, p_outros: q('#mlOut').value })).error;
     for (const s of sols) await db.rpc('pedido_compra_vincular_solicitacao', { p_pedido: id, p_solicitacao: s.solicitacao_id, p_itens: pre.filter(i => i.solicitacao_id === s.solicitacao_id).map(i => i.id) });
