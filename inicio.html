@@ -6,7 +6,7 @@
 <title>NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/css/style.css?v=202611300028">
+<link rel="stylesheet" href="assets/css/style.css?v=202611300036">
 </head>
 <body data-modulo="" data-titulo="Dashboard" data-shell="sim">
 <main id="conteudo" class="painel" aria-live="polite">
@@ -26,10 +26,11 @@
   <h2 class="area-sub" id="tEmpresa">Visão da empresa</h2>
   <section class="kpis" id="kpis" aria-label="Indicadores principais"></section>
   <section class="fin" id="fin" aria-label="Números da empresa" hidden>
+    <h2 class="area-sub">Vendas do mês por canal <small id="canPer"></small></h2>
+    <div class="can-tiles" id="gCan"></div>
     <div class="fin-grade">
-      <section class="bloco fin-larga" aria-labelledby="tFat"><div class="bloco-cab"><h2 id="tFat">Faturamento · últimos 12 meses</h2><a href="pages/comercial/pedidos-venda.html">Pedidos</a></div><div id="gFat" class="graf"></div></section>
-      <section class="bloco" aria-labelledby="tPag"><div class="bloco-cab"><h2 id="tPag">Contas a pagar · próximas 8 semanas</h2><a href="pages/financeiro/contas-pagar.html">Contas a pagar</a></div><div id="rPag" class="fin-resumo"></div><div id="gPag" class="graf"></div></section>
-      <section class="bloco" aria-labelledby="tCan2"><div class="bloco-cab"><h2 id="tCan2">Faturamento do mês por canal</h2></div><div id="gCan"></div></section>
+      <section class="bloco fin-larga" aria-labelledby="tFat"><div class="bloco-cab"><h2 id="tFat">Faturamento por canal · últimos 12 meses</h2><a href="pages/comercial/pedidos-venda.html">Pedidos</a></div><div id="lFat" class="graf-legenda"></div><div id="gFat" class="graf"></div></section>
+      <section class="bloco fin-larga" aria-labelledby="tPag"><div class="bloco-cab"><h2 id="tPag">Contas a pagar · próximas 8 semanas</h2><a href="pages/financeiro/contas-pagar.html">Contas a pagar</a></div><div id="rPag" class="fin-resumo"></div><div id="gPag" class="graf"></div></section>
       <section class="bloco fin-larga" aria-labelledby="tDre"><div class="bloco-cab"><h2 id="tDre">DRE · resultado por mês</h2><span class="bloco-sub" id="dreNota"></span></div><div id="dre" class="dre-caixa"></div></section>
     </div>
   </section>
@@ -51,10 +52,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="assets/js/supabase.js?v=202611300028"></script>
-<script src="assets/js/ui.js?v=202611300028"></script>
-<script src="assets/js/auth.js?v=202611300028"></script>
-<script src="assets/js/layout.js?v=202611300028"></script>
+<script src="assets/js/supabase.js?v=202611300036"></script>
+<script src="assets/js/ui.js?v=202611300036"></script>
+<script src="assets/js/auth.js?v=202611300036"></script>
+<script src="assets/js/layout.js?v=202611300036"></script>
 <script>
 /* Visão do gestor — todos os números vêm de public.painel_gestor() (um bloco por permissão). */
 const reais = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -260,6 +261,9 @@ async function desenharFavoritos() {
 
 /* ---------- Números da empresa (só administrador): gráficos e DRE — dados de public.painel_financeiro() ---------- */
 const COR_SERIE = '#257de0', COR_VENCIDO = '#b91c1c';   // série única (azul) e "vencido" (status, sempre com rótulo)
+// Cor de cada canal de venda (pelo id do canal: a cor segue o canal mesmo filtrando a empresa). Paleta validada (dataviz).
+const COR_CANAL = { 1: '#257de0', 2: '#f47230', 3: '#00b894', 4: '#f2a600', 5: '#ee7fac', 0: '#8a8f98' };
+const nomeCanal = n => n === 'Venda direta' ? 'Venda direta (avulsas)' : n;
 const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const mesCurto = m => MES[Number(String(m).slice(5, 7)) - 1] + '/' + String(m).slice(2, 4);
 const reaisInt = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
@@ -279,9 +283,15 @@ function barras(el, itens) {
   const grade = [0, topo / 2, topo].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="g-grade"/><text x="${L - 6}" y="${y(v) + 4}" class="g-eixo" text-anchor="end">${esc(reaisCurto(v))}</text>`).join('');
   const marcas = itens.map((it, k) => {
     const x = L + k * larg + (larg - bw) / 2, yt = y(it.v), h = Math.max(0, y(0) - yt), r = Math.min(rx, h);
-    const d = h <= 0 ? '' : `M${x},${y(0)}V${yt + r}Q${x},${yt} ${x + r},${yt}H${x + bw - r}Q${x + bw},${yt} ${x + bw},${yt + r}V${y(0)}Z`;
+    const topoR = (y0, y1, cor, arred) => { const hh = y0 - y1, rr = arred ? Math.min(rx, hh) : 0; if (hh <= 0) return '';
+      return `<path d="M${x},${y0}V${y1 + rr}Q${x},${y1} ${x + rr},${y1}H${x + bw - rr}Q${x + bw},${y1} ${x + bw},${y1 + rr}V${y0}Z" fill="${cor}"/>`; };
+    let fig = '';
+    if (it.partes) {   // empilhado, de baixo para cima, com 2px de folga entre as partes
+      let acc = 0; const ps = it.partes.filter(q => q.v > 0);
+      ps.forEach((q, j) => { const y0 = y(acc) - (j ? 1 : 0), y1 = y(acc + q.v) + (j < ps.length - 1 ? 1 : 0); acc += q.v; fig += topoR(y0, y1, q.cor, j === ps.length - 1); });
+    } else fig = h > 0 ? topoR(y(0), yt, it.cor || COR_SERIE, true) : '';
     return `<g class="g-col" data-k="${k}"><rect x="${L + k * larg}" y="${T}" width="${larg}" height="${H - T - B}" class="g-alvo"/>
-      ${d ? `<path d="${d}" fill="${it.cor || COR_SERIE}"/>` : ''}
+      ${fig}
       ${it.rotulo ? `<text x="${x + bw / 2}" y="${yt - 5}" class="g-valor" text-anchor="middle">${esc(reaisCurto(it.v))}</text>` : ''}
       <text x="${x + bw / 2}" y="${H - 8}" class="g-eixo" text-anchor="middle">${esc(it.rot)}</text></g>`;
   }).join('');
@@ -303,9 +313,14 @@ function desenharFinanceiro(res) {
   const f = res.data, hoje = f.hoje, mesAtual = String(hoje).slice(0, 7);
   // Faturamento 12 meses
   const fat = f.faturamento || [], maxFat = Math.max(...fat.map(m => Number(m.total)));
-  barras($('gFat'), fat.map((m, k) => { const v = Number(m.total), atual = String(m.m).slice(0, 7) === mesAtual;
-    return { rot: mesCurto(m.m) + (atual ? '*' : ''), v, rotulo: k === fat.length - 1 || v === maxFat,
-      dica: `<b>${mesCurto(m.m)}${atual ? ' (até hoje)' : ''}</b><br>${reais(v)}<br>${plural(Number(m.qtd), 'pedido')}${m.qtd ? ' · ticket médio ' + reais(v / m.qtd) : ''}` }; }));
+  const nomes = {}; (f.canais || []).forEach(c => { nomes[c.id] = nomeCanal(c.nome); });
+  const porMes = {}; (f.fat_canal || []).forEach(x => { (porMes[String(x.m).slice(0, 7)] ||= []).push(x); });
+  const ids = [...new Set((f.fat_canal || []).map(x => Number(x.id)))].sort((a, b) => (a || 99) - (b || 99));
+  $('lFat').innerHTML = ids.map(id => `<span><span class="leg-cor" style="background:${COR_CANAL[id] || COR_CANAL[0]}"></span>${esc(nomes[id] || 'Canal ' + id)}</span>`).join('');
+  barras($('gFat'), fat.map((m, k) => { const v = Number(m.total), mk = String(m.m).slice(0, 7), atual = mk === mesAtual;
+    const ps = ids.map(id => { const x = (porMes[mk] || []).find(y => Number(y.id) === id); return { id, v: Number(x?.total || 0), qtd: Number(x?.qtd || 0), cor: COR_CANAL[id] || COR_CANAL[0] }; });
+    return { rot: mesCurto(m.m) + (atual ? '*' : ''), v, rotulo: k === fat.length - 1 || v === maxFat, partes: ps,
+      dica: `<b>${mesCurto(m.m)}${atual ? ' (até hoje)' : ''} · ${reais(v)}</b>` + ps.filter(q => q.v).slice().reverse().map(q => `<br><i class="dica-cor" style="background:${q.cor}"></i>${esc(nomes[q.id] || 'Canal ' + q.id)}: ${reaisCurto(q.v)} · ${plural(q.qtd, 'pedido')}`).join('') }; }));
   // Contas a pagar
   const pg = f.pagar || {};
   $('rPag').innerHTML = [['Vencidas', pg.vencido, pg.qtd_vencido, 'neg'], ['Vencem hoje', pg.hoje], ['Próximos 7 dias', pg.d7, pg.qtd_d7], ['Próximos 30 dias', pg.d30, pg.qtd_d30]]
@@ -315,10 +330,14 @@ function desenharFinanceiro(res) {
     ...(pg.semanas || []).map((s, k) => ({ rot: k === 0 ? 'esta sem.' : dm(s.de), v: Number(s.valor), rotulo: k === 0,
       dica: `<b>${dm(s.de)} a ${dm(s.ate)}</b><br>${reais(s.valor)}` }))]);
   // Canais do mês
-  const can = f.canais || [], maxCan = Math.max(1, ...can.map(c => Number(c.total))), totCan = can.reduce((t, c) => t + Number(c.total), 0);
-  $('gCan').innerHTML = can.length ? can.map(c => `<div class="hb" title="${esc(c.nome)}: ${reais(c.total)} · ${plural(Number(c.qtd), 'pedido')}">
-      <span class="hb-nome">${esc(c.nome)}</span><span class="hb-trilho"><span class="hb-barra" style="width:${(Number(c.total) / maxCan * 100).toFixed(1)}%;background:${COR_SERIE}"></span></span>
-      <span class="hb-valor">${reaisCurto(c.total)} <small>${(Number(c.total) / (totCan || 1) * 100).toFixed(0)}%</small></span></div>`).join('')
+  const can = (f.canais || []).slice().sort((a, b) => (a.id || 99) - (b.id || 99)), totCan = can.reduce((t, c) => t + Number(c.total), 0);
+  const dHoje = Number(String(hoje).slice(8, 10));
+  $('canPer').textContent = `· 01 a ${String(dHoje).padStart(2, '0')}/${String(hoje).slice(5, 7)}, comparado com o mesmo período do mês anterior`;
+  $('gCan').innerHTML = can.length ? can.map(c => { const v = Number(c.total), a = Number(c.total_ant), q = Number(c.qtd), vr = a > 0 ? (v - a) / a * 100 : null;
+    return `<a class="kpi can-tile" href="pages/comercial/pedidos-venda.html" style="--cor:${COR_CANAL[c.id] || COR_CANAL[0]}">
+      <div class="kpi-tit"><i class="can-cor"></i>${esc(nomeCanal(c.nome))}</div><div class="kpi-valor">${reaisCurto(v)}</div>
+      <div class="kpi-ctx">${plural(q, 'pedido')}${q ? ' · ticket ' + reaisCurto(v / q) : ''} · ${totCan ? (v / totCan * 100).toFixed(0) : 0}% do mês<br>${vr === null ? (a ? '' : 'sem vendas no mês anterior')
+        : `<span class="${vr >= 0 ? 'var-pos' : 'var-neg'}">${vr >= 0 ? '▲' : '▼'} ${Math.abs(vr).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</span> vs. ${reaisCurto(a)}`}</div></a>`; }).join('')
     : '<p class="bloco-sub">Sem vendas neste mês ainda.</p>';
   // DRE
   const meses = [...new Set((f.faturamento || []).map(m => String(m.m).slice(0, 10)))].filter(m => m >= String(f.dre_de)), conhecidos = new Set(DRE_LINHAS.map(l => l[1]));
