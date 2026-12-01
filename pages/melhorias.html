@@ -6,7 +6,7 @@
 <title>Melhorias e ajuste ERP · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../assets/css/style.css?v=202612011331">
+<link rel="stylesheet" href="../assets/css/style.css?v=202612011338">
 <style>
   .ml-resumo { display: flex; gap: 8px; flex-wrap: wrap; margin: -6px 0 12px; }
   .ml-resumo button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 20px; padding: 4px 12px; font: 500 12.5px var(--fonte); color: var(--texto-suave); cursor: pointer; }
@@ -40,6 +40,8 @@
   .st.descartada { color: var(--texto-suave); background: var(--fundo); }
   .pr { font-size: 11px; font-weight: 700; } .pr.p1 { color: var(--erro); } .pr.p2 { color: #b45309; } .pr.p3 { color: var(--texto-suave); }
   .interno { font-size: 11px; font-weight: 600; color: #8a6100; }
+  .restrito { font-size: 11px; font-weight: 600; color: var(--erro); }
+  .ml-form .aviso-valor { font-size: 12px; color: var(--erro); margin: 2px 0 0 24px; }
   .apoio { border: 1px solid var(--linha); background: var(--superficie); border-radius: 20px; padding: 2px 10px; font: 500 12px var(--fonte); color: var(--texto-suave); cursor: pointer; }
   .apoio.meu { border-color: #15803d; color: #15803d; background: #e7f6ec; }
   .ml-anexos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
@@ -57,7 +59,7 @@
 <body data-modulo="" data-titulo="Melhorias e ajuste ERP">
 <main id="conteudo">
   <div class="cab-tela"><div><h1>Melhorias e ajuste ERP</h1>
-    <p class="sub">O que falta, o que pode melhorar ou o que está dando erro no sistema. Peça aqui, não pelo WhatsApp: tudo que está nesta lista é lido e respondido.</p></div>
+    <p class="sub">O que falta, o que pode melhorar ou o que está dando erro no sistema. Peça aqui, não pelo WhatsApp: tudo que está nesta lista é lido e respondido. Pedido com valores da empresa fica 🔒 restrito: só o Paulo, a Leila e quem pediu veem.</p></div>
     <button type="button" class="btn primario" id="btnNova">+ Pedir melhoria</button></div>
 
   <div class="ml-resumo" id="resumo"></div>
@@ -83,7 +85,7 @@
     <div><label>Área do sistema</label><select id="fArea"><option value="">Todas</option></select></div>
     <div><label>Pedido por</label><select id="fAutor"><option value="">Todos</option><option value="eu">Só os meus</option></select></div>
     <div class="so-admin" hidden><label>Prioridade</label><select id="fPrio"><option value="">Todas</option><option value="1">Alta</option><option value="2">Média</option><option value="3">Baixa</option><option value="0">Sem prioridade</option></select></div>
-    <div class="so-admin" hidden><label>Origem</label><select id="fOrigem"><option value="">Todas</option><option value="equipe">Pedidos da equipe</option><option value="pendencias">Pendências do Paulo com o Claude</option></select></div>
+    <div class="so-admin" hidden><label>Origem</label><select id="fOrigem"><option value="">Todas</option><option value="equipe">Pedidos da equipe</option><option value="pendencias">Pendências do Paulo com o Claude</option><option value="restrita">Restritos (com valores)</option></select></div>
     <div><label>Pedido de</label><input type="date" id="fDe"></div>
     <div><label>até</label><input type="date" id="fAte"></div>
     <div class="limpar"><button class="btn discreto fino" type="button" id="btnLimpar">Limpar filtros</button></div>
@@ -92,10 +94,10 @@
   <div class="cartao ml-lista" id="lista"><div class="vazio">Carregando…</div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../assets/js/supabase.js?v=202612011331"></script>
-<script src="../assets/js/ui.js?v=202612011331"></script>
-<script src="../assets/js/auth.js?v=202612011331"></script>
-<script src="../assets/js/layout.js?v=202612011331"></script>
+<script src="../assets/js/supabase.js?v=202612011338"></script>
+<script src="../assets/js/ui.js?v=202612011338"></script>
+<script src="../assets/js/auth.js?v=202612011338"></script>
+<script src="../assets/js/layout.js?v=202612011338"></script>
 <script>
 /* Melhorias e ajuste ERP (tabelas melhorias + melhorias_apoios + melhorias_anexos; arquivos na pasta privada "melhorias").
    Qualquer pessoa com login pede; todos veem os pedidos da equipe e podem marcar "eu também".
@@ -108,7 +110,14 @@ const ORD_SIT = { fazendo: 0, nova: 1, analise: 2, feita: 3, descartada: 4 };
 const PRIO = { 1: 'Alta', 2: 'Média', 3: 'Baixa' };
 const AREAS = [...MENU.map(g => ({ slug: g.slug, nome: g.grupo })), { slug: 'geral', nome: 'Geral / outra' }];
 const nomeArea = s => AREAS.find(a => a.slug === s)?.nome || '';
-const telasArea = s => [...new Set((MENU.find(g => g.slug === s)?.itens || []).filter(i => i.arquivo).map(i => i.nome))];
+const telasArea = s => s === 'geral' ? ['Dashboard', 'Recados', 'Busca', 'Login / senha']
+  : [...new Set((MENU.find(g => g.slug === s)?.itens || []).filter(i => i.arquivo).map(i => i.nome))];
+// Valores da empresa: mesma regra do banco (melhorias_tem_valor_sensivel) — o banco é quem decide de verdade
+const RX_VALOR = /(r\$\s*-?\d|\d,\d{2}\b|\d+(\.\d+)?\s*(mil\b|milhao|milhoes|mi\b|k\b)|\d+(,\d+)?\s*%)/;
+const RX_ASSUNTO = /(faturamento|faturo|faturamos|faturou|faturaram|receita|lucro|prejuizo|margem|\bdre\b|resultado do mes|contas? a pagar|contas? a receber|fluxo de caixa|saldo|extrato|\bbancos?\b|bancari|\bitau\b|\bbtg\b|mercado pago|imposto|icms|\bdas\b|irpj|csll|\bpis\b|cofins|simples nacional|parcelamento|divida|emprestimo|salario|folha de pag|\bfolha\b|holerite|adiantamento|decimo terceiro|13o salario|pro.?labore|rescis|\bcustos?\b|precifica|markup|vendas do mes|total de vendas|vendemos|ticket medio)/;
+const temValorSensivel = t => { const x = semAcento(t || ''); return RX_VALOR.test(x) && RX_ASSUNTO.test(x); };
+const TELAS_SENSIVEIS = ['Dashboard', 'Painel do Mercado Livre', 'Painel da Shopee'];
+const areaSensivel = (area, tela) => ['financeiro', 'rh'].includes(area) || TELAS_SENSIVEIS.includes(tela);
 const dhm = d => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
 let CTX, PESSOAS = [], DADOS = [], APOIOS = [], ANEXOS = [], ABA = 'abertas', FILTRO_SIT = '';
 const MINI = {};   // miniaturas das imagens (endereço temporário) já pedidas
@@ -186,7 +195,7 @@ function filtrados() {
     if (area && (m.area || 'geral') !== area) return false;
     if (autor === 'eu' ? m.autor_id !== eu || m.origem !== 'equipe' : autor && m.autor_id !== autor) return false;
     if (prio && String(m.prioridade || 0) !== prio) return false;
-    if (orig && m.origem !== orig) return false;
+    if (orig && (orig === 'restrita' ? !m.restrita : m.origem !== orig)) return false;
     const dia = new Date(m.criado_em).toLocaleDateString('sv-SE');
     if (de && dia < de) return false;
     if (ate && dia > ate) return false;
@@ -220,13 +229,14 @@ function desenhar() {
       <input type="checkbox" class="ml-tick" ${m.situacao === 'feita' ? 'checked' : ''} ${adm ? '' : 'disabled'} title="${adm ? (m.situacao === 'feita' ? 'Desmarcar (volta para em análise)' : 'Marcar como feita') : SIT[m.situacao]}" aria-label="Feita">
       <div>
         <div class="ml-cab"><span class="tp ${m.tipo}">${TIPOS[m.tipo]}</span>${onde ? `<b>${onde}</b>` : ''}
-          ${m.prioridade ? `<span class="pr p${m.prioridade}">● prioridade ${PRIO[m.prioridade].toLowerCase()}</span>` : ''}${m.interna ? '<span class="interno" title="Só administradores veem">🔒 interno</span>' : ''}</div>
+          ${m.prioridade ? `<span class="pr p${m.prioridade}">● prioridade ${PRIO[m.prioridade].toLowerCase()}</span>` : ''}${m.interna ? '<span class="interno" title="Só administradores veem">🔒 interno</span>'
+            : m.restrita ? '<span class="restrito" title="Tem valores da empresa: só o Paulo, a Leila e quem pediu veem">🔒 valores · restrito</span>' : ''}</div>
         <p class="ml-texto" title="Clique para ver o texto inteiro">${esc(m.texto)}</p>
         ${anexosHtml(m)}
         ${m.resposta ? `<div class="ml-resp"><small>Resposta</small>${esc(m.resposta)}</div>` : ''}
         <div class="ml-pe"><span>#${m.id} · ${esc(autorTxt(m))} · ${dhm(m.criado_em)}</span>
           ${m.situacao === 'feita' && m.concluida_em ? `<span>· feita em ${dhm(m.concluida_em)}</span>` : ''}
-          ${m.interna ? '' : `<button type="button" class="apoio${meu ? ' meu' : ''}" data-apoio title="${quem ? 'Também precisam: ' + esc(quem) : 'Marque se você também precisa disso'}">👍 ${meu ? 'Você também precisa' : 'Eu também preciso'}${ap.length ? ' · ' + ap.length : ''}</button>`}</div>
+          ${m.interna || m.restrita ? '' : `<button type="button" class="apoio${meu ? ' meu' : ''}" data-apoio title="${quem ? 'Também precisam: ' + esc(quem) : 'Marque se você também precisa disso'}">👍 ${meu ? 'Você também precisa' : 'Eu também preciso'}${ap.length ? ' · ' + ap.length : ''}</button>`}</div>
       </div>
       <div class="ml-lado">
         ${adm ? `<select data-sit title="Situação">${Object.entries(SIT).map(([k, v]) => `<option value="${k}"${k === m.situacao ? ' selected' : ''}>${v}</option>`).join('')}</select>
@@ -296,6 +306,8 @@ function formulario(m) {
     <div class="campo"><label>Explique o que você precisa e por quê *</label><textarea id="mlTxt" rows="6" maxlength="3000"
       placeholder="Ex.: Na tela de Expedição, quero filtrar por transportadora, porque hoje perco tempo procurando os pedidos dos Correios.">${esc(m?.texto || '')}</textarea></div>
     ${inputArquivos('mlA', m ? 'Anexar mais arquivos (opcional)' : 'Anexos (opcional)')}
+    <div class="campo"><label class="chk"><input type="checkbox" id="mlRes"${m?.restrita ? ' checked' : ''}> 🔒 Tem valores da empresa (faturamento, contas, saldo, impostos, salários, custos…): só o Paulo, a Leila e quem pediu veem</label>
+      <div class="aviso-valor" id="mlResAv" hidden></div></div>
     ${adm ? `<div class="admin-op duas"><div class="campo"><label>Prioridade</label><select id="mlPrio"><option value="">—</option>${Object.entries(PRIO).map(([k, v]) =>
         `<option value="${k}"${Number(k) === m?.prioridade ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="campo"><label>&nbsp;</label><label class="chk"><input type="checkbox" id="mlInt"${m?.interna ? ' checked' : ''}> Interno (só administradores veem)</label></div></div>` : ''}
@@ -307,13 +319,26 @@ function formulario(m) {
     f.querySelector('#mlTela').innerHTML = '<option value="">Não sei / várias</option>' + l.map(t => `<option${m?.tela === t ? ' selected' : ''}>${esc(t)}</option>`).join('')
       + (m?.tela && !l.includes(m.tela) ? `<option selected>${esc(m.tela)}</option>` : '');
     f.querySelector('#mlTela').disabled = !l.length; };
-  f.querySelector('#mlArea').onchange = telas; telas();
+  // restrito: marca sozinho quando o texto tem valor sensível ou é print de tela com valores; quem não é administrador não desmarca
+  const res = f.querySelector('#mlRes'), resAv = f.querySelector('#mlResAv');
+  const analisar = () => {
+    const txt = temValorSensivel(f.querySelector('#mlTxt').value), print = f.querySelector('#mlA').files.length > 0
+      && areaSensivel(f.querySelector('#mlArea').value, f.querySelector('#mlTela').value);
+    const trava = !adm && (txt || print || (m?.restrita && m?.restrita_manual));
+    if (txt || print) res.checked = true;
+    res.disabled = trava;
+    resAv.hidden = !(txt || print);
+    resAv.textContent = txt ? 'O texto tem valores da empresa: o pedido fica restrito.' : print ? 'Print de tela com valores (Financeiro, RH, Dashboard ou painéis de vendas): o pedido fica restrito.' : '';
+  };
+  f.querySelector('#mlArea').onchange = () => { telas(); analisar(); }; telas();
+  ['#mlTxt', '#mlTela', '#mlA'].forEach(q => { const el = f.querySelector(q); el.addEventListener('input', analisar); el.addEventListener('change', analisar); });
+  analisar();
   f.querySelector('#mlTxt').focus();
   f.querySelector('#mlN').onclick = () => f.remove();
   f.querySelector('#mlOk').onclick = async () => {
     const texto = f.querySelector('#mlTxt').value.trim();
     if (texto.length < 10) return aviso('Explique um pouco mais o que você precisa', true);
-    const dados = { tipo, texto, area: f.querySelector('#mlArea').value || null, tela: f.querySelector('#mlTela').value || null };
+    const dados = { tipo, texto, area: f.querySelector('#mlArea').value || null, tela: f.querySelector('#mlTela').value || null, restrita: res.checked };
     if (adm) { dados.prioridade = Number(f.querySelector('#mlPrio').value) || null; dados.interna = f.querySelector('#mlInt').checked; }
     f.querySelector('#mlOk').disabled = true;
     const { data: salvo, error } = m ? await db.from('melhorias').update(dados).eq('id', m.id).select('id').single()
@@ -365,9 +390,9 @@ function formulario(m) {
     else if (e.target.matches('[data-prio]')) salvar(id, { prioridade: Number(e.target.value) || null }, 'Prioridade alterada');
   });
   botoesRelatorio('rel', () => ({ arquivo: 'melhorias_ajuste_erp', titulo: 'Melhorias e ajuste ERP',
-    colunas: ['Nº', 'Tipo', 'Área', 'Tela', 'Pedido', 'Pedido por', 'Data', 'Situação', 'Prioridade', 'Também precisam', 'Anexos', 'Resposta', 'Feita em'],
+    colunas: ['Nº', 'Tipo', 'Área', 'Tela', 'Pedido', 'Pedido por', 'Data', 'Situação', 'Prioridade', 'Também precisam', 'Anexos', 'Visibilidade', 'Resposta', 'Feita em'],
     linhas: filtrados().map(m => [m.id, TIPOS[m.tipo], nomeArea(m.area), m.tela || '', m.texto, autorTxt(m), dhm(m.criado_em), SIT[m.situacao],
-      PRIO[m.prioridade] || '', apoiosDe(m.id).length, anexosDe(m.id).length, m.resposta || '', dhm(m.concluida_em)]) }));
+      PRIO[m.prioridade] || '', apoiosDe(m.id).length, anexosDe(m.id).length, m.interna ? 'Interno' : m.restrita ? 'Restrito (valores)' : 'Todos', m.resposta || '', dhm(m.concluida_em)]) }));
   await carregar();   // carregar() global: a tela se atualiza sozinha quando alguém mexe nas melhorias
 })();
 </script>
