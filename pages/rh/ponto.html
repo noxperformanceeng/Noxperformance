@@ -40,18 +40,20 @@
    - Feriados nacionais, de SP e de Mogi das Cruzes vêm do calendário automático (rh.js): não são falta.
    - Dia útil em que NINGUÉM marcou (ponte, folga coletiva, relógio parado) não é falta: fica como
      "sem expediente" e aparece no topo para conferência.
+   - Toda segunda o sistema manda recado ao RH se o relógio não foi importado em 3 dias (SQL 210);
+     o link ?importar=auto já abre a importação a partir do último dia importado. Importou → o recado fecha sozinho.
    - Marcação esquecida: incluir à mão com motivo. Marcação errada: desconsiderar (não apaga).
    - "Fechar ponto" grava as horas do mês e manda HE e atrasos para os Lançamentos (150, 9161, 8069).
      Faltas vão para a tela Faltas, onde são abonadas ou descontadas.
    ===================================================================== */
-let CTX, MES = lerCompetencia(), MARC = [], DIAS_MARC = new Set(), ULTIMO_DIA = '', FALTAS = [], FECH = {}, PODE = false, RES = [], ordem = { campo: 'nome', asc: true };
+let CTX, MES = lerCompetencia(), ULT_IMP = null, MARC = [], DIAS_MARC = new Set(), ULTIMO_DIA = '', FALTAS = [], FECH = {}, PODE = false, RES = [], ordem = { campo: 'nome', asc: true };
 
 (async () => {
   CTX = await iniciarTela(); if (!CTX) return;
   PODE = CTX.pode('ponto', 'editar');
   document.getElementById('conteudo').innerHTML = `
     <div class="cab-tela"><div><h1>Ponto</h1><p class="sub">Leitura do relógio, conferência do mês e envio de horas extras e atrasos para a folha.</p></div>
-      <div class="acoes-cab"><input type="month" id="mes">${PODE ? '<button class="btn fino" id="bFecharTodos">Fechar ponto de todos</button><button class="btn primario" id="bImp">Importar arquivo do relógio</button>' : ''}</div></div>
+      <div class="acoes-cab"><input type="month" id="mes">${PODE ? '<a class="btn fino" href="https://www.rhid.com.br/v2/" target="_blank" rel="noopener" title="Abre o RHiD: no Painel rápido, clique em Baixar AFD e depois importe o arquivo aqui">Abrir RHiD</a><button class="btn fino" id="bFecharTodos">Fechar ponto de todos</button><button class="btn primario" id="bImp">Importar arquivo do relógio</button>' : ''}</div></div>
     <div class="barra-ferr"><div></div><div class="ferr"><input id="busca" class="busca" type="search" placeholder="Buscar funcionário…"><div id="rel"></div></div></div>
     <div class="pendencias" id="pend"></div>
     <div class="barra-lista"><span id="contagem"></span><span class="resumo" id="resumo"></span></div>
@@ -62,11 +64,13 @@ let CTX, MES = lerCompetencia(), MARC = [], DIAS_MARC = new Set(), ULTIMO_DIA = 
   mes.onchange = () => { if (!mes.value) return; MES = mes.value; gravarCompetencia(MES); carregar(); };
   ligarBusca('busca', desenhar);
   window.addEventListener('empresa', desenhar);
-  if (PODE) { document.getElementById('bImp').onclick = importar; document.getElementById('bFecharTodos').onclick = fecharTodos; }
+  if (PODE) { document.getElementById('bImp').onclick = () => importar(); document.getElementById('bFecharTodos').onclick = fecharTodos; }
   botoesRelatorio('rel', () => ({ arquivo: 'ponto_' + MES, colunas: ['Funcionário', 'Matrícula', 'Dias com marcação', 'Previsto', 'Trabalhado', 'HE 50%', 'HE 100%', 'Atrasos', 'Faltas', 'Marcações ímpares', 'Fechado'],
     linhas: RES.map(r => [r.f.nome, r.f.matricula || '', r.diasMarc, horasBR(r.prev / 60), horasBR(r.trab / 60), horasBR(r.he50 / 60), horasBR(r.he100 / 60), horasBR(r.atraso / 60), r.faltas.length, r.impares.length, FECH[r.f.id] ? 'Sim' : 'Não']) }));
   try { await carregarFuncionarios(); await carregar(); }
   catch (e) { aviso('Erro ao carregar: ' + (e.message || e), true); }
+  // Veio do recado "Importar o ponto da semana": já abre a importação, do último dia importado até hoje
+  if (PODE && new URLSearchParams(location.search).has('importar')) importar(ULT_IMP?.data || MES + '-01', hoje());
 })();
 
 async function carregar() {
@@ -74,11 +78,19 @@ async function carregar() {
   const [m, fa, fe] = await Promise.all([
     buscarTodos(() => db.from('rh_marcacoes').select('*').gte('data', ini).lte('data', fim).order('data').order('hora')),
     db.from('rh_faltas').select('*').gte('data', ini).lte('data', fim).neq('situacao', 'cancelado'),
-    db.from('rh_ponto_fechamentos').select('*').eq('competencia', ini), carregarEscalas(MES)]);
+    db.from('rh_ponto_fechamentos').select('*').eq('competencia', ini), carregarEscalas(MES), ultimaImportacao()]);
   MARC = m; FALTAS = fa.data || [];
   const validas = m.filter(x => !x.desconsiderada);
   DIAS_MARC = new Set(validas.map(x => x.data)); ULTIMO_DIA = validas.reduce((a, x) => x.data > a ? x.data : a, ''); FECH = Object.fromEntries((fe.data || []).map(x => [x.funcionario_id, x]));
   desenhar();
+}
+
+// Última importação do relógio (qualquer mês): quando foi feita e até que dia trouxe marcações
+async function ultimaImportacao() {
+  const [a, b] = await Promise.all([
+    db.from('rh_marcacoes').select('criado_em').eq('origem', 'relogio').order('criado_em', { ascending: false }).limit(1),
+    db.from('rh_marcacoes').select('data').eq('origem', 'relogio').order('data', { ascending: false }).limit(1)]);
+  ULT_IMP = a.data?.[0] ? { em: a.data[0].criado_em, data: b.data?.[0]?.data } : null;
 }
 
 /* ---------- Cálculo do mês de um funcionário (minutos) ---------- */
@@ -127,10 +139,12 @@ function desenhar() {
   const dias = Array.from({ length: diasNoMes(MES) }, (_, i) => `${MES}-${String(i + 1).padStart(2, '0')}`);
   const fers = dias.filter(d => feriado(d) && diaSemana(d) < 7);
   const vazios = MARC.length ? dias.filter(d => d < h && d <= ULTIMO_DIA && diaSemana(d) < 6 && !feriado(d) && !DIAS_MARC.has(d)) : [];
-  document.getElementById('pend').innerHTML = !MARC.length ? '<span class="tg alerta">Nenhuma marcação neste mês: importe o arquivo do relógio</span>'
+  const diasImp = ULT_IMP ? Math.floor((Date.now() - new Date(ULT_IMP.em)) / 864e5) : null;
+  const tagImp = ULT_IMP ? `<span class="tg ${diasImp > 3 ? 'alerta' : 'ok'}" title="Toda segunda, se o relógio não foi importado em 3 dias, o sistema manda recado ao RH. O recado fecha sozinho quando o arquivo é importado.">Relógio importado ${diasImp ? 'há ' + diasImp + ' dia(s)' : 'hoje'} · marcações até ${dm(ULT_IMP.data)}</span>` : '';
+  document.getElementById('pend').innerHTML = tagImp + (!MARC.length ? '<span class="tg alerta">Nenhuma marcação neste mês: importe o arquivo do relógio</span>'
     : (semMarc ? `<span class="tg neutro">${semMarc} funcionário(s) sem marcação no mês (confira PIS/CPF/código no relógio no cadastro)</span>` : '')
       + (fers.length ? `<span class="tg ok" title="Calendário automático: feriados nacionais, de SP e de Mogi das Cruzes. Não contam como falta; quem trabalhou recebe HE 100%.">Feriados: ${fers.map(d => dm(d) + ' ' + esc(feriado(d))).join(' · ')}</span>` : '')
-      + vazios.map(d => `<span class="tg alerta" title="Ninguém marcou ponto neste dia útil e não é feriado: o dia não conta como falta. Se foi ponte ou folga coletiva, registre na Escala (linha Todos); se o relógio ficou parado, inclua as marcações à mão.">${dm(d)}: ninguém marcou ponto (não conta como falta)</span>`).join('');
+      + vazios.map(d => `<span class="tg alerta" title="Ninguém marcou ponto neste dia útil e não é feriado: o dia não conta como falta. Se foi ponte ou folga coletiva, registre na Escala (linha Todos); se o relógio ficou parado, inclua as marcações à mão.">${dm(d)}: ninguém marcou ponto (não conta como falta)</span>`).join(''));
   document.getElementById('lista').innerHTML = RES.length ? RES.map(r => { const fe = FECH[r.f.id];
     return `<tr data-f="${r.f.id}" style="cursor:pointer"><td class="forte">${esc(r.f.nome)}<small class="sub2">${esc(ESCALAS.find(e => e.id === r.f.escala_id)?.nome || 'Seg a sex (padrão)')}</small></td>
       <td class="num">${r.diasMarc}</td><td class="num">${horasBR(r.prev / 60)}</td><td class="num">${horasBR(r.trab / 60)}</td>
@@ -248,11 +262,11 @@ function acharFuncionario(id, mapa) {
   return FUNCS.find(f => [f.pis, f.cpf, f.codigo_ponto, f.matricula].some(v => v && (z(v) || v) === alvo))?.id || null;
 }
 
-function importar() {
+function importar(de = MES + '-01', ate = MES + '-' + diasNoMes(MES)) {
   const m = abrirModal(`<h2>Importar arquivo do relógio</h2>
     <p class="sub" style="margin:0 0 8px">AFD (arquivo fiscal do REP, Portaria 1510 ou 671) ou planilha CSV com identificador, data e hora. O funcionário é achado pelo PIS, CPF, código no relógio ou matrícula.</p>
     <div class="imp-grade"><div><label>Arquivo</label><input type="file" id="iArq" accept=".txt,.afd,.csv,.dat"></div>
-      <div><label>De</label><input type="date" id="iDe" value="${MES}-01"></div><div><label>Até</label><input type="date" id="iAte" value="${MES}-${diasNoMes(MES)}"></div></div>
+      <div><label>De</label><input type="date" id="iDe" value="${de}"></div><div><label>Até</label><input type="date" id="iAte" value="${ate}"></div></div>
     <div id="iRes"></div>
     <div class="acoes" style="margin-top:14px"><button class="btn" id="iFechar">Fechar</button><button class="btn primario" id="iOk" disabled>Importar</button></div>`);
   m.querySelector('.modal').classList.add('form', 'largo');
