@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Melhorias do sistema · NOX ERP</title>
+<title>Melhorias e ajuste ERP · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../assets/css/style.css?v=202612011245">
+<link rel="stylesheet" href="../assets/css/style.css?v=202612011326">
 <style>
   .ml-resumo { display: flex; gap: 8px; flex-wrap: wrap; margin: -6px 0 12px; }
   .ml-resumo button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 20px; padding: 4px 12px; font: 500 12.5px var(--fonte); color: var(--texto-suave); cursor: pointer; }
@@ -49,9 +49,9 @@
   @media (max-width: 700px) { .ml-item { grid-template-columns: auto 1fr; } .ml-lado { grid-column: 2; align-items: flex-start; } .ml-form .duas { grid-template-columns: 1fr; } }
 </style>
 </head>
-<body data-modulo="" data-titulo="Melhorias do sistema">
+<body data-modulo="" data-titulo="Melhorias e ajuste ERP">
 <main id="conteudo">
-  <div class="cab-tela"><div><h1>Melhorias do sistema</h1>
+  <div class="cab-tela"><div><h1>Melhorias e ajuste ERP</h1>
     <p class="sub">O que falta, o que pode melhorar ou o que está dando erro no sistema. Peça aqui, não pelo WhatsApp: tudo que está nesta lista é lido e respondido.</p></div>
     <button type="button" class="btn primario" id="btnNova">+ Pedir melhoria</button></div>
 
@@ -87,10 +87,10 @@
   <div class="cartao ml-lista" id="lista"><div class="vazio">Carregando…</div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../assets/js/supabase.js?v=202612011245"></script>
-<script src="../assets/js/ui.js?v=202612011245"></script>
-<script src="../assets/js/auth.js?v=202612011245"></script>
-<script src="../assets/js/layout.js?v=202612011245"></script>
+<script src="../assets/js/supabase.js?v=202612011326"></script>
+<script src="../assets/js/ui.js?v=202612011326"></script>
+<script src="../assets/js/auth.js?v=202612011326"></script>
+<script src="../assets/js/layout.js?v=202612011326"></script>
 <script>
 /* Melhorias do sistema (tabelas melhorias + melhorias_apoios).
    Qualquer pessoa com login pede; todos veem os pedidos da equipe e podem marcar "eu também".
@@ -288,7 +288,7 @@ function formulario(m) {
     else if (e.target.matches('[data-sit]')) salvar(id, { situacao: e.target.value }, 'Situação alterada');
     else if (e.target.matches('[data-prio]')) salvar(id, { prioridade: Number(e.target.value) || null }, 'Prioridade alterada');
   });
-  botoesRelatorio('rel', () => ({ arquivo: 'melhorias_sistema', titulo: 'Melhorias do sistema',
+  botoesRelatorio('rel', () => ({ arquivo: 'melhorias_ajuste_erp', titulo: 'Melhorias e ajuste ERP',
     colunas: ['Nº', 'Tipo', 'Área', 'Tela', 'Pedido', 'Pedido por', 'Data', 'Situação', 'Prioridade', 'Também precisam', 'Resposta', 'Feita em'],
     linhas: filtrados().map(m => [m.id, TIPOS[m.tipo], nomeArea(m.area), m.tela || '', m.texto, autorTxt(m), dhm(m.criado_em), SIT[m.situacao],
       PRIO[m.prioridade] || '', apoiosDe(m.id).length, m.resposta || '', dhm(m.concluida_em)]) }));

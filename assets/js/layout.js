@@ -7,7 +7,7 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202612011245';
+const VERSAO_TELAS = '202612011326';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
@@ -104,7 +104,7 @@ const MENU = [
     { id: 'integracoes',   nome: 'Painel de integrações', arquivo: 'pages/config/integracoes.html', desc: 'Tiny, Mercado Livre, Shopee, Mercado Pago' },
     { id: 'canais_venda',  nome: 'Mercado Livre e Shopee', arquivo: 'pages/cadastros/canais-venda.html', exige: 'integracoes', desc: 'Contas conectadas' },
     { id: 'quarentena',    nome: 'Quarentena das importações', arquivo: 'pages/financeiro/quarentena.html', desc: 'Dados importados a revisar' },
-    { id: '',              nome: 'Melhorias do sistema', arquivo: 'pages/melhorias.html', desc: 'Peça o que falta, o que pode melhorar ou o que está com erro' },
+    { id: '',              nome: 'Melhorias e ajuste ERP', arquivo: 'pages/melhorias.html', desc: 'Peça o que falta, o que pode melhorar ou o que está com erro' },
     { id: 'auditoria',     nome: 'Auditoria',          arquivo: 'pages/config/auditoria.html', desc: 'Quem mudou o quê e quando' },
     { id: 'backups',       nome: 'Backups',            arquivo: 'pages/config/backups.html', desc: 'Cópia diária no Google Drive' }
   ]}
@@ -218,7 +218,7 @@ async function iniciarTela() {
     <button type="button" class="item item-raiz item-busca" id="itemBusca" title="Buscar telas, clientes, produtos, vendas, compras… (Ctrl+K)">${icone('busca')}<span class="rotulo">Buscar</span><kbd class="rotulo">Ctrl K</kbd></button>
     <a class="item item-raiz${atual.endsWith('inicio.html') ? ' ativo' : ''}" href="${RAIZ}inicio.html" title="Dashboard" data-area="">${icone('mesa')}<span class="rotulo">Dashboard</span></a>
     <a class="item item-raiz${atual.endsWith('pages/recados.html') ? ' ativo' : ''}" id="itemRecados" href="${RAIZ}pages/recados.html" title="Recados">${icone('recado')}<span class="rotulo">Recados</span></a>
-    <a class="item item-raiz${atual.endsWith('pages/melhorias.html') ? ' ativo' : ''}" id="itemMelhorias" href="${RAIZ}pages/melhorias.html" title="Melhorias do sistema: peça o que falta ou o que pode melhorar">${icone('ideia')}<span class="rotulo">Melhorias</span></a>
+    <a class="item item-raiz${atual.endsWith('pages/melhorias.html') ? ' ativo' : ''}" id="itemMelhorias" href="${RAIZ}pages/melhorias.html" title="Melhorias e ajuste ERP: peça o que falta, o que pode melhorar ou o que está com erro">${icone('ideia')}<span class="rotulo">Melhorias e ajuste ERP</span></a>
     <a class="item item-raiz item-aprov" id="itemAprov" href="${RAIZ}pages/config/aprovacoes.html" title="Aprovações pendentes" hidden>${icone('aprovar')}<span class="rotulo">Aprovações</span><span class="n-aprov" id="nAprov"></span><span class="av-aprov pisca" id="avAprov" hidden>!</span></a>`;
   // Uma linha por área (só as que têm alguma tela liberada para a pessoa); cada uma abre a página de cartões da área.
   const linhaArea = g => `<a class="item item-raiz item-area${g.sistema ? ' item-sistema' : ''}" href="${RAIZ}pages/area.html?a=${g.slug}" data-area="${g.slug}" title="${esc(g.grupo)}">${icone(g.icone)}<span class="rotulo">${esc(g.grupo)}</span><span class="cont-area" hidden></span></a>`;
