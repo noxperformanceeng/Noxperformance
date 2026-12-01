@@ -6,7 +6,7 @@
 <title>Melhorias e ajuste ERP · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../assets/css/style.css?v=202612011326">
+<link rel="stylesheet" href="../assets/css/style.css?v=202612011331">
 <style>
   .ml-resumo { display: flex; gap: 8px; flex-wrap: wrap; margin: -6px 0 12px; }
   .ml-resumo button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 20px; padding: 4px 12px; font: 500 12.5px var(--fonte); color: var(--texto-suave); cursor: pointer; }
@@ -42,6 +42,11 @@
   .interno { font-size: 11px; font-weight: 600; color: #8a6100; }
   .apoio { border: 1px solid var(--linha); background: var(--superficie); border-radius: 20px; padding: 2px 10px; font: 500 12px var(--fonte); color: var(--texto-suave); cursor: pointer; }
   .apoio.meu { border-color: #15803d; color: #15803d; background: #e7f6ec; }
+  .ml-anexos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .ml-anexo { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--linha); background: var(--superficie); border-radius: 6px; padding: 2px 4px 2px 6px; font: 12px var(--fonte); max-width: 260px; }
+  .ml-anexo button { border: 0; background: none; cursor: pointer; font: inherit; color: var(--texto); padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ml-anexo button[data-tirar] { color: var(--texto-suave); padding: 0 4px; }
+  .ml-anexo img { width: 34px; height: 34px; object-fit: cover; border-radius: 4px; background: var(--fundo); cursor: pointer; }
   .ml-form .seg { margin-bottom: 4px; }
   .ml-form .duas { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
   .ml-form .admin-op { border-top: 1px dashed var(--linha); margin-top: 6px; padding-top: 8px; }
@@ -87,12 +92,12 @@
   <div class="cartao ml-lista" id="lista"><div class="vazio">Carregando…</div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../assets/js/supabase.js?v=202612011326"></script>
-<script src="../assets/js/ui.js?v=202612011326"></script>
-<script src="../assets/js/auth.js?v=202612011326"></script>
-<script src="../assets/js/layout.js?v=202612011326"></script>
+<script src="../assets/js/supabase.js?v=202612011331"></script>
+<script src="../assets/js/ui.js?v=202612011331"></script>
+<script src="../assets/js/auth.js?v=202612011331"></script>
+<script src="../assets/js/layout.js?v=202612011331"></script>
 <script>
-/* Melhorias do sistema (tabelas melhorias + melhorias_apoios).
+/* Melhorias e ajuste ERP (tabelas melhorias + melhorias_apoios + melhorias_anexos; arquivos na pasta privada "melhorias").
    Qualquer pessoa com login pede; todos veem os pedidos da equipe e podem marcar "eu também".
    Só o administrador muda a situação (o ✓ marca como feita), a prioridade e responde. Itens "internos" só ele vê.
    A segurança está no banco (RLS + gatilho melhorias_guarda): a tela só esconde o que a pessoa não pode fazer. */
@@ -105,22 +110,68 @@ const AREAS = [...MENU.map(g => ({ slug: g.slug, nome: g.grupo })), { slug: 'ger
 const nomeArea = s => AREAS.find(a => a.slug === s)?.nome || '';
 const telasArea = s => [...new Set((MENU.find(g => g.slug === s)?.itens || []).filter(i => i.arquivo).map(i => i.nome))];
 const dhm = d => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-let CTX, PESSOAS = [], DADOS = [], APOIOS = [], ABA = 'abertas', FILTRO_SIT = '';
+let CTX, PESSOAS = [], DADOS = [], APOIOS = [], ANEXOS = [], ABA = 'abertas', FILTRO_SIT = '';
+const MINI = {};   // miniaturas das imagens (endereço temporário) já pedidas
 const ABERTOS = new Set();
 const nomePessoa = id => ((PESSOAS.find(p => p.id === id) || {}).nome || 'alguém').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
 const autorTxt = m => m.origem === 'pendencias' ? 'Pendências (Paulo + Claude)' : nomePessoa(m.autor_id);
 
 async function carregar() {
-  const [r, a] = await Promise.all([
+  const [r, a, x] = await Promise.all([
     buscarTodos(() => db.from('melhorias').select('*').order('id')),
-    buscarTodos(() => db.from('melhorias_apoios').select('melhoria_id, usuario_id'))
-  ]).catch(e => [null, null, aviso('Não carregou as melhorias: ' + e.message, true)]);
+    buscarTodos(() => db.from('melhorias_apoios').select('melhoria_id, usuario_id')),
+    buscarTodos(() => db.from('melhorias_anexos').select('*').order('id'))
+  ]).catch(e => [null, null, null, aviso('Não carregou as melhorias: ' + e.message, true)]);
   if (!r) return;
-  DADOS = r; APOIOS = a || [];
+  DADOS = r; APOIOS = a || []; ANEXOS = x || [];
   desenhar();
 }
 
 function apoiosDe(id) { return APOIOS.filter(x => x.melhoria_id === id); }
+const anexosDe = id => ANEXOS.filter(x => x.melhoria_id === id);
+const ehImagem = a => /^image\//.test(a.tipo || '') || /\.(png|jpe?g|webp|gif|heic)$/i.test(a.nome);
+const icoArq = a => /\.pdf$/i.test(a.nome) ? '📄' : /\.(xlsx?|csv)$/i.test(a.nome) ? '📊' : /^video\//.test(a.tipo || '') ? '🎬' : '📝';
+const ACEITA = 'image/*,.pdf,.xlsx,.xls,.csv,.docx,.doc,video/mp4,video/quicktime,video/webm';
+const inputArquivos = (id, txt) => `<div class="campo"><label>${txt || 'Anexos (opcional)'} <small>· prints, fotos, PDF, planilha ou vídeo curto · até 25 MB cada</small></label><input type="file" id="${id}" multiple accept="${ACEITA}"></div>`;
+// envia para a pasta do próprio usuário e liga cada arquivo ao pedido
+async function anexar(arquivos, melhoriaId) {
+  if (!arquivos?.length) return 0;
+  const pasta = `${CTX.usuario.id}/${crypto.randomUUID()}`; let ok = 0;
+  for (const f of arquivos) {
+    if (f.size > 25 * 1024 * 1024) { aviso(`${f.name}: maior que 25 MB, não foi anexado`, true); continue; }
+    const caminho = `${pasta}/${f.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w.\-]+/g, '_')}`;
+    const up = await db.storage.from('melhorias').upload(caminho, f, { contentType: f.type || undefined });
+    if (up.error) { aviso(`${f.name}: não anexou (${up.error.message})`, true); continue; }
+    const { error } = await db.from('melhorias_anexos').insert({ melhoria_id: melhoriaId, caminho, nome: f.name, tipo: f.type || null, tamanho: f.size });
+    if (error) aviso(`${f.name}: não ligou ao pedido (${error.message})`, true); else ok++;
+  }
+  return ok;
+}
+async function abrirAnexo(caminho) {
+  const { data, error } = await db.storage.from('melhorias').createSignedUrl(caminho, 600);
+  if (error) return aviso('Não abriu o anexo: ' + error.message, true);
+  window.open(data.signedUrl, '_blank', 'noopener');
+}
+async function tirarAnexo(id) {
+  if (!confirm('Tirar este anexo do pedido?')) return;
+  const { error } = await db.from('melhorias_anexos').delete().eq('id', id);
+  if (error) return aviso('Não tirou o anexo: ' + error.message, true);
+  aviso('Anexo retirado'); carregar();
+}
+// miniaturas: pede de uma vez os endereços temporários das imagens que estão na tela
+async function miniaturas() {
+  const falta = [...new Set([...document.querySelectorAll('img[data-mini]')].map(i => i.dataset.mini).filter(c => !MINI[c]))];
+  if (falta.length) { const { data } = await db.storage.from('melhorias').createSignedUrls(falta, 3600);
+    (data || []).forEach(d => { if (d.signedUrl) MINI[d.path] = d.signedUrl; }); }
+  document.querySelectorAll('img[data-mini]').forEach(i => { const u = MINI[i.dataset.mini]; if (u && i.getAttribute('src') !== u) i.src = u; });
+}
+function anexosHtml(m) {
+  const l = anexosDe(m.id); if (!l.length) return '';
+  const eu = CTX.usuario.id;
+  return `<div class="ml-anexos">${l.map(a => { const pode = CTX.admin || (a.enviado_por === eu && m.situacao === 'nova');
+    return `<span class="ml-anexo" title="${esc(a.nome)} · ${esc(nomePessoa(a.enviado_por))} · ${dhm(a.criado_em)}">${ehImagem(a) ? `<img alt="" data-arq="${esc(a.caminho)}" data-mini="${esc(a.caminho)}"${MINI[a.caminho] ? ` src="${esc(MINI[a.caminho])}"` : ''}>` : ''}
+      <button type="button" data-arq="${esc(a.caminho)}">${ehImagem(a) ? '' : icoArq(a) + ' '}${esc(a.nome)}</button>${pode ? `<button type="button" data-tirar="${a.id}" title="Tirar anexo">✕</button>` : ''}</span>`; }).join('')}</div>`;
+}
 
 function filtrados() {
   const b = semAcento($('busca').value.trim().toLowerCase()), eu = CTX.usuario.id;
@@ -139,7 +190,7 @@ function filtrados() {
     const dia = new Date(m.criado_em).toLocaleDateString('sv-SE');
     if (de && dia < de) return false;
     if (ate && dia > ate) return false;
-    if (b && !semAcento([m.texto, m.tela, nomeArea(m.area), autorTxt(m), m.resposta, TIPOS[m.tipo], '#' + m.id].join(' ').toLowerCase()).includes(b)) return false;
+    if (b && !semAcento([m.texto, m.tela, nomeArea(m.area), autorTxt(m), m.resposta, TIPOS[m.tipo], '#' + m.id, ...anexosDe(m.id).map(a => a.nome)].join(' ').toLowerCase()).includes(b)) return false;
     return true;
   }).sort((x, y) => {
     const o = $('ordem').value;
@@ -171,6 +222,7 @@ function desenhar() {
         <div class="ml-cab"><span class="tp ${m.tipo}">${TIPOS[m.tipo]}</span>${onde ? `<b>${onde}</b>` : ''}
           ${m.prioridade ? `<span class="pr p${m.prioridade}">● prioridade ${PRIO[m.prioridade].toLowerCase()}</span>` : ''}${m.interna ? '<span class="interno" title="Só administradores veem">🔒 interno</span>' : ''}</div>
         <p class="ml-texto" title="Clique para ver o texto inteiro">${esc(m.texto)}</p>
+        ${anexosHtml(m)}
         ${m.resposta ? `<div class="ml-resp"><small>Resposta</small>${esc(m.resposta)}</div>` : ''}
         <div class="ml-pe"><span>#${m.id} · ${esc(autorTxt(m))} · ${dhm(m.criado_em)}</span>
           ${m.situacao === 'feita' && m.concluida_em ? `<span>· feita em ${dhm(m.concluida_em)}</span>` : ''}
@@ -181,10 +233,12 @@ function desenhar() {
           <select data-prio title="Prioridade"><option value="">Prioridade…</option>${Object.entries(PRIO).map(([k, v]) => `<option value="${k}"${Number(k) === m.prioridade ? ' selected' : ''}>${v}</option>`).join('')}</select>`
           : `<span class="st ${m.situacao}">${SIT[m.situacao]}</span>`}
         <div class="ml-acoes">${adm ? '<button class="btn fino" data-resp>Responder</button>' : ''}
+          ${adm || dono ? '<button class="btn fino" data-anexar title="Anexar print, PDF, planilha ou vídeo">📎 Anexar</button>' : ''}
           ${adm || (dono && m.situacao === 'nova') ? '<button class="btn fino" data-editar>Editar</button>' : ''}
           ${adm ? '<button class="btn fino" data-apagar title="Apagar de vez (pedido repetido ou feito por engano)">Apagar</button>' : ''}</div>
       </div></div>`;
   }).join('');
+  miniaturas();
 }
 
 async function salvar(id, dados, ok) {
@@ -206,13 +260,27 @@ function responder(m) {
   const f = abrirModal(`<h2>Responder pedido #${m.id}</h2>
     <p class="sub" style="margin:0 0 8px;white-space:pre-wrap">${esc(m.texto.length > 400 ? m.texto.slice(0, 400) + '…' : m.texto)}</p>
     <div class="campo"><label>Resposta (aparece para todos que veem o pedido)</label><textarea id="mlR" rows="4" maxlength="3000">${esc(m.resposta || '')}</textarea></div>
+    ${inputArquivos('mlA', 'Anexar junto com a resposta (opcional)')}
     <div class="campo"><label>Situação</label><select id="mlS">${Object.entries(SIT).map(([k, v]) => `<option value="${k}"${k === m.situacao ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
     <div class="acoes"><button class="btn" id="mlN">Voltar</button><button class="btn primario" id="mlOk">Salvar</button></div>`);
   f.querySelector('#mlR').focus(); f.querySelector('#mlN').onclick = () => f.remove();
   f.querySelector('#mlOk').onclick = async () => {
     f.querySelector('#mlOk').disabled = true;
+    await anexar([...f.querySelector('#mlA').files], m.id);
     await salvar(m.id, { resposta: f.querySelector('#mlR').value.trim() || null, situacao: f.querySelector('#mlS').value }, 'Resposta salva');
     f.remove();
+  };
+}
+
+function anexarModal(m) {
+  const f = abrirModal(`<h2>Anexar no pedido #${m.id}</h2>${inputArquivos('mlA', 'Arquivos')}
+    <div class="acoes"><button class="btn" id="mlN">Voltar</button><button class="btn primario" id="mlOk">Anexar</button></div>`);
+  f.querySelector('#mlN').onclick = () => f.remove();
+  f.querySelector('#mlOk').onclick = async () => {
+    const arqs = [...f.querySelector('#mlA').files]; if (!arqs.length) return aviso('Escolha pelo menos um arquivo', true);
+    f.querySelector('#mlOk').disabled = true; f.querySelector('#mlOk').textContent = 'Enviando…';
+    const n = await anexar(arqs, m.id);
+    if (n) aviso(n > 1 ? `${n} anexos enviados` : 'Anexo enviado'); f.remove(); carregar();
   };
 }
 
@@ -227,6 +295,7 @@ function formulario(m) {
       <div class="campo"><label>Tela</label><select id="mlTela"></select></div></div>
     <div class="campo"><label>Explique o que você precisa e por quê *</label><textarea id="mlTxt" rows="6" maxlength="3000"
       placeholder="Ex.: Na tela de Expedição, quero filtrar por transportadora, porque hoje perco tempo procurando os pedidos dos Correios.">${esc(m?.texto || '')}</textarea></div>
+    ${inputArquivos('mlA', m ? 'Anexar mais arquivos (opcional)' : 'Anexos (opcional)')}
     ${adm ? `<div class="admin-op duas"><div class="campo"><label>Prioridade</label><select id="mlPrio"><option value="">—</option>${Object.entries(PRIO).map(([k, v]) =>
         `<option value="${k}"${Number(k) === m?.prioridade ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
       <div class="campo"><label>&nbsp;</label><label class="chk"><input type="checkbox" id="mlInt"${m?.interna ? ' checked' : ''}> Interno (só administradores veem)</label></div></div>` : ''}
@@ -247,8 +316,11 @@ function formulario(m) {
     const dados = { tipo, texto, area: f.querySelector('#mlArea').value || null, tela: f.querySelector('#mlTela').value || null };
     if (adm) { dados.prioridade = Number(f.querySelector('#mlPrio').value) || null; dados.interna = f.querySelector('#mlInt').checked; }
     f.querySelector('#mlOk').disabled = true;
-    const { error } = m ? await db.from('melhorias').update(dados).eq('id', m.id) : await db.from('melhorias').insert(dados);
+    const { data: salvo, error } = m ? await db.from('melhorias').update(dados).eq('id', m.id).select('id').single()
+                                     : await db.from('melhorias').insert(dados).select('id').single();
     if (error) { f.querySelector('#mlOk').disabled = false; return aviso('Não salvou: ' + error.message, true); }
+    const arqs = [...f.querySelector('#mlA').files];
+    if (arqs.length) { f.querySelector('#mlOk').textContent = 'Enviando anexos…'; await anexar(arqs, salvo.id); }
     aviso(m ? 'Pedido alterado' : 'Pedido enviado. Acompanhe a resposta aqui nesta tela.'); f.remove(); carregar();
   };
 }
@@ -276,7 +348,11 @@ function formulario(m) {
   $('lista').addEventListener('click', e => {
     const l = e.target.closest('[data-id]'); if (!l) return;
     const id = Number(l.dataset.id), m = DADOS.find(x => x.id === id);
-    if (e.target.closest('[data-apoio]')) apoiar(id);
+    const arq = e.target.closest('[data-arq]'), tirar = e.target.closest('[data-tirar]');
+    if (arq) abrirAnexo(arq.dataset.arq);
+    else if (tirar) tirarAnexo(Number(tirar.dataset.tirar));
+    else if (e.target.closest('[data-anexar]')) anexarModal(m);
+    else if (e.target.closest('[data-apoio]')) apoiar(id);
     else if (e.target.closest('[data-resp]')) responder(m);
     else if (e.target.closest('[data-editar]')) formulario(m);
     else if (e.target.closest('[data-apagar]')) { if (confirm(`Apagar o pedido #${id}? Não tem volta.`)) db.from('melhorias').delete().eq('id', id).then(({ error }) => { if (error) aviso('Não apagou: ' + error.message, true); else { aviso('Pedido apagado'); carregar(); } }); }
@@ -289,9 +365,9 @@ function formulario(m) {
     else if (e.target.matches('[data-prio]')) salvar(id, { prioridade: Number(e.target.value) || null }, 'Prioridade alterada');
   });
   botoesRelatorio('rel', () => ({ arquivo: 'melhorias_ajuste_erp', titulo: 'Melhorias e ajuste ERP',
-    colunas: ['Nº', 'Tipo', 'Área', 'Tela', 'Pedido', 'Pedido por', 'Data', 'Situação', 'Prioridade', 'Também precisam', 'Resposta', 'Feita em'],
+    colunas: ['Nº', 'Tipo', 'Área', 'Tela', 'Pedido', 'Pedido por', 'Data', 'Situação', 'Prioridade', 'Também precisam', 'Anexos', 'Resposta', 'Feita em'],
     linhas: filtrados().map(m => [m.id, TIPOS[m.tipo], nomeArea(m.area), m.tela || '', m.texto, autorTxt(m), dhm(m.criado_em), SIT[m.situacao],
-      PRIO[m.prioridade] || '', apoiosDe(m.id).length, m.resposta || '', dhm(m.concluida_em)]) }));
+      PRIO[m.prioridade] || '', apoiosDe(m.id).length, anexosDe(m.id).length, m.resposta || '', dhm(m.concluida_em)]) }));
   await carregar();   // carregar() global: a tela se atualiza sozinha quando alguém mexe nas melhorias
 })();
 </script>
