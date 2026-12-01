@@ -6,7 +6,7 @@
 //   Instagram · messaging (cliente → NOX; is_echo = enviada pela NOX, pelo sistema ou pelo app).
 // Cada mensagem tem o código da Meta (wamid / mid): a mesma mensagem nunca entra duas vezes.
 import {
-  adminDb, assinaturaOk, baixarMidiaWa, baixarUrl, Conta, extensao, GRAPH_IG, guardarMidia, resumo, segredo, telefoneBR, token,
+  adminDb, assinaturaOk, baixarMidiaWa, baixarUrl, Conta, extensao, GRAPH_IG, guardarMidia, resumo, segredo, telefoneBR, token, tokenIg,
 } from '../_shared/meta.ts';
 import { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
@@ -23,6 +23,13 @@ Deno.serve(async req => {
     return new Response(ok ? url.searchParams.get('hub.challenge') ?? '' : 'código de verificação errado', { status: ok ? 200 : 403 });
   }
   if (req.method !== 'POST') return new Response('ok');
+  // chamada interna (agendada a cada minuto): busca as mensagens novas do Instagram Direct
+  if (req.headers.get('x-nox-chave')) {
+    const { data: cfg } = await db.from('integracao_config').select('valor').eq('chave', 'chave_interna').maybeSingle();
+    if (!cfg?.valor || req.headers.get('x-nox-chave') !== cfg.valor) return new Response('sem permissão', { status: 403 });
+    try { return Response.json({ ok: true, ...(await buscarIg(db)) }); }
+    catch (e) { return Response.json({ ok: false, erro: String((e as Error).message ?? e) }); }
+  }
   const corpo = await req.text();
   const segs = await Promise.all([segredo(db, 'meta_app_secret'), segredo(db, 'meta_ig_app_secret')]);
   if (!await assinaturaOk(corpo, req.headers.get('x-hub-signature-256'), segs)) return new Response('assinatura inválida', { status: 401 });
@@ -163,15 +170,15 @@ async function whatsapp(db: SupabaseClient, wabaId: string, campo: string, v: an
 }
 
 /* ---------------- Instagram ---------------- */
-async function instagram(db: SupabaseClient, igId: string, m: any) {
+async function instagram(db: SupabaseClient, igId: string, m: any, usuario?: string) {
   if (!m.message || m.message.is_deleted || m.message.is_unsupported) return;
   const eco = !!m.message.is_echo;
   const cliente = String(eco ? m.recipient?.id : m.sender?.id);
   const conta = await contaPor(db, 'instagram', igId);
-  let perfil: { name?: string; username?: string } = {};
+  let perfil: { name?: string; username?: string } = usuario ? { username: usuario } : {};
   const { data: ja } = await db.from('atendimento_conversas').select('id, nome, usuario_ig').eq('conta_id', conta.id).eq('contato_externo', cliente).maybeSingle();
-  if (!ja?.usuario_ig) {
-    try { const tk = await token(db, conta); const r = await fetch(`${GRAPH_IG}/${cliente}?fields=name,username&access_token=${tk}`); if (r.ok) perfil = await r.json(); } catch { /* sem nome */ }
+  if (!ja?.usuario_ig && !perfil.name) {
+    try { const { tk } = await tokenIg(db, conta); const r = await fetch(`${GRAPH_IG}/${cliente}?fields=name,username`, { headers: { Authorization: `Bearer ${tk}` } }); if (r.ok) perfil = await r.json(); } catch { /* sem nome */ }
   }
   const conv = await conversa(db, conta, cliente, { nome: perfil.name || perfil.username, usuario_ig: perfil.username });
   const at = (m.message.attachments ?? [])[0];
@@ -181,4 +188,52 @@ async function instagram(db: SupabaseClient, igId: string, m: any) {
     externo_id: m.message.mid, direcao: eco ? 'saida' : 'entrada', origem: eco ? 'celular' : 'cliente', quando: new Date(Number(m.timestamp)),
     tipo, texto, midia: at?.payload?.url && !['share', 'ig_reel', 'reel'].includes(at.type) ? { url: at.payload.url } : undefined,
   });
+}
+
+/* ---------------- Instagram: busca ativa (não depende do aviso da Meta) ----------------
+   Lê as conversas do Direct alteradas desde a última busca e grava as mensagens que faltam.
+   A mesma mensagem (mid) nunca entra duas vezes, então aviso + busca convivem sem duplicar. */
+async function buscarIg(db: SupabaseClient) {
+  const { data: contas } = await db.from('atendimento_contas').select('*').eq('canal', 'instagram').eq('ativo', true);
+  let novas = 0;
+  for (const conta of contas ?? []) {
+    const chave = `meta_ig_ultima_busca_${conta.id}`;
+    const { data: ult } = await db.from('integracao_config').select('valor').eq('chave', chave).maybeSingle();
+    const desde = ult?.valor ? new Date(ult.valor) : new Date(Date.now() - 2 * 3600e3);
+    const inicio = new Date();
+    const { tk, pagina } = await tokenIg(db, conta);
+    const h = { Authorization: `Bearer ${tk}` };
+    const r = await fetch(`${GRAPH_IG}/${pagina}/conversations?platform=instagram&limit=15&fields=updated_time,participants`, { headers: h });
+    const j = await r.json();
+    if (!r.ok) throw new Error('Instagram: ' + (j.error?.message || r.status));
+    for (const c of j.data ?? []) {
+      if (new Date(c.updated_time) < new Date(desde.getTime() - 120e3)) continue;
+      const outro = (c.participants?.data ?? []).find((p: any) => String(p.id) !== String(conta.id_externo));
+      if (!outro) continue;
+      const campos = 'messages.limit(15){id,created_time,from,message,attachments{image_data,video_data,file_url,mime_type},shares{link},story}';
+      const rm = await fetch(`${GRAPH_IG}/${c.id}?fields=${encodeURIComponent(campos)}`, { headers: h });
+      const jm = await rm.json();
+      if (!rm.ok) throw new Error('Instagram (mensagens): ' + (jm.error?.message || rm.status));
+      const msgs = [...(jm.messages?.data ?? [])].reverse();
+      for (const x of msgs) {
+        const eco = String(x.from?.id) === String(conta.id_externo);
+        const a = x.attachments?.data?.[0];
+        const link = x.shares?.data?.[0]?.link || x.story?.mention?.link || x.story?.reply_to?.link;
+        if (!x.message && !a && link) x.message = link;
+        if (!x.message && !a) continue; // reação, figurinha ou item que a Meta não entrega: nada a gravar
+        const anexos = a ? [{
+          type: a.image_data ? 'image' : a.video_data ? 'video' : (a.mime_type || '').startsWith('audio') ? 'audio' : 'file',
+          payload: { url: a.image_data?.url || a.video_data?.url || a.file_url },
+        }] : [];
+        await instagram(db, String(conta.id_externo), {
+          sender: { id: eco ? conta.id_externo : outro.id }, recipient: { id: eco ? outro.id : conta.id_externo },
+          timestamp: new Date(x.created_time).getTime(),
+          message: { mid: x.id, text: x.message || undefined, is_echo: eco, attachments: anexos },
+        }, outro.username);
+        novas++;
+      }
+    }
+    await db.from('integracao_config').upsert({ chave, valor: inicio.toISOString() }, { onConflict: 'chave' });
+  }
+  return { lidas: novas };
 }

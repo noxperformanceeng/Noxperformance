@@ -2,7 +2,7 @@
 // Só chamada interna (função atendimento_responder → integracao_disparar, chave x-nox-chave).
 // Texto e/ou arquivo (foto, vídeo, áudio, documento): o arquivo vai por um link temporário da área "atendimento".
 // Guarda o código da Meta na mensagem: os avisos de entregue/lida (e o "eco" do Instagram) acham a mesma mensagem.
-import { adminDb, Conta, GRAPH_IG, GRAPH_WA, token } from '../_shared/meta.ts';
+import { adminDb, Conta, GRAPH_IG, GRAPH_WA, token, tokenIg } from '../_shared/meta.ts';
 
 const resp = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
 
@@ -16,15 +16,15 @@ Deno.serve(async req => {
   try {
     const { data: c } = await db.from('atendimento_conversas').select('*').eq('id', m.conversa_id).single();
     const { data: conta } = await db.from('atendimento_contas').select('*').eq('id', c.conta_id).single();
-    const tk = await token(db, conta as Conta);
-    if (!tk) throw new Error('falta o token da Meta desta conta (tela Integrações)');
+    const tk = conta.canal === 'whatsapp' ? await token(db, conta as Conta) : null;
+    if (conta.canal === 'whatsapp' && !tk) throw new Error('falta o token da Meta desta conta (tela Integrações)');
     let link: string | null = null;
     if (m.midia_caminho) {
       const { data: s, error } = await db.storage.from('atendimento').createSignedUrl(m.midia_caminho, 60 * 30);
       if (error) throw new Error('arquivo: ' + error.message);
       link = s.signedUrl;
     }
-    const id = conta.canal === 'whatsapp' ? await enviarWa(tk, conta.id_externo, c.contato_externo, m, link) : await enviarIg(tk, c.contato_externo, m, link);
+    const id = conta.canal === 'whatsapp' ? await enviarWa(tk!, conta.id_externo, c.contato_externo, m, link) : await enviarIg(await tokenIg(db, conta), c.contato_externo, m, link);
     // se o "eco" do Instagram chegou antes e já gravou este código, adota-o
     const { data: eco } = await db.from('atendimento_mensagens').select('id').eq('externo_id', id).neq('id', m.id).maybeSingle();
     if (eco) await db.from('atendimento_mensagens').delete().eq('id', eco.id);
@@ -66,10 +66,10 @@ async function enviarWa(tk: string, phoneId: string, para: string, m: any, link:
   return id;
 }
 
-async function enviarIg(tk: string, para: string, m: any, link: string | null): Promise<string> {
+async function enviarIg(ig: { tk: string; pagina: string }, para: string, m: any, link: string | null): Promise<string> {
   const message = link
     ? { attachment: { type: ({ image: 'image', video: 'video', audio: 'audio' } as Record<string, string>)[m.tipo] || 'file', payload: { url: link } } }
     : { text: m.texto };
-  const j = await chamar(`${GRAPH_IG}/me/messages`, tk, { recipient: { id: para }, message });
+  const j = await chamar(`${GRAPH_IG}/${ig.pagina}/messages`, ig.tk, { recipient: { id: para }, message });
   return j.message_id;
 }

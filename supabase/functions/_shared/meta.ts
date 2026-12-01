@@ -5,7 +5,8 @@ import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 export const VERSAO = 'v25.0';
 export const GRAPH_WA = `https://graph.facebook.com/${VERSAO}`;
-export const GRAPH_IG = `https://graph.instagram.com/${VERSAO}`;
+// Instagram pelo login unificado (Login do Facebook para Empresas): mesma Graph API, com o token da Página
+export const GRAPH_IG = `https://graph.facebook.com/${VERSAO}`;
 
 export function adminDb(): SupabaseClient {
   return createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
@@ -20,6 +21,22 @@ export type Conta = { id: number; canal: 'whatsapp' | 'instagram'; id_externo: s
 export type Conversa = { id: number; conta_id: number; canal: string; contato_externo: string; lead_id: number | null; ultima_msg_em: string | null };
 
 export const token = (db: SupabaseClient, c: Conta) => segredo(db, `meta_token_${c.canal === 'whatsapp' ? 'wa' : 'ig'}_${c.id}`);
+
+// Instagram: o token gravado é do usuário do sistema; as mensagens usam o token da Página ligada ao perfil
+// (a Página fica em atendimento_contas.waba_id). Guardado na memória da função enquanto ela estiver de pé.
+const PAGINAS = new Map<number, string>();
+export async function tokenIg(db: SupabaseClient, c: Conta & { waba_id?: string | null }): Promise<{ tk: string; pagina: string }> {
+  const pagina = c.waba_id;
+  if (!pagina) throw new Error('falta a Página do Facebook ligada a este Instagram (atendimento_contas.waba_id)');
+  if (PAGINAS.has(c.id)) return { tk: PAGINAS.get(c.id)!, pagina };
+  const sistema = await token(db, c);
+  if (!sistema) throw new Error('falta o token do Instagram (tela Integrações)');
+  const r = await fetch(`${GRAPH_IG}/${pagina}?fields=access_token`, { headers: { Authorization: `Bearer ${sistema}` } });
+  const j = await r.json();
+  if (!r.ok || !j.access_token) throw new Error('token da Página: ' + (j.error?.message || r.status));
+  PAGINAS.set(c.id, j.access_token);
+  return { tk: j.access_token, pagina };
+}
 
 // "5511988887777" → "(11) 98888-7777"
 export function telefoneBR(waId: string): string {
