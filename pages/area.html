@@ -6,7 +6,7 @@
 <title>Área · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../assets/css/style.css?v=202611242100">
+<link rel="stylesheet" href="../assets/css/style.css?v=202612011359">
 </head>
 <body data-modulo="" data-titulo="Área">
 <main id="conteudo">
@@ -14,10 +14,10 @@
   <div id="corpo"></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../assets/js/supabase.js?v=202611242100"></script>
-<script src="../assets/js/ui.js?v=202611242100"></script>
-<script src="../assets/js/auth.js?v=202611242100"></script>
-<script src="../assets/js/layout.js?v=202611242100"></script>
+<script src="../assets/js/supabase.js?v=202612011359"></script>
+<script src="../assets/js/ui.js?v=202612011359"></script>
+<script src="../assets/js/auth.js?v=202612011359"></script>
+<script src="../assets/js/layout.js?v=202612011359"></script>
 <script>
 // Página de uma área do menu (ex.: Compras): um cartão por tela, com o que pede ação agora e a estrela de atalho.
 const $ = id => document.getElementById(id);
@@ -36,7 +36,7 @@ function desenhar() {
   const telas = telasDaArea(CTX, AREA), cont = contagens();
   const pend = telas.reduce((s, t) => s + (t.arquivo && cont[t.id ?? ''] ? cont[t.id].n : 0), 0), breve = telas.filter(t => !t.arquivo).length;
   $('titulo').textContent = AREA.grupo;
-  $('sub').textContent = [telas.filter(t => t.arquivo).length + ' telas', pend ? pend + ' pendências' : '', breve ? breve + ' em breve' : ''].filter(Boolean).join(' · ');
+  $('sub').textContent = [telas.filter(t => t.arquivo && !t.guia).length + ' telas', pend ? pend + ' pendências' : '', breve ? breve + ' em breve' : ''].filter(Boolean).join(' · ');
   const partes = []; let atual = null;
   telas.forEach(t => { const s = t.sub || ''; if (!atual || atual.sub !== s) partes.push(atual = { sub: s, telas: [] }); atual.telas.push(t); });
   const cartao = t => {

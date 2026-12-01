@@ -6,7 +6,7 @@
 <title>CRM · Leads · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612010836">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612011518">
 <style>
   .funil { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
   .funil .et { flex: 1 1 110px; border-radius: 8px; padding: 7px 10px; background: var(--fundo); border: 1px solid var(--linha); cursor: pointer; min-width: 110px; }
@@ -26,11 +26,11 @@
 <body data-modulo="crm" data-titulo="CRM · Leads">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612010836"></script>
-<script src="../../assets/js/ui.js?v=202612010836"></script>
-<script src="../../assets/js/auth.js?v=202612010836"></script>
-<script src="../../assets/js/layout.js?v=202612010836"></script>
-<script src="../../assets/js/cadastro.js?v=202612010836"></script>
+<script src="../../assets/js/supabase.js?v=202612011518"></script>
+<script src="../../assets/js/ui.js?v=202612011518"></script>
+<script src="../../assets/js/auth.js?v=202612011518"></script>
+<script src="../../assets/js/layout.js?v=202612011518"></script>
+<script src="../../assets/js/cadastro.js?v=202612011518"></script>
 <script>
 /* =====================================================================
    CRM · Leads — todo contato de cliente até a venda e o pós-venda
@@ -65,7 +65,7 @@ const vendido = r => r.etapa === 'venda_concluida';
 const cfg = {
   textoNovo: '+ Novo lead',
   tabela: 'crm_leads', modulo: 'crm', titulo: 'CRM · Leads', singular: 'lead', plural: 'leads',
-  subtitulo: 'Todo contato de cliente (WhatsApp, Instagram, telefone…) até a venda e o pós-venda. Em breve, as conversas do WhatsApp e do Instagram criam o lead sozinhas.',
+  subtitulo: 'Todo contato de cliente (WhatsApp, Instagram, telefone…) até a venda e o pós-venda. As conversas do WhatsApp e do Instagram criam o lead sozinhas (ou entram no lead do mesmo telefone).',
   dicaBusca: 'nome, telefone, peça, carro, pedido…', ordem: 'data_contato', ordemDesc: true, revisao: false,
   abas: { campo: 'etapa', padrao: 'abertos', opcoes: [
     { v: 'abertos', n: 'Em aberto', teste: r => ABERTOS.includes(r.etapa) },
@@ -121,11 +121,28 @@ const cfg = {
   },
   aoAbrir(m, r) {
     const q = s => m.querySelector(s), et = q('#f_etapa');
+    if (r?.id) mostrarConversas(m, r);
     // ao marcar "venda concluída", leva o cursor para os dados da venda
     et?.addEventListener('change', () => { if (et.value === 'venda_concluida') q('#f_vendido_por')?.focus(); });
   },
   msgDuplicado: 'Já existe um lead desta conversa'
 };
+
+/* ---------- Conversas do WhatsApp / Instagram ligadas ao lead (SQL 218) ---------- */
+async function mostrarConversas(m, r) {
+  const { data: cs } = await db.from('atendimento_conversas').select('id, canal, nome, telefone, usuario_ig, ultima_msg_em').eq('lead_id', r.id).order('ultima_msg_em', { ascending: false });
+  if (!cs?.length) return;
+  const { data: ms } = await db.from('atendimento_mensagens').select('conversa_id, direcao, origem, tipo, texto, midia_nome, enviada_em')
+    .in('conversa_id', cs.map(c => c.id)).order('enviada_em', { ascending: false }).limit(40);
+  const tipoTx = x => x.texto || ({ image: '📷 Foto', video: '🎥 Vídeo', audio: '🎤 Áudio', document: '📎 ' + (x.midia_nome || 'Documento'), sticker: 'Figurinha' })[x.tipo] || '';
+  const box = document.createElement('div');
+  box.className = 'cartao'; box.style.cssText = 'margin:10px 0;padding:10px 12px;font-size:13px';
+  box.innerHTML = `<b>Conversas</b> · ${cs.map(c => `<a href="atendimento.html?conversa=${c.id}" target="_blank" rel="noopener">${c.canal === 'whatsapp' ? 'WhatsApp' : 'Instagram'} ${esc(c.telefone || (c.usuario_ig ? '@' + c.usuario_ig : ''))} →</a>`).join(' · ')}
+    <div style="max-height:220px;overflow:auto;margin-top:6px;display:flex;flex-direction:column-reverse;gap:3px">${(ms || []).map(x =>
+      `<div style="${x.direcao === 'saida' ? 'text-align:right;color:#166534' : ''}"><small style="color:var(--texto-suave)">${new Date(x.enviada_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} ·
+        ${x.direcao === 'entrada' ? 'cliente' : x.origem === 'celular' ? 'NOX (celular)' : 'NOX'}</small> ${esc(tipoTx(x))}</div>`).join('')}</div>`;
+  const alvo = m.querySelector('.secao, .grade-campos'); if (alvo) alvo.before(box); else m.append(box);
+}
 
 /* ---------- Funil (período e busca da lista não entram: usa o filtro de datas) ---------- */
 let filtroEtapa = '';

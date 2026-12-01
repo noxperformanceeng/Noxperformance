@@ -7,13 +7,14 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202612010836';
+const VERSAO_TELAS = '202612011518';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
 // sistema: true = área de administração, separada no rodapé do menu.
 const MENU = [
   { grupo: 'Atendimento', slug: 'atendimento', icone: 'chat', itens: [
+    { id: 'atendimento',   nome: 'WhatsApp e Instagram', arquivo: 'pages/comercial/atendimento.html', desc: 'Responder os clientes do WhatsApp e do Direct' },
     { id: 'crm',           nome: 'CRM · Leads',       arquivo: 'pages/comercial/crm.html', desc: 'Contatos de clientes até a venda e o pós-venda' },
     { id: 'perguntas_ml',  nome: 'Perguntas do Mercado Livre', arquivo: 'pages/comercial/perguntas-ml.html', desc: 'Responder compradores com a sugestão da IA' },
     { id: 'chat_shopee',   nome: 'Chat da Shopee',   arquivo: 'pages/comercial/chat-shopee.html', desc: 'Conversas abertas com compradores' },
@@ -104,15 +105,19 @@ const MENU = [
     { id: 'integracoes',   nome: 'Painel de integrações', arquivo: 'pages/config/integracoes.html', desc: 'Tiny, Mercado Livre, Shopee, Mercado Pago' },
     { id: 'canais_venda',  nome: 'Mercado Livre e Shopee', arquivo: 'pages/cadastros/canais-venda.html', exige: 'integracoes', desc: 'Contas conectadas' },
     { id: 'quarentena',    nome: 'Quarentena das importações', arquivo: 'pages/financeiro/quarentena.html', desc: 'Dados importados a revisar' },
+    { id: '',              nome: 'Guias e orientações de uso', arquivo: 'pages/guias.html', desc: 'Manuais do sistema por setor' },
+    { id: '',              nome: 'Melhorias e ajuste ERP', arquivo: 'pages/melhorias.html', desc: 'Peça o que falta, o que pode melhorar ou o que está com erro' },
     { id: 'auditoria',     nome: 'Auditoria',          arquivo: 'pages/config/auditoria.html', desc: 'Quem mudou o quê e quando' },
     { id: 'backups',       nome: 'Backups',            arquivo: 'pages/config/backups.html', desc: 'Cópia diária no Google Drive' }
   ]}
 ];
+// Cada área ganha o cartão "Guias e orientações de uso" do seu setor (o banco decide quais guias a pessoa vê)
+MENU.filter(g => !g.sistema).forEach(g => g.itens.push({ id: '', guia: true, nome: 'Guias e orientações de uso', arquivo: 'pages/guias.html?s=' + g.slug, desc: 'Manuais e orientações do sistema para ' + g.grupo }));
 // Telas que a pessoa pode abrir numa área (e as "em breve", só para o administrador)
 // Cartões do Dashboard → tela (módulo) a que se referem (para os contadores das áreas)
 const MODULO_CARTAO = { perg: 'perguntas_ml', shopee: 'chat_shopee', msgpv: 'mensagens_ml', recl: 'reclamacoes', devol: 'devolucoes', avisos: 'painel_ml', exped: 'separacao', sol: 'solicitacoes_compra', solap: 'solicitacoes_compra',
   cot: 'cotacoes_compra', receb: 'compras', desp: 'despesas', pagar: 'pagar', conc: 'conciliacao', aprov: '' };
-function areaDoModulo(mod) { if (mod === undefined) return null; const g = MENU.find(g => g.itens.some(i => i.id === mod && i.arquivo)); return g ? g.slug : null; }
+function areaDoModulo(mod) { if (mod === undefined) return null; const g = MENU.find(g => g.itens.some(i => i.id === mod && i.arquivo && !i.guia)); return g ? g.slug : null; }
 function areaDoCaminho(c) {
   if (!c) return '';
   const [base, q] = c.split('?');
@@ -217,11 +222,13 @@ async function iniciarTela() {
     <button type="button" class="item item-raiz item-busca" id="itemBusca" title="Buscar telas, clientes, produtos, vendas, compras… (Ctrl+K)">${icone('busca')}<span class="rotulo">Buscar</span><kbd class="rotulo">Ctrl K</kbd></button>
     <a class="item item-raiz${atual.endsWith('inicio.html') ? ' ativo' : ''}" href="${RAIZ}inicio.html" title="Dashboard" data-area="">${icone('mesa')}<span class="rotulo">Dashboard</span></a>
     <a class="item item-raiz${atual.endsWith('pages/recados.html') ? ' ativo' : ''}" id="itemRecados" href="${RAIZ}pages/recados.html" title="Recados">${icone('recado')}<span class="rotulo">Recados</span></a>
+    <a class="item item-raiz${atual.endsWith('pages/melhorias.html') ? ' ativo' : ''}" id="itemMelhorias" href="${RAIZ}pages/melhorias.html" title="Melhorias e ajuste ERP: peça o que falta, o que pode melhorar ou o que está com erro">${icone('ideia')}<span class="rotulo">Melhorias e ajuste ERP</span></a>
+    <a class="item item-raiz${atual.endsWith('pages/guias.html') ? ' ativo' : ''}" id="itemGuias" href="${RAIZ}pages/guias.html" title="Guias e orientações de uso do sistema, por setor">${icone('livro')}<span class="rotulo">Guias e orientações</span></a>
     <a class="item item-raiz item-aprov" id="itemAprov" href="${RAIZ}pages/config/aprovacoes.html" title="Aprovações pendentes" hidden>${icone('aprovar')}<span class="rotulo">Aprovações</span><span class="n-aprov" id="nAprov"></span><span class="av-aprov pisca" id="avAprov" hidden>!</span></a>`;
   // Uma linha por área (só as que têm alguma tela liberada para a pessoa); cada uma abre a página de cartões da área.
   const linhaArea = g => `<a class="item item-raiz item-area${g.sistema ? ' item-sistema' : ''}" href="${RAIZ}pages/area.html?a=${g.slug}" data-area="${g.slug}" title="${esc(g.grupo)}">${icone(g.icone)}<span class="rotulo">${esc(g.grupo)}</span><span class="cont-area" hidden></span></a>`;
-  MENU.filter(g => !g.sistema && telasDaArea(ctx, g).length).forEach(g => { menuHtml += linhaArea(g); });
-  const sis = MENU.filter(g => g.sistema && telasDaArea(ctx, g).length);
+  MENU.filter(g => !g.sistema && telasDaArea(ctx, g).some(i => !i.guia)).forEach(g => { menuHtml += linhaArea(g); });
+  const sis = MENU.filter(g => g.sistema && telasDaArea(ctx, g).some(i => !i.guia));
   if (sis.length) menuHtml += '<div class="menu-divisor" role="separator"></div>' + sis.map(linhaArea).join('');
 
   const conteudo = document.getElementById('conteudo');
@@ -285,6 +292,17 @@ async function iniciarTela() {
   if (ctx.pode('perguntas_ml', 'alterar')) alertaPerguntasML(ctx.usuario?.perfil_id === 'comercial');
   // Avisos do analista do ML: contador no menu para quem vê o painel; faixa amarela + som para o analista (quem não é administrador)
   if (ctx.pode('painel_ml')) alertaAnalistaML(!ctx.admin);
+  // Melhorias do sistema: o administrador vê no menu quantos pedidos novos (ainda não analisados) há
+  if (ctx.admin) {
+    const contarMelhorias = async () => {
+      const { count } = await db.from('melhorias').select('id', { count: 'exact', head: true }).eq('situacao', 'nova').eq('origem', 'equipe');
+      const a = document.getElementById('itemMelhorias'); if (!a) return;
+      a.querySelector('.cont-perg')?.remove();
+      if (count) a.insertAdjacentHTML('beforeend', `<span class="cont-perg n-aprov" title="${count} pedido(s) novo(s) de melhoria">${count > 99 ? '99+' : count}</span>`);
+    };
+    contarMelhorias();
+    if (typeof ouvirMudancas === 'function') ouvirMudancas(['melhorias'], contarMelhorias, { auxiliar: true, mesmoOculto: true });
+  }
   // Recados e ordens de compra para receber: faixa azul no topo de qualquer tela + contador no item Recados do menu + som/aviso
   alertaRecados(ctx);
   // o navegador só mostra o aviso no canto da tela com permissão; pede no primeiro clique (exigência do navegador)
@@ -354,7 +372,7 @@ function ligarBuscaGeral(ctx) {
   const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const combina = (txt, termo) => { const t = ' ' + norm(txt); return norm(termo).split(/\s+/).filter(Boolean)
     .every(p => p.length <= 2 ? t.includes(' ' + p) : t.includes(p) || (p.length >= 5 && t.includes(p.slice(0, -1)))); };
-  const telas = MENU.flatMap(g => telasDaArea(ctx, g).filter(i => i.arquivo).map(i => ({ ...i, area: g.grupo })));
+  const telas = MENU.flatMap(g => telasDaArea(ctx, g).filter(i => i.arquivo && !i.guia).map(i => ({ ...i, area: g.grupo })));
   let fundo = null, timer = 0, seq = 0, sel = 0;
 
   function fechar() { if (fundo) { fundo.remove(); fundo = null; } }
