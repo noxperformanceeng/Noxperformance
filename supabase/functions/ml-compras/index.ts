@@ -75,6 +75,12 @@ Deno.serve(async req => {
             const frete = ok.reduce((s: number, p: any) => s + Number(p.shipping_cost ?? 0), 0);
             let vendedor = o.seller?.nickname ?? null;
             if (!vendedor && o.seller?.id) vendedor = (await mlGet(token, `/users/${o.seller.id}`).catch(() => null))?.nickname ?? null;
+            // compra ainda não paga: confere o anúncio (sem estoque, pausado ou encerrado costuma virar cancelamento no ML)
+            let anuncio: Record<string, unknown> | undefined;
+            if (o.status !== 'cancelled' && !ok.length && itens[0]?.item_id) {
+              const a = await mlGet(token, `/items/${itens[0].item_id}?attributes=id,status,sub_status,available_quantity`).catch(() => null);
+              if (a) anuncio = { status: a.status ?? null, sub_status: a.sub_status ?? [], disponivel: a.available_quantity ?? null, verificado_em: new Date().toISOString() };
+            }
             const linha = {
               ml_order_id: o.id, conta_id: conta.id, conta_nome: conta.nickname, data_compra: o.date_created, status: o.status,
               vendedor_id: o.seller?.id ?? null, vendedor_nome: vendedor, itens,
@@ -82,6 +88,7 @@ Deno.serve(async req => {
               forma_pagamento: nomePag(p1.payment_type_id ?? p1.payment_type, p1.payment_method_id), parcelas: p1.installments ?? null,
               recebedor: envio?.receiver_address?.receiver_name ?? envio?.destination?.receiver_name ?? null,
               ordem: o, envio, pagamentos, buscado_em: new Date().toISOString(),
+              ...(anuncio ? { anuncio } : {}),
             };
             await db.from('ml_compras').upsert(linha, { onConflict: 'ml_order_id' });
           }
