@@ -442,8 +442,8 @@ async function montarCadastro(cfg) {
     const selL = linhas.filter(r => selecionados.has(r.id));
     const somaSel = (cfg.totais || []).map(id => { const c = campos.find(x => x.id === id); if (!c) return '';
       const v = selL.reduce((s, r) => s + Number(cfg.valorTotal ? cfg.valorTotal(r, id) : r[id] || 0), 0);
-      return `${esc(String(c.label).replace(/\s*\(R\$\)\s*$/, ''))} <b>${esc(mostrar(c, v))}</b>`; }).filter(Boolean).join(' · ');
-    el.innerHTML = `<span>${selecionados.size} selecionado(s)${somaSel ? ` · ${somaSel}` : ''}</span>
+      return `<span class="soma-sel-item">${esc(String(c.label).replace(/\s*\(R\$\)\s*$/, ''))} <b>${esc(mostrar(c, v))}</b></span>`; }).filter(Boolean).join('');
+    el.innerHTML = `<span>${selecionados.size} selecionado(s)</span>${somaSel ? `<span class="soma-sel" title="Soma dos itens selecionados">${somaSel}</span>` : ''}
       ${cfg.revisao ? '<button class="btn primario" id="lRev">Marcar como revisados</button>' : ''}
       ${(cfg.acoesLote || []).map((a, i) => (!podeTotal && INATIVA.test(a.nome)) ? '' : `<button class="btn" data-lote="${i}">${esc(a.nome)}</button>`).join('')}
       <button class="btn discreto" id="lLimpa">Limpar</button>`;

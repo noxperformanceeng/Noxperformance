@@ -873,3 +873,8 @@ tr:has(.tg.cartao) > td { background: #faf7ff; }
 tr:has(.tg.cartao) > td:first-child { box-shadow: inset 4px 0 0 #6d28d9; }
 .cartao-banner { display: flex; margin: 4px 0 12px; padding: 10px 14px; border-radius: 10px; background: #4c1d95; color: #fff; font-size: 13px; line-height: 1.4; }
 .cartao-banner > b { font-size: 15px; }
+
+/* Listas: soma dos itens selecionados em destaque */
+.soma-sel { display: inline-flex; gap: 14px; align-items: baseline; background: #111827; color: #fff; border-radius: 10px; padding: 6px 14px; font-size: 13px; }
+.soma-sel-item { white-space: nowrap; opacity: .85; }
+.soma-sel-item b { font-size: 17px; font-weight: 700; opacity: 1; color: #fff; margin-left: 4px; }
