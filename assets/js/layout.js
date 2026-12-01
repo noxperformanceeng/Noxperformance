@@ -7,13 +7,14 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202612011359';
+const VERSAO_TELAS = '202612011518';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
 // sistema: true = área de administração, separada no rodapé do menu.
 const MENU = [
   { grupo: 'Atendimento', slug: 'atendimento', icone: 'chat', itens: [
+    { id: 'atendimento',   nome: 'WhatsApp e Instagram', arquivo: 'pages/comercial/atendimento.html', desc: 'Responder os clientes do WhatsApp e do Direct' },
     { id: 'crm',           nome: 'CRM · Leads',       arquivo: 'pages/comercial/crm.html', desc: 'Contatos de clientes até a venda e o pós-venda' },
     { id: 'perguntas_ml',  nome: 'Perguntas do Mercado Livre', arquivo: 'pages/comercial/perguntas-ml.html', desc: 'Responder compradores com a sugestão da IA' },
     { id: 'chat_shopee',   nome: 'Chat da Shopee',   arquivo: 'pages/comercial/chat-shopee.html', desc: 'Conversas abertas com compradores' },

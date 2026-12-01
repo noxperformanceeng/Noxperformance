@@ -6,7 +6,7 @@
 <title>Integrações · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612011359">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612011518">
 <style>
   .integ { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; margin-bottom: 20px; }
   .integ .cartao { padding: 14px 16px; }
@@ -33,10 +33,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612011359"></script>
-<script src="../../assets/js/ui.js?v=202612011359"></script>
-<script src="../../assets/js/auth.js?v=202612011359"></script>
-<script src="../../assets/js/layout.js?v=202612011359"></script>
+<script src="../../assets/js/supabase.js?v=202612011518"></script>
+<script src="../../assets/js/ui.js?v=202612011518"></script>
+<script src="../../assets/js/auth.js?v=202612011518"></script>
+<script src="../../assets/js/layout.js?v=202612011518"></script>
 <script>
 const RECURSOS = { contas_pagar: 'Contas a pagar', contas_receber: 'Contas a receber', pedidos: 'Pedidos', notas_entrada: 'NF de entrada', notas_saida: 'NF de saída', contatos: 'Contatos' };
 const SIT = { fila: 'Na fila', rodando: 'Lendo…', ok: 'Concluído', erro: 'Erro', parado: 'Parado' };
@@ -97,7 +97,9 @@ async function carregar() {
         <tr><td>Última busca na SEFAZ</td><td class="n">${k?.consultado_em ? dataHoraBR(k.consultado_em) + ' · ' + esc(k.ultimo_status || '') : 'ainda não'}</td></tr></table>` : ''}
       ${ctx.admin ? `<div class="acoes-integ"><button class="btn fino${c ? '' : ' primario'}" type="button" data-cert="${e.id}">${c ? 'Trocar certificado…' : 'Enviar certificado…'}</button>${c ? `<button class="btn fino discreto" type="button" data-cert-rm="${e.id}">Remover</button>` : ''}</div>` : ''}</div>`;
   });
+  html += await cartaoMeta();
   document.getElementById('cartoes').innerHTML = html;
+  ligarMeta();
   document.querySelectorAll('[data-cert]').forEach(b => b.onclick = () => enviarCertificado(Number(b.dataset.cert)));
   document.querySelectorAll('[data-cert-rm]').forEach(b => b.onclick = async () => {
     if (!confirm('Remover o certificado desta empresa? A busca de notas na SEFAZ para até enviar outro.')) return;
@@ -115,6 +117,76 @@ async function carregar() {
   }).join('') : '<tr><td colspan="11" class="vazio">Nenhuma leitura ainda.</td></tr>';
 
   clearTimeout(timer); if (rodando) timer = setTimeout(carregar, 8000);
+}
+
+/* ---------- WhatsApp e Instagram (Meta) · SQL 218 ----------
+   O administrador cola aqui as chaves do app da Meta; ficam no cofre criptografado e nunca voltam para a tela. */
+const WEBHOOK_META = 'https://qijeqdfhwwruhoruvvgb.supabase.co/functions/v1/meta-webhook';
+async function cartaoMeta() {
+  if (!ctx.admin) return '';
+  const [{ data: st }, { data: contas }] = await Promise.all([db.rpc('meta_status'), db.from('atendimento_contas').select('*').order('id')]);
+  const tem = n => (st || []).some(x => x.nome === n);
+  const linhas = (contas || []).map(c => `<tr><td>${c.canal === 'whatsapp' ? 'WhatsApp' : 'Instagram'}${c.teste ? ' (teste)' : ''}</td><td>${esc(c.nome)}${c.numero ? ' · ' + esc(c.numero) : ''}</td>
+      <td class="n">${tem(`meta_token_${c.canal === 'whatsapp' ? 'wa' : 'ig'}_${c.id}`) ? '<span class="selo ok">token gravado</span>' : '<span class="selo erro">sem token</span>'}</td>
+      <td class="n"><button class="btn fino discreto" type="button" data-meta-tk="${c.id}">Gravar token…</button></td></tr>`).join('');
+  return `<div class="cartao"><h3>WhatsApp e Instagram (Meta) ${tem('meta_app_secret') ? '<span class="selo ok">App ligado</span>' : '<span class="selo erro">Falta configurar</span>'}</h3>
+    <p class="sub">Mensagens do WhatsApp e do Direct do Instagram na tela Atendimento › WhatsApp e Instagram. No painel da Meta (Webhooks), use o endereço e o código abaixo.</p>
+    <table><tr><td>Endereço do webhook</td><td class="n"><code>${WEBHOOK_META}</code></td></tr>
+      <tr><td>Código de verificação</td><td class="n"><button class="btn fino discreto" type="button" id="metaCod">Mostrar</button> <code id="metaCodV"></code></td></tr>
+      <tr><td>Chave secreta do app (Meta)</td><td class="n">${tem('meta_app_secret') ? '<span class="selo ok">gravada</span>' : '<span class="selo erro">falta</span>'} <button class="btn fino discreto" type="button" data-meta-seg="meta_app_secret">Gravar…</button></td></tr>
+      <tr><td>Chave secreta do app do Instagram</td><td class="n">${tem('meta_ig_app_secret') ? '<span class="selo ok">gravada</span>' : '<span class="selo">só se usar o Instagram</span>'} <button class="btn fino discreto" type="button" data-meta-seg="meta_ig_app_secret">Gravar…</button></td></tr></table>
+    ${linhas ? `<table style="margin-top:8px">${linhas}</table>` : ''}
+    <div class="acoes-integ"><button class="btn fino" type="button" id="metaConta">+ Ligar número / perfil…</button></div></div>`;
+}
+function ligarMeta() {
+  if (!ctx.admin) return;
+  document.getElementById('metaCod')?.addEventListener('click', async () => {
+    const { data, error } = await db.rpc('meta_codigo_verificacao'); if (error) return aviso(error.message, true);
+    document.getElementById('metaCodV').textContent = data; });
+  document.querySelectorAll('[data-meta-seg]').forEach(b => b.onclick = () => pedirSegredo(b.dataset.metaSeg, b.dataset.metaSeg === 'meta_app_secret'
+    ? 'Chave secreta do app (painel da Meta › Configurações do app › Básico › Chave secreta do app)'
+    : 'Chave secreta do app do Instagram (painel da Meta › Instagram › Configuração da API › Chave secreta do app do Instagram)'));
+  document.querySelectorAll('[data-meta-tk]').forEach(b => b.onclick = async () => {
+    const { data: c } = await db.from('atendimento_contas').select('*').eq('id', b.dataset.metaTk).single();
+    pedirSegredo(`meta_token_${c.canal === 'whatsapp' ? 'wa' : 'ig'}_${c.id}`, `Token de acesso · ${c.nome}`);
+  });
+  document.getElementById('metaConta')?.addEventListener('click', novaContaMeta);
+}
+function pedirSegredo(nome, titulo) {
+  const m = abrirModal(`<h2>${esc(titulo)}</h2>
+    <p class="sub" style="margin:0 0 8px">Cole o valor copiado do painel da Meta. Fica guardado no cofre criptografado e não aparece mais na tela.</p>
+    <div class="grade-campos"><div class="campo l4"><label>Valor</label><input type="password" id="sV" autocomplete="off" data-livre></div></div>
+    <div class="acoes"><button class="btn" id="sX" type="button">Cancelar</button><button class="btn primario" id="sOk" type="button">Gravar</button></div>`);
+  m.querySelector('#sX').onclick = () => m.remove();
+  m.querySelector('#sOk').onclick = async () => {
+    const v = m.querySelector('#sV').value.trim(); m.querySelector('#sV').value = '';
+    const { error } = await db.rpc('meta_segredo_gravar', { p_nome: nome, p_valor: v });
+    if (error) return aviso(error.message, true);
+    aviso('Gravado'); m.remove(); carregar();
+  };
+}
+function novaContaMeta() {
+  const m = abrirModal(`<h2>Ligar número do WhatsApp ou perfil do Instagram</h2>
+    <p class="sub" style="margin:0 0 8px">WhatsApp: painel da Meta › WhatsApp › Configuração da API (identificação do número de telefone e da conta do WhatsApp Business).
+      Instagram: o ID da conta profissional aparece em Instagram › Configuração da API. Depois, grave o token da conta.</p>
+    <div class="grade-campos">
+      <div class="campo"><label>Canal</label><select id="nC"><option value="whatsapp">WhatsApp</option><option value="instagram">Instagram</option></select></div>
+      <div class="campo l2"><label>Nome</label><input id="nN" placeholder="WHATSAPP NOX (TESTE)"></div>
+      <div class="campo"><label>Número de teste da Meta?</label><select id="nT"><option value="true">Sim</option><option value="false">Não</option></select></div>
+      <div class="campo l2"><label>ID do número / ID da conta do Instagram</label><input id="nI" data-livre></div>
+      <div class="campo l2"><label>ID da conta WhatsApp Business (só WhatsApp)</label><input id="nW" data-livre></div>
+      <div class="campo l2"><label>Número ou @ exibido</label><input id="nE" data-livre></div>
+    </div>
+    <div class="acoes"><button class="btn" id="nX" type="button">Cancelar</button><button class="btn primario" id="nOk" type="button">Ligar</button></div>`);
+  m.querySelector('#nX').onclick = () => m.remove();
+  m.querySelector('#nOk').onclick = async () => {
+    const q = s => m.querySelector(s).value.trim();
+    if (!q('#nI') || !q('#nN')) return aviso('Preencha o nome e o ID', true);
+    const { error } = await db.from('atendimento_contas').upsert({ canal: q('#nC'), nome: q('#nN').toUpperCase(), teste: q('#nT') === 'true', id_externo: q('#nI'),
+      waba_id: q('#nW') || null, numero: q('#nE') || null, ativo: true }, { onConflict: 'canal,id_externo' });
+    if (error) return aviso(error.message, true);
+    aviso('Ligado. Agora grave o token desta conta.'); m.remove(); carregar();
+  };
 }
 
 function enviarCertificado(empresaId) {

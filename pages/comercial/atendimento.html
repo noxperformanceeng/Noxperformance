@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhatsApp e Instagram · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612011518">
+<style>
+  .chat { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 12px; align-items: start; }
+  @media (max-width: 860px) { .chat { grid-template-columns: 1fr; } .chat.aberta .convs { display: none; } }
+  .convs { max-height: calc(100vh - 230px); overflow: auto; padding: 0; }
+  .conv { padding: 10px 12px; border-bottom: 1px solid var(--linha); cursor: pointer; }
+  .conv:hover { background: var(--fundo-suave, #f6f7f8); }
+  .conv.sel { background: #eefaf2; border-left: 3px solid #25d366; padding-left: 9px; }
+  .conv.ig.sel { background: #fdf0f7; border-left-color: #d62976; }
+  .conv .nome { font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+  .conv .nome small { font-weight: 400; color: var(--texto-suave); white-space: nowrap; }
+  .conv .ult { font-size: 12.5px; color: var(--texto-suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .conv.esp .nome > span::before { content: '●'; color: #c62828; margin-right: 4px; }
+  .cn { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 0 6px; border-radius: 4px; color: #fff; margin-right: 4px; vertical-align: 1px; }
+  .cn.wa { background: #1fa855; } .cn.ig { background: linear-gradient(45deg, #f58529, #dd2a7b, #8134af); }
+  .cn.teste { background: #777; }
+  .painel { padding: 0; display: flex; flex-direction: column; min-height: 420px; }
+  .painel .cab { padding: 10px 14px; border-bottom: 1px solid var(--linha); font-size: 13px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .painel .cab b { font-size: 15px; }
+  .painel .cab .dir { margin-left: auto; display: flex; gap: 6px; }
+  .msgs { padding: 12px 14px; max-height: calc(100vh - 440px); min-height: 220px; overflow: auto; display: flex; flex-direction: column; gap: 6px; background: #f3f1ec; }
+  .msg { max-width: 78%; padding: 7px 10px; border-radius: 10px; font-size: 13.5px; line-height: 1.35; white-space: pre-wrap; word-break: break-word; }
+  .msg small { display: block; font-size: 10.5px; opacity: .7; margin-top: 2px; }
+  .msg.cli { align-self: flex-start; background: #fff; }
+  .msg.nox { align-self: flex-end; background: #dcf8c6; }
+  .msg.nox.cel { background: #e7f0fb; }
+  .msg.hist { opacity: .85; }
+  .msg.erro { outline: 1.5px solid #c62828; }
+  .msg img, .msg video { max-width: 260px; max-height: 260px; border-radius: 6px; display: block; margin-bottom: 4px; cursor: zoom-in; }
+  .msg audio { max-width: 260px; display: block; }
+  .msg a.arq { display: inline-block; padding: 4px 8px; background: rgba(0,0,0,.05); border-radius: 6px; margin-bottom: 4px; }
+  .dia { align-self: center; font-size: 11px; color: var(--texto-suave); background: #fff; border-radius: 6px; padding: 1px 8px; margin: 4px 0; }
+  .resp { padding: 10px 14px; border-top: 1px solid var(--linha); }
+  .resp textarea { width: 100%; min-height: 70px; }
+  .resp .linha { display: flex; gap: 8px; justify-content: space-between; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+  .anexo { font-size: 12.5px; color: var(--texto-suave); }
+  .janela { font-size: 12px; padding: 6px 10px; border-radius: 6px; margin-bottom: 6px; }
+  .janela.ok { background: #eefaf2; color: #166534; } .janela.fora { background: #fdecea; color: #b42318; }
+  .lead { font-size: 12.5px; }
+  .vazio-conf { padding: 18px; line-height: 1.5; }
+</style>
+</head>
+<body data-modulo="atendimento" data-titulo="WhatsApp e Instagram">
+<main id="conteudo">
+  <div class="cab-tela"><div><h1>WhatsApp e Instagram</h1>
+    <p class="sub">As mensagens dos clientes chegam aqui na hora. Em vermelho, quem espera resposta. Cada conversa já fica ligada à ficha do cliente no CRM: se o telefone já existe, entra na mesma ficha.</p></div>
+  </div>
+  <div class="barra-ferr">
+    <div class="abas" id="abas"></div>
+    <div class="ferr"><input id="fBusca" class="busca" type="search" placeholder="Buscar: nome, telefone, @, mensagem…"></div>
+  </div>
+  <div class="chat" id="chat">
+    <div class="cartao convs" id="convs"><div class="vazio" style="padding:14px">Carregando…</div></div>
+    <div class="cartao painel" id="painel"><div class="vazio" style="padding:14px">Escolha uma conversa.</div></div>
+  </div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/js/supabase.js?v=202612011518"></script>
+<script src="../../assets/js/ui.js?v=202612011518"></script>
+<script src="../../assets/js/auth.js?v=202612011518"></script>
+<script src="../../assets/js/layout.js?v=202612011518"></script>
+<script>
+/* =====================================================================
+   WhatsApp e Instagram (SQL 218)
+   · meta-webhook grava conversas e mensagens (do cliente, do celular da NOX e do histórico).
+   · Enviar: o arquivo vai para a área "atendimento" (pasta envios), atendimento_responder grava a mensagem
+     e o servidor (meta-enviar) manda à Meta; a mensagem aparece "enviando" e muda sozinha para ✓ / ✓✓.
+   · A Meta só aceita resposta livre até 24 h depois da última mensagem do cliente.
+   · Rascunhos ficam guardados por conversa mesmo quando a tela se atualiza sozinha.
+   ===================================================================== */
+const $ = s => document.querySelector(s);
+const ABAS = [{ v: 'esp', n: 'Aguardando resposta' }, { v: '', n: 'Todas' }, { v: 'whatsapp', n: 'WhatsApp' }, { v: 'instagram', n: 'Instagram' }];
+const hora = v => new Date(v).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const quando = v => { if (!v) return ''; const d = new Date(v), h = new Date(); return d.toDateString() === h.toDateString() ? hora(v) : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }); };
+const semAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const TICK = { enviando: '🕓', enviada: '✓', entregue: '✓✓', lida: '<span style="color:#34b7f1">✓✓</span>', erro: '⚠️' };
+let CTX = null, CONVS = [], MSGS = [], CONTAS = new Map(), LEADS = new Map(), aba = 'esp', sel = null, ARQ = null;
+const RASC = new Map(), URLS = new Map();
+
+async function carregar() {
+  const [c, k] = await Promise.all([
+    buscarTodos(() => db.from('atendimento_conversas').select('*').order('ultima_msg_em', { ascending: false, nullsFirst: false })),
+    db.from('atendimento_contas').select('*')
+  ]);
+  CONVS = c; CONTAS = new Map((k.data || []).map(x => [x.id, x]));
+  const ids = [...new Set(c.map(x => x.lead_id).filter(Boolean))];
+  if (ids.length && CTX.pode('crm')) { const { data } = await db.from('crm_leads').select('id, nome, etapa, cliente_id').in('id', ids); LEADS = new Map((data || []).map(l => [l.id, l])); }
+  if (sel) await carregarMsgs();
+  desenhar();
+}
+async function carregarMsgs() {
+  const { data, error } = await db.from('atendimento_mensagens').select('*').eq('conversa_id', sel).order('enviada_em').order('id').limit(500);
+  if (error) return;
+  MSGS = data || [];
+  const falta = MSGS.map(m => m.midia_caminho).filter(p => p && !URLS.has(p));
+  if (falta.length) { const { data: s } = await db.storage.from('atendimento').createSignedUrls(falta, 3600); (s || []).forEach(x => x.signedUrl && URLS.set(x.path, x.signedUrl)); }
+}
+
+function filtradas() {
+  const b = semAc($('#fBusca').value).split(/\s+/).filter(Boolean);
+  return CONVS.filter(c => (aba === 'esp' ? c.aguardando : !aba || c.canal === aba)
+    && b.every(w => semAc([c.nome, c.telefone, c.usuario_ig && '@' + c.usuario_ig, c.ultima_msg_texto].join(' ')).includes(w)));
+}
+
+const nomeConv = c => c.nome || (c.usuario_ig ? '@' + c.usuario_ig : c.telefone) || 'Cliente';
+const selo = c => { const k = CONTAS.get(c.conta_id); return `<span class="cn ${c.canal === 'whatsapp' ? 'wa' : 'ig'}">${c.canal === 'whatsapp' ? 'WhatsApp' : 'Instagram'}</span>${k?.teste ? '<span class="cn teste">teste</span>' : ''}`; };
+
+function desenhar() {
+  const n = { esp: CONVS.filter(c => c.aguardando).length, '': CONVS.length, whatsapp: CONVS.filter(c => c.canal === 'whatsapp').length, instagram: CONVS.filter(c => c.canal === 'instagram').length };
+  $('#abas').innerHTML = ABAS.map(x => `<button type="button" class="aba${aba === x.v ? ' ativa' : ''}" data-aba="${x.v}">${x.n} <span class="n">${n[x.v]}</span></button>`).join('');
+  $('#abas').querySelectorAll('button').forEach(b => b.onclick = () => { aba = b.dataset.aba; desenhar(); });
+  const l = filtradas();
+  $('#convs').innerHTML = l.length ? l.map(c => `<div class="conv${c.canal === 'instagram' ? ' ig' : ''}${c.id === sel ? ' sel' : ''}${c.aguardando ? ' esp' : ''}" data-c="${c.id}">
+      <div class="nome"><span>${esc(nomeConv(c))}</span><small>${quando(c.ultima_msg_em)}</small></div>
+      <div class="ult">${selo(c)}${esc(c.ultima_msg_texto || '')}</div></div>`).join('')
+    : `<div class="vazio vazio-conf">${!CONTAS.size ? 'Nenhum WhatsApp ou Instagram ligado ainda. O administrador liga as contas em <b>Configurações › Integrações</b>.' : aba === 'esp' ? 'Ninguém esperando resposta. 👍' : 'Nenhuma conversa.'}</div>`;
+  $('#convs').querySelectorAll('[data-c]').forEach(d => d.onclick = async () => { guardarRascunho(); sel = Number(d.dataset.c); ARQ = null; await carregarMsgs(); desenhar(); });
+  $('#chat').classList.toggle('aberta', !!sel);
+  painel();
+}
+
+function guardarRascunho() { const t = $('#txResp'); if (t && sel) RASC.set(sel, t.value); }
+
+function corpoMsg(m) {
+  const u = m.midia_caminho && URLS.get(m.midia_caminho);
+  let midia = '';
+  if (u && m.tipo === 'image' || u && m.tipo === 'sticker') midia = `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="foto"></a>`;
+  else if (u && m.tipo === 'video') midia = `<video src="${esc(u)}" controls preload="metadata"></video>`;
+  else if (u && m.tipo === 'audio') midia = `<audio src="${esc(u)}" controls preload="metadata"></audio>`;
+  else if (u) midia = `<a class="arq" href="${esc(u)}" target="_blank" rel="noopener">📎 ${esc(m.midia_nome || 'arquivo')}</a><br>`;
+  else if (['image', 'video', 'audio', 'document', 'sticker'].includes(m.tipo)) midia = `<i>${({ image: '📷 Foto', video: '🎥 Vídeo', audio: '🎤 Áudio', document: '📎 Documento', sticker: 'Figurinha' })[m.tipo]}${m.erro ? ' (não baixou)' : ''}</i><br>`;
+  return midia + (m.texto ? esc(m.texto) : '');
+}
+function rotulo(m) {
+  if (m.direcao === 'entrada') return m.origem === 'historico' ? 'Cliente · histórico' : 'Cliente';
+  const quem = m.origem === 'sistema' ? 'NOX · pelo sistema' : m.origem === 'celular' ? 'NOX · pelo celular' : 'NOX · histórico';
+  return `${quem} ${TICK[m.status] || ''}`;
+}
+
+function painel() {
+  const c = CONVS.find(x => x.id === sel);
+  if (!c) { $('#painel').innerHTML = '<div class="vazio" style="padding:14px">Escolha uma conversa.</div>'; return; }
+  const pode = CTX.pode('atendimento', 'alterar');
+  const lead = LEADS.get(c.lead_id);
+  const janelaAte = c.ultima_do_cliente ? new Date(new Date(c.ultima_do_cliente).getTime() + 24 * 3600e3) : null;
+  const aberta = janelaAte && janelaAte > new Date();
+  const horas = aberta ? Math.max(0, Math.floor((janelaAte - new Date()) / 3600e3)) : 0;
+  const ta = document.activeElement?.id === 'txResp' ? [$('#txResp').selectionStart, $('#txResp').selectionEnd] : null;
+  let dia = '';
+  const corpo = MSGS.map(m => {
+    const d = new Date(m.enviada_em).toLocaleDateString('pt-BR'); const sep = d !== dia ? `<div class="dia">${d}</div>` : ''; dia = d;
+    return sep + `<div class="msg ${m.direcao === 'entrada' ? 'cli' : 'nox'}${m.origem === 'celular' ? ' cel' : ''}${m.origem === 'historico' ? ' hist' : ''}${m.status === 'erro' && m.direcao === 'saida' ? ' erro' : ''}">${corpoMsg(m)}
+      <small>${rotulo(m)} · ${hora(m.enviada_em)}${m.erro ? ` · <span style="color:#b42318">${esc(m.erro)}</span>` : ''}</small></div>`;
+  }).join('');
+  $('#painel').innerHTML = `<div class="cab">
+      <button class="btn fino discreto" type="button" id="btnVoltar" title="Voltar à lista">←</button>
+      <div><b>${esc(nomeConv(c))}</b> ${selo(c)}<br><span class="lead">${esc([c.telefone, c.usuario_ig && '@' + c.usuario_ig].filter(Boolean).join(' · '))}
+      ${lead ? ` · CRM: <a href="crm.html?abrir=${lead.id}" target="_blank" rel="noopener">${esc(lead.nome || 'lead')} →</a>` : c.lead_id ? ' · ligado ao CRM' : ''}</span></div>
+      <div class="dir">${pode && c.aguardando ? '<button class="btn fino discreto" type="button" id="btnDisp" title="Tirar da lista de espera sem responder">Marcar como respondida</button>' : ''}</div></div>
+    <div class="msgs" id="msgs">${corpo || '<div class="vazio">Sem mensagens gravadas.</div>'}</div>
+    ${pode ? `<div class="resp">
+      <div class="janela ${aberta ? 'ok' : 'fora'}">${aberta ? `Pode responder por mais ${horas} h (a Meta só aceita resposta livre até 24 h depois da última mensagem do cliente).`
+        : 'Passaram 24 h desde a última mensagem do cliente: a Meta não deixa mandar mensagem livre agora. Espere o cliente escrever de novo.'}</div>
+      <textarea id="txResp" data-livre placeholder="Escreva a resposta ao cliente"${aberta ? '' : ' disabled'}>${esc(RASC.get(c.id) || '')}</textarea>
+      <div class="linha">
+        <span><label class="btn fino discreto" style="cursor:pointer">📎 Foto ou arquivo<input type="file" id="fArq" hidden accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"${aberta ? '' : ' disabled'}></label>
+          <span class="anexo" id="anexo">${ARQ ? esc(ARQ.name) + ' <a href="#" id="tiraArq">tirar</a>' : ''}</span></span>
+        <button class="btn" type="button" id="btnEnviar"${aberta ? '' : ' disabled'}>Enviar</button>
+      </div></div>` : ''}`;
+  const ms = $('#msgs'); ms.scrollTop = ms.scrollHeight;
+  if (ta && $('#txResp')) { $('#txResp').focus(); $('#txResp').setSelectionRange(...ta); }
+  $('#btnVoltar').onclick = () => { guardarRascunho(); sel = null; desenhar(); };
+  if (!pode) return;
+  $('#txResp').oninput = () => RASC.set(c.id, $('#txResp').value);
+  $('#txResp').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('#btnEnviar').click(); };
+  $('#fArq').onchange = e => { ARQ = e.target.files[0] || null; if (ARQ && ARQ.size > 16 * 1024 * 1024) { ARQ = null; aviso('Arquivo maior que 16 MB: o WhatsApp não aceita', true); } painel(); };
+  $('#tiraArq')?.addEventListener('click', e => { e.preventDefault(); ARQ = null; painel(); });
+  $('#btnDisp')?.addEventListener('click', async () => { const { error } = await db.rpc('atendimento_dispensar', { p_conversa: c.id }); if (error) aviso(error.message, true); });
+  $('#btnEnviar').onclick = () => enviar(c);
+}
+
+async function enviar(c) {
+  const texto = $('#txResp').value.trim();
+  if (!texto && !ARQ) return aviso('Escreva a resposta ou escolha um arquivo', true);
+  const b = $('#btnEnviar'); b.disabled = true;
+  try {
+    let caminho = null, tipo = null, nome = null;
+    if (ARQ) {
+      nome = ARQ.name; tipo = ARQ.type || 'application/octet-stream';
+      caminho = `envios/${crypto.randomUUID()}/${nome.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w.-]+/g, '_')}`;
+      const { error } = await db.storage.from('atendimento').upload(caminho, ARQ, { contentType: tipo });
+      if (error) throw error;
+    }
+    // Instagram não junta texto e arquivo numa mensagem só: vão em duas
+    const envios = c.canal === 'instagram' && caminho && texto ? [[null, caminho], [texto, null]] : [[texto || null, caminho]];
+    for (const [t, a] of envios) {
+      const { error } = await db.rpc('atendimento_responder', { p_conversa: c.id, p_texto: t, p_arquivo: a, p_arquivo_tipo: a ? tipo : null, p_arquivo_nome: a ? nome : null });
+      if (error) throw error;
+    }
+    RASC.delete(c.id); ARQ = null; $('#txResp').value = '';
+    await carregar();
+  } catch (e) { aviso(e.message || String(e), true); b.disabled = false; }
+}
+
+(async () => {
+  CTX = await iniciarTela(); if (!CTX) return;
+  ligarBusca($('#fBusca'), desenhar);
+  window.addEventListener('aba-ativa', carregar);
+  await carregar();
+  const q = new URLSearchParams(location.search).get('conversa');
+  if (q) { sel = Number(q); aba = ''; await carregarMsgs(); desenhar(); }
+  else if (!sel && innerWidth > 860) { const p = filtradas()[0]; if (p) { sel = p.id; await carregarMsgs(); desenhar(); } }
+})();
+</script>
+</body>
+</html>
