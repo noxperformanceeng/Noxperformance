@@ -195,7 +195,7 @@ async function instagram(db: SupabaseClient, igId: string, m: any, usuario?: str
    A mesma mensagem (mid) nunca entra duas vezes, então aviso + busca convivem sem duplicar. */
 async function buscarIg(db: SupabaseClient) {
   const { data: contas } = await db.from('atendimento_contas').select('*').eq('canal', 'instagram').eq('ativo', true);
-  let novas = 0;
+  let novas = 0, comentarios = 0, erroComentarios = '';
   for (const conta of contas ?? []) {
     const chave = `meta_ig_ultima_busca_${conta.id}`;
     const { data: ult } = await db.from('integracao_config').select('valor').eq('chave', chave).maybeSingle();
@@ -234,6 +234,65 @@ async function buscarIg(db: SupabaseClient) {
       }
     }
     await db.from('integracao_config').upsert({ chave, valor: inicio.toISOString() }, { onConflict: 'chave' });
+    try { comentarios += await buscarComentarios(db, conta, tk); }
+    catch (e) { erroComentarios = String((e as Error).message ?? e).slice(0, 300); }
   }
-  return { lidas: novas };
+  return { lidas: novas, comentarios, ...(erroComentarios ? { erroComentarios } : {}) };
+}
+
+/* ---------------- Instagram: comentários dos posts ----------------
+   Lê os últimos posts; só abre os comentários do post quando o total da Meta for maior que o gravado.
+   Comentário novo de cliente (até 3 dias) deixa a conversa "aguardando"; resposta da NOX tira. */
+async function buscarComentarios(db: SupabaseClient, conta: any, tk: string): Promise<number> {
+  const h = { Authorization: `Bearer ${tk}` };
+  const r = await fetch(`${GRAPH_IG}/${conta.id_externo}/media?fields=id,caption,permalink,comments_count,username&limit=12`, { headers: h });
+  const j = await r.json();
+  if (!r.ok) throw new Error('posts: ' + (j.error?.message || r.status));
+  let novos = 0;
+  for (const p of j.data ?? []) {
+    if (!p.comments_count) continue;
+    const { count } = await db.from('atendimento_comentarios').select('id', { count: 'exact', head: true }).eq('post_externo_id', p.id).not('externo_id', 'is', null);
+    if ((count ?? 0) >= p.comments_count) continue;
+    const campos = 'id,text,timestamp,username,from{id,username},replies.limit(50){id,text,timestamp,username,from{id,username}}';
+    const rc = await fetch(`${GRAPH_IG}/${p.id}/comments?limit=50&fields=${encodeURIComponent(campos)}`, { headers: h });
+    const jc = await rc.json();
+    if (!rc.ok) throw new Error('comentários: ' + (jc.error?.message || rc.status));
+    const post = { post_externo_id: p.id, post_link: p.permalink ?? null, post_legenda: (p.caption ?? '').slice(0, 300) || null };
+    const meu = (x: any) => String(x.from?.id ?? '') === String(conta.id_externo) || (!!p.username && (x.username ?? x.from?.username) === p.username);
+    for (const c of jc.data ?? []) {
+      const topo = await gravarComentario(db, conta, post, null, c, meu(c));
+      novos += topo.novo ? 1 : 0;
+      for (const rr of [...(c.replies?.data ?? [])].sort((a: any, b: any) => a.timestamp.localeCompare(b.timestamp)))
+        novos += (await gravarComentario(db, conta, post, topo.id, rr, meu(rr))).novo ? 1 : 0;
+    }
+  }
+  return novos;
+}
+
+async function gravarComentario(db: SupabaseClient, conta: any, post: Record<string, unknown>, paiId: number | null, x: any, nox: boolean) {
+  const { data: ja } = await db.from('atendimento_comentarios').select('id').eq('externo_id', x.id).maybeSingle();
+  if (ja) return { id: ja.id as number, novo: false };
+  const quando = new Date(x.timestamp);
+  if (nox && paiId) {
+    // resposta que o próprio sistema acabou de mandar e ainda não tem o código da Meta: adota
+    const { data: s } = await db.from('atendimento_comentarios').select('id').eq('pai_id', paiId).eq('origem', 'sistema').is('externo_id', null)
+      .eq('texto', x.text ?? '').order('id').limit(1);
+    if (s?.[0]) { await db.from('atendimento_comentarios').update({ externo_id: x.id, status: 'enviada' }).eq('id', s[0].id); return { id: s[0].id as number, novo: false }; }
+  }
+  const { data: novo, error } = await db.from('atendimento_comentarios').insert({
+    conta_id: conta.id, externo_id: x.id, pai_id: paiId, ...post, usuario_ig: x.username ?? x.from?.username ?? null, autor_externo_id: x.from?.id ?? null,
+    texto: x.text ?? null, direcao: nox ? 'saida' : 'entrada', origem: nox ? 'celular' : 'cliente', status: nox ? 'enviada' : 'recebida',
+    comentado_em: quando.toISOString(), ultima_em: paiId ? null : quando.toISOString(),
+    aguardando: !paiId && !nox && quando.getTime() > Date.now() - 3 * 86400e3,
+  }).select('id').single();
+  if (error) { if (/duplicate/.test(error.message)) return { id: 0, novo: false }; throw new Error('comentário: ' + error.message); }
+  if (paiId) {
+    const { data: t } = await db.from('atendimento_comentarios').select('ultima_em').eq('id', paiId).single();
+    if (!t?.ultima_em || new Date(t.ultima_em) <= quando) {
+      const upd: Record<string, unknown> = { ultima_em: quando.toISOString() };
+      if (nox) upd.aguardando = false; else if (quando.getTime() > Date.now() - 3 * 86400e3) upd.aguardando = true;
+      await db.from('atendimento_comentarios').update(upd).eq('id', paiId);
+    }
+  }
+  return { id: novo.id as number, novo: true };
 }

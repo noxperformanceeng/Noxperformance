@@ -10,7 +10,8 @@ Deno.serve(async req => {
   const db = adminDb();
   const { data: cfg } = await db.from('integracao_config').select('valor').eq('chave', 'chave_interna').maybeSingle();
   if (!cfg?.valor || req.headers.get('x-nox-chave') !== cfg.valor) return resp({ erro: 'Sem permissão' }, 403);
-  const { mensagem } = await req.json().catch(() => ({}));
+  const { mensagem, comentario } = await req.json().catch(() => ({}));
+  if (comentario) return resp(await responderComentario(db, comentario));
   const { data: m } = await db.from('atendimento_mensagens').select('*').eq('id', mensagem).maybeSingle();
   if (!m || m.status !== 'enviando' || m.direcao !== 'saida') return resp({ ok: false, motivo: 'nada a enviar' });
   try {
@@ -72,4 +73,24 @@ async function enviarIg(ig: { tk: string; pagina: string }, para: string, m: any
     : { text: m.texto };
   const j = await chamar(`${GRAPH_IG}/${ig.pagina}/messages`, ig.tk, { recipient: { id: para }, message });
   return j.message_id;
+}
+
+// Comentário do Instagram: resposta pública embaixo do comentário de cima
+async function responderComentario(db: any, id: number) {
+  const { data: m } = await db.from('atendimento_comentarios').select('*').eq('id', id).maybeSingle();
+  if (!m || m.status !== 'enviando' || m.direcao !== 'saida' || !m.pai_id) return { ok: false, motivo: 'nada a enviar' };
+  try {
+    const { data: pai } = await db.from('atendimento_comentarios').select('externo_id').eq('id', m.pai_id).single();
+    const { data: conta } = await db.from('atendimento_contas').select('*').eq('id', m.conta_id).single();
+    const ig = await tokenIg(db, conta);
+    const j = await chamar(`${GRAPH_IG}/${pai.externo_id}/replies`, ig.tk, { message: m.texto });
+    const { data: eco } = await db.from('atendimento_comentarios').select('id').eq('externo_id', j.id).neq('id', m.id).maybeSingle();
+    if (eco) await db.from('atendimento_comentarios').delete().eq('id', eco.id); // a busca gravou antes como "pelo celular"
+    await db.from('atendimento_comentarios').update({ externo_id: j.id, status: 'enviada', erro: null }).eq('id', m.id);
+    return { ok: true, id: j.id };
+  } catch (e) {
+    const erro = String((e as Error).message ?? e).slice(0, 500);
+    await db.from('atendimento_comentarios').update({ status: 'erro', erro }).eq('id', m.id);
+    return { ok: false, erro };
+  }
 }

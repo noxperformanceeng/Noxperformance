@@ -6,7 +6,7 @@
 <title>WhatsApp e Instagram · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612011612">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612012055">
 <style>
   .chat { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 12px; align-items: start; }
   @media (max-width: 860px) { .chat { grid-template-columns: 1fr; } .chat.aberta .convs { display: none; } }
@@ -46,6 +46,8 @@
   .janela.ok { background: #eefaf2; color: #166534; } .janela.fora { background: #fdecea; color: #b42318; }
   .lead { font-size: 12.5px; }
   .vazio-conf { padding: 18px; line-height: 1.5; }
+  .post { padding: 8px 14px; background: #fafafa; border-bottom: 1px solid var(--linha); font-size: 12.5px; color: var(--texto-suave); }
+  .msg .quem { font-weight: 600; font-size: 12px; display: block; margin-bottom: 1px; }
 </style>
 </head>
 <body data-modulo="atendimento" data-titulo="WhatsApp e Instagram">
@@ -63,10 +65,10 @@
   </div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612011612"></script>
-<script src="../../assets/js/ui.js?v=202612011612"></script>
-<script src="../../assets/js/auth.js?v=202612011612"></script>
-<script src="../../assets/js/layout.js?v=202612011612"></script>
+<script src="../../assets/js/supabase.js?v=202612012055"></script>
+<script src="../../assets/js/ui.js?v=202612012055"></script>
+<script src="../../assets/js/auth.js?v=202612012055"></script>
+<script src="../../assets/js/layout.js?v=202612012055"></script>
 <script>
 /* =====================================================================
    WhatsApp e Instagram (SQL 218)
@@ -77,20 +79,23 @@
    · Rascunhos ficam guardados por conversa mesmo quando a tela se atualiza sozinha.
    ===================================================================== */
 const $ = s => document.querySelector(s);
-const ABAS = [{ v: 'esp', n: 'Aguardando resposta' }, { v: '', n: 'Todas' }, { v: 'whatsapp', n: 'WhatsApp' }, { v: 'instagram', n: 'Instagram' }];
+const ABAS = [{ v: 'esp', n: 'Aguardando resposta' }, { v: '', n: 'Todas' }, { v: 'whatsapp', n: 'WhatsApp' }, { v: 'instagram', n: 'Instagram' }, { v: 'coment', n: 'Comentários' }];
 const hora = v => new Date(v).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const quando = v => { if (!v) return ''; const d = new Date(v), h = new Date(); return d.toDateString() === h.toDateString() ? hora(v) : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }); };
 const semAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const TICK = { enviando: '🕓', enviada: '✓', entregue: '✓✓', lida: '<span style="color:#34b7f1">✓✓</span>', erro: '⚠️' };
+let COMS = [], THREAD = [], selC = null;   // comentários do Instagram (SQL 221)
 let CTX = null, CONVS = [], MSGS = [], CONTAS = new Map(), LEADS = new Map(), aba = 'esp', sel = null, ARQ = null;
 const RASC = new Map(), URLS = new Map();
 
 async function carregar() {
-  const [c, k] = await Promise.all([
+  const [c, k, cm] = await Promise.all([
     buscarTodos(() => db.from('atendimento_conversas').select('*').order('ultima_msg_em', { ascending: false, nullsFirst: false })),
-    db.from('atendimento_contas').select('*')
+    db.from('atendimento_contas').select('*'),
+    buscarTodos(() => db.from('atendimento_comentarios').select('*').is('pai_id', null).order('ultima_em', { ascending: false, nullsFirst: false }))
   ]);
-  CONVS = c; CONTAS = new Map((k.data || []).map(x => [x.id, x]));
+  CONVS = c; COMS = cm;
+  if (selC) await carregarThread(); CONTAS = new Map((k.data || []).map(x => [x.id, x]));
   const ids = [...new Set(c.map(x => x.lead_id).filter(Boolean))];
   if (ids.length && CTX.pode('crm')) { const { data } = await db.from('crm_leads').select('id, nome, etapa, cliente_id').in('id', ids); LEADS = new Map((data || []).map(l => [l.id, l])); }
   if (sel) await carregarMsgs();
@@ -104,6 +109,15 @@ async function carregarMsgs() {
   if (falta.length) { const { data: s } = await db.storage.from('atendimento').createSignedUrls(falta, 3600); (s || []).forEach(x => x.signedUrl && URLS.set(x.path, x.signedUrl)); }
 }
 
+async function carregarThread() {
+  const { data } = await db.from('atendimento_comentarios').select('*').or(`id.eq.${selC},pai_id.eq.${selC}`).order('comentado_em').order('id');
+  THREAD = data || [];
+}
+function comFiltrados() {
+  const b = semAc($('#fBusca').value).split(/\s+/).filter(Boolean);
+  return COMS.filter(c => b.every(w => semAc(['@' + c.usuario_ig, c.texto, c.post_legenda].join(' ')).includes(w)));
+}
+
 function filtradas() {
   const b = semAc($('#fBusca').value).split(/\s+/).filter(Boolean);
   return CONVS.filter(c => (aba === 'esp' ? c.aguardando : !aba || c.canal === aba)
@@ -114,9 +128,11 @@ const nomeConv = c => c.nome || (c.usuario_ig ? '@' + c.usuario_ig : c.telefone)
 const selo = c => { const k = CONTAS.get(c.conta_id); return `<span class="cn ${c.canal === 'whatsapp' ? 'wa' : 'ig'}">${c.canal === 'whatsapp' ? 'WhatsApp' : 'Instagram'}</span>${k?.teste ? '<span class="cn teste">teste</span>' : ''}`; };
 
 function desenhar() {
-  const n = { esp: CONVS.filter(c => c.aguardando).length, '': CONVS.length, whatsapp: CONVS.filter(c => c.canal === 'whatsapp').length, instagram: CONVS.filter(c => c.canal === 'instagram').length };
+  const n = { esp: CONVS.filter(c => c.aguardando).length, '': CONVS.length, whatsapp: CONVS.filter(c => c.canal === 'whatsapp').length, instagram: CONVS.filter(c => c.canal === 'instagram').length,
+    coment: COMS.filter(c => c.aguardando).length };
   $('#abas').innerHTML = ABAS.map(x => `<button type="button" class="aba${aba === x.v ? ' ativa' : ''}" data-aba="${x.v}">${x.n} <span class="n">${n[x.v]}</span></button>`).join('');
-  $('#abas').querySelectorAll('button').forEach(b => b.onclick = () => { aba = b.dataset.aba; desenhar(); });
+  $('#abas').querySelectorAll('button').forEach(b => b.onclick = () => { guardarRascunho(); aba = b.dataset.aba; desenhar(); });
+  if (aba === 'coment') return desenharComentarios();
   const l = filtradas();
   $('#convs').innerHTML = l.length ? l.map(c => `<div class="conv${c.canal === 'instagram' ? ' ig' : ''}${c.id === sel ? ' sel' : ''}${c.aguardando ? ' esp' : ''}" data-c="${c.id}">
       <div class="nome"><span>${esc(nomeConv(c))}</span><small>${quando(c.ultima_msg_em)}</small></div>
@@ -127,7 +143,52 @@ function desenhar() {
   painel();
 }
 
-function guardarRascunho() { const t = $('#txResp'); if (t && sel) RASC.set(sel, t.value); }
+function guardarRascunho() { const t = $('#txResp'); const k = t?.dataset.chave; if (t && k) RASC.set(k, t.value); }
+
+/* ---------- Comentários dos posts (resposta pública embaixo do comentário) ---------- */
+function desenharComentarios() {
+  const l = comFiltrados();
+  $('#convs').innerHTML = l.length ? l.map(c => `<div class="conv ig${c.id === selC ? ' sel' : ''}${c.aguardando ? ' esp' : ''}" data-k="${c.id}">
+      <div class="nome"><span>@${esc(c.usuario_ig || 'cliente')}</span><small>${quando(c.ultima_em || c.comentado_em)}</small></div>
+      <div class="ult">${esc(c.texto || '')}</div></div>`).join('')
+    : `<div class="vazio vazio-conf">${COMS.length ? 'Nenhum comentário com essa busca.' : 'Nenhum comentário ainda. Os comentários dos posts do Instagram aparecem aqui sozinhos.'}</div>`;
+  $('#convs').querySelectorAll('[data-k]').forEach(d => d.onclick = async () => { guardarRascunho(); selC = Number(d.dataset.k); await carregarThread(); desenhar(); });
+  $('#chat').classList.toggle('aberta', !!selC);
+  painelComentario();
+}
+function painelComentario() {
+  const c = COMS.find(x => x.id === selC);
+  if (!c) { $('#painel').innerHTML = '<div class="vazio" style="padding:14px">Escolha um comentário.</div>'; return; }
+  const pode = CTX.pode('atendimento', 'alterar'), chave = 'c' + c.id;
+  const ta = document.activeElement?.id === 'txResp' ? [$('#txResp').selectionStart, $('#txResp').selectionEnd] : null;
+  const corpo = THREAD.map(m => `<div class="msg ${m.direcao === 'entrada' ? 'cli' : 'nox'}${m.origem === 'celular' ? ' cel' : ''}${m.status === 'erro' ? ' erro' : ''}">
+      <span class="quem">${m.direcao === 'entrada' ? '@' + esc(m.usuario_ig || 'cliente') : 'NOX'}</span>${esc(m.texto || '')}
+      <small>${m.direcao === 'entrada' ? 'Cliente' : (m.origem === 'sistema' ? 'NOX · pelo sistema ' : 'NOX · pelo app ') + (TICK[m.status] || '')} · ${new Date(m.comentado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}${m.erro ? ` · <span style="color:#b42318">${esc(m.erro)}</span>` : ''}</small></div>`).join('');
+  $('#painel').innerHTML = `<div class="cab">
+      <button class="btn fino discreto" type="button" id="btnVoltar" title="Voltar à lista">←</button>
+      <div><b>@${esc(c.usuario_ig || 'cliente')}</b> <span class="cn ig">Comentário</span></div>
+      <div class="dir">${pode && c.aguardando ? '<button class="btn fino discreto" type="button" id="btnDisp" title="Tirar da lista de espera sem responder">Marcar como respondido</button>' : ''}</div></div>
+    <div class="post">Post: ${esc(c.post_legenda || '(sem legenda)')}${c.post_link ? ` · <a href="${esc(c.post_link)}" target="_blank" rel="noopener">abrir no Instagram ↗</a>` : ''}</div>
+    <div class="msgs" id="msgs">${corpo}</div>
+    ${pode ? `<div class="resp">
+      <div class="janela ok">A resposta é <b>pública</b>: aparece embaixo do comentário, para todo mundo que vê o post. Preço, dados do cliente e negociação: chame no Direct.</div>
+      <textarea id="txResp" data-livre data-chave="${chave}" placeholder="Escreva a resposta ao comentário">${esc(RASC.get(chave) || '')}</textarea>
+      <div class="linha"><span></span><button class="btn" type="button" id="btnEnviar">Responder</button></div></div>` : ''}`;
+  const ms = $('#msgs'); ms.scrollTop = ms.scrollHeight;
+  if (ta && $('#txResp')) { $('#txResp').focus(); $('#txResp').setSelectionRange(...ta); }
+  $('#btnVoltar').onclick = () => { guardarRascunho(); selC = null; desenhar(); };
+  if (!pode) return;
+  $('#txResp').oninput = () => RASC.set(chave, $('#txResp').value);
+  $('#txResp').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('#btnEnviar').click(); };
+  $('#btnDisp')?.addEventListener('click', async () => { const { error } = await db.rpc('atendimento_comentario_dispensar', { p_comentario: c.id }); if (error) aviso(error.message, true); });
+  $('#btnEnviar').onclick = async () => {
+    const t = $('#txResp').value.trim(); if (!t) return aviso('Escreva a resposta', true);
+    const b = $('#btnEnviar'); b.disabled = true;
+    const { error } = await db.rpc('atendimento_comentar', { p_comentario: c.id, p_texto: t });
+    if (error) { b.disabled = false; return aviso(error.message, true); }
+    RASC.delete(chave); $('#txResp').value = ''; await carregar();
+  };
+}
 
 function corpoMsg(m) {
   const u = m.midia_caminho && URLS.get(m.midia_caminho);
@@ -169,7 +230,7 @@ function painel() {
     ${pode ? `<div class="resp">
       <div class="janela ${aberta ? 'ok' : 'fora'}">${aberta ? `Pode responder por mais ${horas} h (a Meta só aceita resposta livre até 24 h depois da última mensagem do cliente).`
         : 'Passaram 24 h desde a última mensagem do cliente: a Meta não deixa mandar mensagem livre agora. Espere o cliente escrever de novo.'}</div>
-      <textarea id="txResp" data-livre placeholder="Escreva a resposta ao cliente"${aberta ? '' : ' disabled'}>${esc(RASC.get(c.id) || '')}</textarea>
+      <textarea id="txResp" data-livre data-chave="${c.id}" placeholder="Escreva a resposta ao cliente"${aberta ? '' : ' disabled'}>${esc(RASC.get(String(c.id)) || '')}</textarea>
       <div class="linha">
         <span><label class="btn fino discreto" style="cursor:pointer">📎 Foto ou arquivo<input type="file" id="fArq" hidden accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"${aberta ? '' : ' disabled'}></label>
           <span class="anexo" id="anexo">${ARQ ? esc(ARQ.name) + ' <a href="#" id="tiraArq">tirar</a>' : ''}</span></span>
@@ -179,7 +240,7 @@ function painel() {
   if (ta && $('#txResp')) { $('#txResp').focus(); $('#txResp').setSelectionRange(...ta); }
   $('#btnVoltar').onclick = () => { guardarRascunho(); sel = null; desenhar(); };
   if (!pode) return;
-  $('#txResp').oninput = () => RASC.set(c.id, $('#txResp').value);
+  $('#txResp').oninput = () => RASC.set(String(c.id), $('#txResp').value);
   $('#txResp').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('#btnEnviar').click(); };
   $('#fArq').onchange = e => { ARQ = e.target.files[0] || null; if (ARQ && ARQ.size > 16 * 1024 * 1024) { ARQ = null; aviso('Arquivo maior que 16 MB: o WhatsApp não aceita', true); } painel(); };
   $('#tiraArq')?.addEventListener('click', e => { e.preventDefault(); ARQ = null; painel(); });
@@ -205,7 +266,7 @@ async function enviar(c) {
       const { error } = await db.rpc('atendimento_responder', { p_conversa: c.id, p_texto: t, p_arquivo: a, p_arquivo_tipo: a ? tipo : null, p_arquivo_nome: a ? nome : null });
       if (error) throw error;
     }
-    RASC.delete(c.id); ARQ = null; $('#txResp').value = '';
+    RASC.delete(String(c.id)); ARQ = null; $('#txResp').value = '';
     await carregar();
   } catch (e) { aviso(e.message || String(e), true); b.disabled = false; }
 }
@@ -215,9 +276,10 @@ async function enviar(c) {
   ligarBusca($('#fBusca'), desenhar);
   window.addEventListener('aba-ativa', carregar);
   await carregar();
+  if (new URLSearchParams(location.search).get('aba') === 'comentarios') { aba = 'coment'; desenhar(); }
   const q = new URLSearchParams(location.search).get('conversa');
   if (q) { sel = Number(q); aba = ''; await carregarMsgs(); desenhar(); }
-  else if (!sel && innerWidth > 860) { const p = filtradas()[0]; if (p) { sel = p.id; await carregarMsgs(); desenhar(); } }
+  else if (aba !== 'coment' && !sel && innerWidth > 860) { const p = filtradas()[0]; if (p) { sel = p.id; await carregarMsgs(); desenhar(); } }
 })();
 </script>
 </body>
