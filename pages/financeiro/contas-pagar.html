@@ -6,7 +6,7 @@
 <title>Contas a pagar · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202611302058">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202611302100">
 <style>
   .aviso-box { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 6px 0; }
   .sub-ed table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -58,12 +58,12 @@
 <body data-modulo="pagar" data-titulo="Contas a pagar" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202611302058"></script>
-<script src="../../assets/js/ui.js?v=202611302058"></script>
-<script src="../../assets/js/auth.js?v=202611302058"></script>
-<script src="../../assets/js/layout.js?v=202611302058"></script>
-<script src="../../assets/js/cadastro.js?v=202611302058"></script>
-<script src="../../assets/js/comprovante.js?v=202611302058"></script>
+<script src="../../assets/js/supabase.js?v=202611302100"></script>
+<script src="../../assets/js/ui.js?v=202611302100"></script>
+<script src="../../assets/js/auth.js?v=202611302100"></script>
+<script src="../../assets/js/layout.js?v=202611302100"></script>
+<script src="../../assets/js/cadastro.js?v=202611302100"></script>
+<script src="../../assets/js/comprovante.js?v=202611302100"></script>
 <script>
 /* =====================================================================
    Contas a pagar
@@ -100,9 +100,9 @@ const conta = id => CONTAS.find(c => c.id === id);
 const forma = id => FORMAS.find(f => f.id === id);
 /* Compra no cartão de crédito: cartão e parcela em destaque na lista e no título */
 const ehCartao = r => conta(r.conta_bancaria_id)?.tipo === 'cartao' || /cart[aã]o de cr[eé]dito/i.test(forma(r.forma_pagamento_id)?.nome || '');
-const nomeCartao = r => { const c = conta(r.conta_bancaria_id);
-  return c?.tipo === 'cartao' ? String(c.descricao).replace(/cart[aã]o de cr[eé]dito/i, 'CARTÃO').replace(/[()]/g, '').replace(/\s+/g, ' ').trim().toUpperCase() : 'CARTÃO DE CRÉDITO'; };
-const textoCartao = r => { const [p, n] = parcelaDe(r); return `${nomeCartao(r)}${n > 1 ? ` · PARCELA ${p}/${n}` : ''}`; };
+const nomeCartao = r => { const c = conta(r.conta_bancaria_id); return c?.tipo === 'cartao' ? String(c.descricao).replace(/[()]/g, '').replace(/\s+/g, ' ').trim() : 'cartão de crédito'; };
+const textoCartao = r => { const [p, n] = parcelaDe(r), c = nomeCartao(r);
+  return `Compra realizada com ${/^cart/i.test(c) ? c.charAt(0).toLowerCase() + c.slice(1) : 'cartão de crédito ' + c}${n > 1 ? ` · Parcela ${p} de ${n}` : ''}`; };
 const tagCartao = r => ehCartao(r) && r.situacao !== 'cancelado' ? `<span class="tg cartao" title="Compra no cartão de crédito">💳 ${esc(textoCartao(r))}</span> ` : '';
 
 /* ---------- Rateio (várias categorias no mesmo título) ---------- */
