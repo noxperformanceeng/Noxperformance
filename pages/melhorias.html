@@ -324,11 +324,13 @@ function formulario(m) {
   const analisar = () => {
     const txt = temValorSensivel(f.querySelector('#mlTxt').value), print = f.querySelector('#mlA').files.length > 0
       && areaSensivel(f.querySelector('#mlArea').value, f.querySelector('#mlTela').value);
-    const trava = !adm && (txt || print || (m?.restrita && m?.restrita_manual));
-    if (txt || print) res.checked = true;
+    const setor = ['financeiro', 'rh'].includes((m ? (m.origem === 'equipe' && m.autor_id !== CTX.usuario.id ? null : CTX.usuario.perfil_id) : CTX.usuario.perfil_id));
+    const trava = !adm && (setor || txt || print || (m?.restrita && m?.restrita_manual));
+    if (setor || txt || print) res.checked = true;
     res.disabled = trava;
-    resAv.hidden = !(txt || print);
-    resAv.textContent = txt ? 'O texto tem valores da empresa: o pedido fica restrito.' : print ? 'Print de tela com valores (Financeiro, RH, Dashboard ou painéis de vendas): o pedido fica restrito.' : '';
+    resAv.hidden = !(setor || txt || print);
+    resAv.textContent = setor ? 'Pedidos do Financeiro e do RH são sempre restritos.' : txt ? 'O texto tem valores da empresa: o pedido fica restrito.'
+      : print ? 'Print de tela com valores (Financeiro, RH, Dashboard ou painéis de vendas): o pedido fica restrito.' : '';
   };
   f.querySelector('#mlArea').onchange = () => { telas(); analisar(); }; telas();
   ['#mlTxt', '#mlTela', '#mlA'].forEach(q => { const el = f.querySelector(q); el.addEventListener('input', analisar); el.addEventListener('change', analisar); });

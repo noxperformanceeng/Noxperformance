@@ -8,6 +8,8 @@
 --    folha, custo, precificação. Valor de ordem de compra, de pedido etc. continua aparecendo para todos.
 --  · Pedido de Financeiro, RH, Dashboard ou dos painéis do ML/Shopee com anexo (print) também vira
 --    restrito, porque o print pode mostrar valores.
+--  · Pedidos de quem é do Financeiro ou do RH (hoje Danielle, Alexandre e Kawane) são SEMPRE restritos,
+--    com ou sem valor no texto.
 --  · Quem pede pode marcar "tem valores da empresa" por conta própria. O administrador pode liberar
 --    ou restringir à mão; a decisão dele vale (o sistema não muda mais aquele pedido sozinho).
 --  · Depende do 214 e do 215. Nada existente some: pedidos já abertos continuam como estão.
@@ -41,7 +43,8 @@ set search_path = public
 as $$
 declare
   v_adm boolean := auth.uid() is null or public.eh_admin();   -- sem login = rotina do sistema
-  v_auto boolean := public.melhorias_tem_valor_sensivel(coalesce(new.texto, '') || ' ' || coalesce(new.resposta, ''));
+  v_auto boolean := public.melhorias_tem_valor_sensivel(coalesce(new.texto, '') || ' ' || coalesce(new.resposta, ''))
+                    or exists (select 1 from public.usuarios u where u.id = new.autor_id and u.perfil_id in ('financeiro', 'rh'));
 begin
   if tg_op = 'INSERT' then
     if not v_adm then
