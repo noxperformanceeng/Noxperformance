@@ -55,6 +55,7 @@
     <div class="abas" id="abasTipo"></div>
     <div class="ferr">
       <input id="fBusca" class="busca" type="search" placeholder="Buscar: código, descrição, grupo, fornecedor…" title="Palavras em qualquer ordem (ex.: abr inox 25)">
+      <select id="fSit" title="Mostrar produtos ativos, inativos ou todos"><option value="ativo">Ativos</option><option value="inativo">Inativos</option><option value="">Ativos e inativos</option></select>
       <button class="btn fino" type="button" id="btnFiltros">Filtros<span class="nfilt" id="nFiltros"></span></button>
       <div id="relProdutos"></div>
     </div>
@@ -63,7 +64,6 @@
     <div><label>Grupo</label><select id="fGrupo"><option value="">Todos</option></select></div>
     <div id="blFCat"><label>Categoria financeira</label><select data-categoria id="fCat"><option value="">Todas</option><option value="-">Sem categoria</option></select></div>
     <div><label>Fornecedor</label><select id="fForn"><option value="">Todos</option><option value="-">Sem fornecedor</option></select></div>
-    <div><label>Situação</label><select id="fSit"><option value="ativo">Ativos</option><option value="inativo">Inativos</option><option value="">Todos</option></select></div>
     <div><label>Revisão</label><select id="fRev"><option value="">Todas</option><option value="nao">Não revisado</option><option value="ok">Revisado</option><option value="alt">Alterado após revisão</option></select></div>
     <div><label>Unidade</label><select id="fUn"><option value="">Todas</option><option value="-">Sem unidade</option></select></div>
     <div><label>Serve no carro</label><select id="fCarro"><option value="">Todos</option></select></div>
@@ -367,8 +367,8 @@ function preencherFiltros() {
 }
 
 /* ===================== LISTA ===================== */
-function filtrar(ignorarPend) {
-  const v = id => document.getElementById(id).value;
+function filtrar(ignorarPend, sitOutra) {
+  const v = id => (id === 'fSit' && sitOutra !== undefined) ? sitOutra : document.getElementById(id).value;
   const busca = v('fBusca'), de = v('fDe'), ate = v('fAte');
   return produtos.filter(p => {
     if (tipoAtual && abaDe(p) !== tipoAtual) return false;
@@ -444,7 +444,11 @@ function desenhar() {
       <td>${fs.length ? esc(fs[0].nome) + (fs.length > 1 ? ` <span class="tg neutro">+${fs.length - 1}</span>` : '') : ''}</td>
       <td class="rev"><span class="tg ${r.cls}">${r.texto}</span>${revInfo ? `<small>${revInfo}</small>` : ''}</td>
       <td>${pend}</td></tr>`;
-  }).join('') : '<tr><td colspan="10" class="vazio">Nenhum produto com esses filtros.</td></tr>';
+  }).join('') : `<tr><td colspan="10" class="vazio">Nenhum produto com esses filtros.${(() => {
+    if (!sit) return '';
+    const n = filtrar(false, sit === 'ativo' ? 'inativo' : 'ativo').length;
+    return n ? `<br><b>${n} produto${n === 1 ? '' : 's'} ${sit === 'ativo' ? 'inativo' : 'ativo'}${n === 1 ? '' : 's'}</b> com essa busca. <a href="#" id="verOutraSit" style="color:var(--destaque)">Mostrar ativos e inativos</a>` : '';
+  })()}</td></tr>`;
 
   document.getElementById('contagem').textContent = `${visiveis.length} produto${visiveis.length === 1 ? '' : 's'}`;
   document.getElementById('rodape').textContent = visiveis.length > LIM ? `Mostrando os ${LIM} primeiros. Use os filtros para refinar (o Exportar Excel leva todos os ${visiveis.length}).` : '';
@@ -458,6 +462,8 @@ function desenhar() {
   document.querySelectorAll('#lista .sel').forEach(c => c.onchange = () => {
     c.checked ? selecionados.add(+c.dataset.id) : selecionados.delete(+c.dataset.id); desenharLote();
   });
+  const outra = document.getElementById('verOutraSit');
+  if (outra) outra.onclick = e => { e.preventDefault(); document.getElementById('fSit').value = ''; desenhar(); };
   desenharLote();
 }
 
