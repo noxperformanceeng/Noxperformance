@@ -878,3 +878,23 @@ tr:has(.tg.cartao) > td:first-child { box-shadow: inset 4px 0 0 #6d28d9; }
 .soma-sel { display: inline-flex; gap: 14px; align-items: baseline; background: #111827; color: #fff; border-radius: 10px; padding: 6px 14px; font-size: 13px; }
 .soma-sel-item { white-space: nowrap; opacity: .85; }
 .soma-sel-item b { font-size: 17px; font-weight: 700; opacity: 1; color: #fff; margin-left: 4px; }
+
+/* ---------- Busca geral (menu "Buscar" ou Ctrl+K) ---------- */
+.menu button.item { width: 100%; background: none; border: 0; font: inherit; text-align: left; cursor: pointer; display: flex; align-items: center; }
+.menu .item-busca kbd { margin-left: auto; font-size: 10.5px; color: #9aa3ad; border: 1px solid rgba(255,255,255,.18); border-radius: 4px; padding: 0 5px; font-family: inherit; }
+.menu .item-busca:hover { background: rgba(255,255,255,.06); }
+.bg-fundo { position: fixed; inset: 0; z-index: 2000; background: rgba(15,18,22,.45); display: flex; justify-content: center; align-items: flex-start; padding: 9vh 16px 16px; }
+.bg-caixa { width: min(640px, 100%); background: #fff; border-radius: 12px; box-shadow: 0 18px 50px rgba(0,0,0,.28); overflow: hidden; display: flex; flex-direction: column; max-height: 76vh; }
+.bg-campo { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--linha); color: var(--texto-suave); }
+.bg-campo input { flex: 1; border: 0; outline: 0; font-size: 16px; padding: 4px 0; background: none; color: var(--texto); box-shadow: none; }
+.bg-campo kbd { font-size: 11px; border: 1px solid var(--linha); border-radius: 4px; padding: 1px 6px; font-family: inherit; }
+.bg-res { overflow: auto; padding: 6px 0 8px; }
+.bg-grupo { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--texto-suave); padding: 10px 16px 4px; }
+.bg-item { display: flex; align-items: flex-start; gap: 10px; padding: 7px 16px; color: var(--texto); text-decoration: none; }
+.bg-item .ico { margin-top: 2px; flex: none; color: var(--texto-suave); }
+.bg-item span { min-width: 0; }
+.bg-item b { display: block; font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bg-item small { display: block; font-size: 12px; color: var(--texto-suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bg-item:hover, .bg-item.sel { background: #fdf1f2; }
+.bg-item.sel .ico { color: var(--destaque); }
+.bg-vazio { padding: 14px 16px; color: var(--texto-suave); font-size: 13px; }

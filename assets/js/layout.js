@@ -7,7 +7,7 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202611302121';
+const VERSAO_TELAS = '202612010120';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
@@ -215,6 +215,7 @@ async function iniciarTela() {
 
   let menuHtml = `<a class="marca" href="${RAIZ}inicio.html"><img src="${RAIZ}assets/img/logo-nox.png" alt="NOX"><span class="rotulo"><img class="marca-nome" src="${RAIZ}assets/img/marca-nox.png" alt="NOX Performance Engineering"><small>Sistema de gestão</small></span></a>
     <a class="item item-raiz${atual.endsWith('inicio.html') ? ' ativo' : ''}" href="${RAIZ}inicio.html" title="Dashboard" data-area="">${icone('mesa')}<span class="rotulo">Dashboard</span></a>
+    <button type="button" class="item item-raiz item-busca" id="itemBusca" title="Buscar telas, clientes, produtos, vendas, compras… (Ctrl+K)">${icone('busca')}<span class="rotulo">Buscar</span><kbd class="rotulo">Ctrl K</kbd></button>
     <a class="item item-raiz${atual.endsWith('pages/recados.html') ? ' ativo' : ''}" id="itemRecados" href="${RAIZ}pages/recados.html" title="Recados">${icone('recado')}<span class="rotulo">Recados</span></a>
     <a class="item item-raiz item-aprov" id="itemAprov" href="${RAIZ}pages/config/aprovacoes.html" title="Aprovações pendentes" hidden>${icone('aprovar')}<span class="rotulo">Aprovações</span><span class="n-aprov" id="nAprov"></span><span class="av-aprov pisca" id="avAprov" hidden>!</span></a>`;
   // Uma linha por área (só as que têm alguma tela liberada para a pessoa); cada uma abre a página de cartões da área.
@@ -253,6 +254,7 @@ async function iniciarTela() {
     faixa.addEventListener('click', e => { const b = e.target.closest('[data-emp]'); if (b) trocarEmpresa(b.dataset.emp ? Number(b.dataset.emp) : null); });
   }
   desenharFaixa(ctx); marcarEmpresa(ctx);
+  ligarBuscaGeral(ctx);
   // Aprovações pendentes: contador no menu (na hora, pelo tempo real; a cada 2 min por garantia)
   const contarAprov = async () => {
     const [{ data }, fora] = await Promise.all([db.rpc('minhas_aprovacoes'), db.rpc('estoque_fora_avisos')]);   // + produto em terceiro / quarentena
@@ -341,6 +343,74 @@ async function iniciarTela() {
 
   if (ehShell) montarBarraTelas(ctx, app);
   return ctx;
+}
+
+/* =====================================================================
+   Busca geral (item "Buscar" do menu ou Ctrl+K em qualquer tela): procura telas do menu (só as liberadas para
+   a pessoa) e registros pela função busca_geral (SQL 211: roda com o login dela, sem valores em R$).
+   Sem acento, palavras em qualquer ordem, tolera singular/plural. Setas + Enter para abrir, Esc para fechar.
+   ===================================================================== */
+function ligarBuscaGeral(ctx) {
+  const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const combina = (txt, termo) => { const t = ' ' + norm(txt); return norm(termo).split(/\s+/).filter(Boolean)
+    .every(p => p.length <= 2 ? t.includes(' ' + p) : t.includes(p) || (p.length >= 5 && t.includes(p.slice(0, -1)))); };
+  const telas = MENU.flatMap(g => telasDaArea(ctx, g).filter(i => i.arquivo).map(i => ({ ...i, area: g.grupo })));
+  let fundo = null, timer = 0, seq = 0, sel = 0;
+
+  function fechar() { if (fundo) { fundo.remove(); fundo = null; } }
+  function itens() { return fundo ? [...fundo.querySelectorAll('.bg-item')] : []; }
+  function marcar(i) { const l = itens(); if (!l.length) return; sel = (i + l.length) % l.length;
+    l.forEach((a, k) => a.classList.toggle('sel', k === sel)); l[sel].scrollIntoView({ block: 'nearest' }); }
+  const linha = (href, tit, sub, ic) => `<a class="bg-item" href="${esc(RAIZ + href)}">${icone(ic, 16)}<span><b>${esc(tit)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span></a>`;
+  const ICONE_TIPO = { 'Cliente': 'pessoas', 'Fornecedor': 'pessoas', 'Produto': 'estoque', 'Venda': 'vendas', 'Pedido de compra': 'pedido',
+    'Solicitação de compra': 'pedido', 'Conta a pagar': 'pagar', 'Nota fiscal de entrada': 'entrada', 'Lead (CRM)': 'pessoas', 'Colaborador': 'pessoas' };
+
+  function desenhar(termo, regs, carregando) {
+    const res = fundo.querySelector('.bg-res');
+    if (norm(termo).replace(/\s/g, '').length < 2) { res.innerHTML = '<div class="bg-vazio">Digite o nome de uma tela, cliente, produto, nº da venda, OC, NF, fornecedor…</div>'; return; }
+    const ts = telas.filter(i => combina([i.nome, i.desc, i.area, i.sub].join(' '), termo)).slice(0, 8);
+    const grupos = {}; (regs || []).forEach(r => (grupos[r.tipo] ||= []).push(r));
+    let h = ts.length ? `<div class="bg-grupo">Telas</div>${ts.map(i => linha(i.arquivo, i.nome, i.area + (i.desc ? ' · ' + i.desc : ''), 'painel')).join('')}` : '';
+    Object.entries(grupos).forEach(([tipo, l]) => { h += `<div class="bg-grupo">${esc(tipo)}</div>` + l.map(r => linha(r.tela, String(r.titulo || '').replace(/\s+/g, ' '), String(r.sub || '').replace(/\s+/g, ' '), ICONE_TIPO[tipo] || 'busca')).join(''); });
+    if (carregando) h += '<div class="bg-vazio">Procurando nos cadastros…</div>';
+    else if (!h) h = '<div class="bg-vazio">Nada encontrado. Tente outra palavra ou parte do número.</div>';
+    res.innerHTML = h; marcar(0);
+  }
+  async function buscar(termo) {
+    const n = ++seq;
+    desenhar(termo, null, norm(termo).replace(/\s/g, '').length >= 2);
+    if (norm(termo).replace(/\s/g, '').length < 2) return;
+    const { data, error } = await db.rpc('busca_geral', { p_termo: termo });
+    if (n !== seq || !fundo) return;   // chegou uma busca mais nova
+    if (error) { desenhar(termo, []); fundo.querySelector('.bg-res').insertAdjacentHTML('beforeend', `<div class="bg-vazio">Não deu para buscar nos cadastros: ${esc(error.message)}</div>`); return; }
+    desenhar(termo, data || []);
+  }
+  function abrir() {
+    if (fundo) { fundo.querySelector('input').select(); return; }
+    document.getElementById('menu')?.classList.remove('aberto');
+    fundo = document.createElement('div'); fundo.className = 'bg-fundo nao-imprimir';
+    fundo.innerHTML = `<div class="bg-caixa" role="dialog" aria-label="Busca geral">
+      <div class="bg-campo">${icone('busca', 18)}<input type="search" placeholder="Buscar no sistema: tela, cliente, produto, nº da venda, OC, NF…" autocomplete="off" aria-label="Buscar no sistema"><kbd>Esc</kbd></div>
+      <div class="bg-res"></div></div>`;
+    document.body.appendChild(fundo);
+    const inp = fundo.querySelector('input');
+    desenhar('', []);
+    inp.addEventListener('input', () => { clearTimeout(timer); const t = inp.value; desenhar(t, null, norm(t).replace(/\s/g, '').length >= 2); timer = setTimeout(() => buscar(t), 250); });
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); marcar(sel + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); marcar(sel - 1); }
+      else if (e.key === 'Enter') { e.preventDefault(); itens()[sel]?.click(); }
+    });
+    fundo.addEventListener('mousedown', e => { if (e.target === fundo) fechar(); });
+    fundo.addEventListener('click', e => { if (e.target.closest('.bg-item')) setTimeout(fechar, 0); });
+    inp.focus();
+  }
+  document.getElementById('itemBusca')?.addEventListener('click', abrir);
+  document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); abrir(); }
+    else if (e.key === 'Escape' && fundo) { e.preventDefault(); fechar(); }
+  });
+  window.addEventListener('message', e => { if (e.origin === location.origin && e.data?.nox === 'busca-geral') abrir(); });
 }
 
 /* =====================================================================
@@ -497,6 +567,9 @@ function montarBarraTelas(ctx, app) {
 // Tela aberta dentro de uma aba: sem menu próprio, conversa com a barra de telas
 function montarEmbutido(ctx, usaEmpresa) {
   document.body.classList.add('embutido');
+  document.addEventListener('keydown', e => {   // Ctrl+K dentro de uma tela aberta em aba: abre a busca geral do sistema
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); window.parent.postMessage({ nox: 'busca-geral' }, location.origin); }
+  });
   const conteudo = document.getElementById('conteudo');
   conteudo.classList.add('conteudo');
   const cab = document.createElement('div'); cab.className = 'cabecalho-impressao';
