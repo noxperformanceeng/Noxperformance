@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desempenho de fornecedores · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612011627">
+<style>
+  .cab-tela .acoes-cab { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .cab-tela input[type=date] { padding: 6px 8px; }
+  .rel td.num, .rel th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rel tbody tr.forn { cursor: pointer; }
+  .rel tbody tr.forn:hover td { background: color-mix(in srgb, var(--destaque, #c0392b) 6%, transparent); }
+  .rel tbody tr.sel td { background: color-mix(in srgb, var(--destaque, #c0392b) 10%, transparent); }
+  .nota { display: inline-block; min-width: 38px; text-align: center; font-weight: 700; padding: 2px 6px; border-radius: 4px; }
+  .nota.boa { background: #e5f4e4; color: #1e7a3c; } .nota.media { background: #f9eeda; color: #8a5a00; } .nota.ruim { background: #fbebeb; color: #b42318; }
+  .nota.sem { background: #f0efec; color: var(--texto-suave); font-weight: 500; }
+  .legenda { font-size: 12px; color: var(--texto-suave); margin: 6px 0 10px; line-height: 1.5; }
+  .det h2 { font-size: 16px; margin: 14px 0 6px; }
+</style>
+</head>
+<body data-modulo="desempenho_fornecedores" data-titulo="Desempenho de fornecedores">
+<main id="conteudo"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/js/supabase.js?v=202612011627"></script>
+<script src="../../assets/js/ui.js?v=202612011627"></script>
+<script src="../../assets/js/auth.js?v=202612011627"></script>
+<script src="../../assets/js/layout.js?v=202612011627"></script>
+<script>
+/* =====================================================================
+   Desempenho de fornecedores — por OC: data prometida (fixada na aprovação) × chegada real
+   (registrada pelo almoxarifado ou, no Mercado Livre, a entrega informada pelo ML).
+   Nota 0–100: 50% pontualidade, 20% entrega completa, 15% sem devolução, 15% preço da NF = OC.
+   ===================================================================== */
+let CTX, LINHAS = [], SEL = null, DET = [];
+const reais = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const dt = v => v ? String(v).slice(0, 10).split('-').reverse().join('/') : '—';
+const iso = d => d.toLocaleDateString('sv-SE');
+const ORIG = { orcamento: 'orçamento', cotacao: 'cotação', anuncio_ml: 'anúncio ML', combinado: 'combinado' };
+const SITU = { aprovado: 'Aprovado', enviado: 'Aguardando entrega', recebido_parcial: 'Entregue parcial', recebido: 'Recebido' };
+const notaHtml = n => n == null ? '<span class="nota sem" title="Sem entrega com data prometida para avaliar">—</span>'
+  : `<span class="nota ${n >= 80 ? 'boa' : n >= 60 ? 'media' : 'ruim'}">${n}</span>`;
+const simNao = (v, sim = '✓', nao = '✗') => v == null ? '—' : v ? sim : `<span style="color:var(--erro)">${nao}</span>`;
+
+(async () => {
+  CTX = await iniciarTela(); if (!CTX) return;
+  const hoje = new Date(), de = new Date(hoje); de.setMonth(de.getMonth() - 6);
+  document.getElementById('conteudo').innerHTML = `
+    <div class="cab-tela"><div><h1>Desempenho de fornecedores</h1>
+      <p class="sub">Data prometida na aprovação da OC × dia em que o material chegou de fato.</p></div>
+      <div class="acoes-cab"><label class="sub">Pedidos de</label><input type="date" id="de" value="${iso(de)}"><label class="sub">até</label><input type="date" id="ate" value="${iso(hoje)}"></div></div>
+    <p class="legenda">Nota de 0 a 100: <b>50%</b> pontualidade (no prazo vale tudo; até 2 dias de atraso, 70%; até 7 dias, 40%; mais que isso, zero),
+      <b>20%</b> entrega completa, <b>15%</b> sem devolução, <b>15%</b> valor da NF igual ao da OC. A chegada é a registrada pelo almoxarifado;
+      sem esse registro, a OC aberta com a data vencida conta como atrasada. Clique no fornecedor para ver as OCs.</p>
+    <div class="barra-ferr"><div class="ferr"><input id="busca" class="busca" type="search" placeholder="Buscar fornecedor…"></div></div>
+    <div class="cartao tabela-rolagem"><table class="rel" id="tab"></table></div>
+    <div class="det" id="det"></div>`;
+  ['de', 'ate'].forEach(id => document.getElementById(id).addEventListener('change', carregar));
+  document.getElementById('busca').addEventListener('input', desenhar);
+  document.getElementById('tab').addEventListener('click', e => { const tr = e.target.closest('tr[data-f]'); if (!tr) return;
+    SEL = SEL === Number(tr.dataset.f) ? null : Number(tr.dataset.f); desenhar(); carregarDetalhe(); });
+  await carregar();
+})();
+
+async function carregar() {
+  const de = document.getElementById('de').value, ate = document.getElementById('ate').value;
+  const { data, error } = await db.rpc('fornecedores_desempenho', { p_de: de, p_ate: ate });
+  if (error) return aviso('Não carregou: ' + error.message, true);
+  LINHAS = (data || []).sort((a, b) => (b.nota ?? -1) - (a.nota ?? -1) || b.ocs - a.ocs);
+  desenhar(); if (SEL) carregarDetalhe();
+}
+
+function desenhar() {
+  const t = (document.getElementById('busca').value || '').toLowerCase();
+  const ls = LINHAS.filter(l => !t || (l.fornecedor || '').toLowerCase().includes(t));
+  document.getElementById('tab').innerHTML = `<thead><tr><th>Fornecedor</th><th class="num">Nota</th><th class="num">OCs</th><th class="num" title="Com data prometida e já entregues ou com a data vencida">Avaliadas</th>
+      <th class="num">No prazo</th><th class="num">Atrasadas</th><th class="num" title="Média de dias de atraso das atrasadas">Atraso médio</th><th class="num" title="Ainda não chegaram e a data já passou">Abertas atrasadas</th>
+      <th class="num">Completas</th><th class="num">Devoluções</th><th class="num" title="Valor da NF diferente do valor da OC (mais de 2%)">Preço ≠ OC</th><th class="num">Valor comprado</th><th class="num">Última compra</th></tr></thead>
+    <tbody>${ls.map(l => `<tr class="forn${SEL === l.fornecedor_id ? ' sel' : ''}" data-f="${l.fornecedor_id}"><td>${esc(l.fornecedor)}</td><td class="num">${notaHtml(l.nota)}</td>
+      <td class="num">${l.ocs}</td><td class="num">${l.avaliadas}</td><td class="num">${l.no_prazo}</td><td class="num">${l.atrasadas || ''}</td>
+      <td class="num">${l.atraso_medio != null ? String(l.atraso_medio).replace('.', ',') + ' d' : ''}</td><td class="num">${l.abertas_atrasadas || ''}</td>
+      <td class="num">${l.completas}</td><td class="num">${l.devolvidas || ''}</td><td class="num">${l.preco_divergente || ''}</td>
+      <td class="num">${reais(l.valor)}</td><td class="num">${dt(l.ultima_compra)}</td></tr>`).join('')
+      || '<tr><td colspan="13" class="sub">Nenhuma OC aprovada no período.</td></tr>'}</tbody>`;
+}
+
+async function carregarDetalhe() {
+  const box = document.getElementById('det');
+  if (!SEL) { box.innerHTML = ''; return; }
+  const de = document.getElementById('de').value, ate = document.getElementById('ate').value;
+  const { data, error } = await db.rpc('fornecedor_entregas', { p_de: de, p_ate: ate, p_fornecedor: SEL });
+  if (error) return aviso('Não carregou as OCs: ' + error.message, true);
+  DET = (data || []).sort((a, b) => String(b.data_pedido).localeCompare(String(a.data_pedido)));
+  const f = LINHAS.find(l => l.fornecedor_id === SEL);
+  box.innerHTML = `<h2>${esc(f?.fornecedor || '')} · ${DET.length} OC(s)</h2>
+    <div class="cartao tabela-rolagem"><table class="rel"><thead><tr><th>OC</th><th>Pedido</th><th>Prometida</th><th title="De onde veio a data">Origem da data</th><th>Chegou</th>
+      <th class="num">Atraso</th><th>Situação</th><th>Completa</th><th>Devolução</th><th>NF = OC</th><th class="num">Valor OC</th><th class="num">Valor NF</th></tr></thead>
+    <tbody>${DET.map(e => `<tr><td><a href="${RAIZ}pages/compras/pedidos.html?abrir=${e.pedido_id}">${esc(e.numero)}</a></td><td>${dt(e.data_pedido)}</td><td>${dt(e.prometida)}</td>
+      <td>${esc(ORIG[e.origem_data] || '—')}</td><td>${e.chegada ? dt(e.chegada) : '<span class="sub">não chegou</span>'}</td>
+      <td class="num">${e.atraso_dias ? `<span style="color:var(--erro)">${e.atraso_dias} d</span>` : e.prometida ? '0' : '—'}</td>
+      <td>${esc(SITU[e.situacao] || e.situacao)}</td><td>${simNao(e.completa)}</td><td>${e.devolvida ? '<span style="color:var(--erro)">sim</span>' : ''}</td>
+      <td>${simNao(e.preco_ok)}</td><td class="num">${reais(e.valor_total)}</td><td class="num">${e.valor_nf != null ? reais(e.valor_nf) : '—'}</td></tr>`).join('')}</tbody></table></div>`;
+}
+</script>
+</body>
+</html>

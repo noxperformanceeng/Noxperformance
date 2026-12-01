@@ -6,7 +6,7 @@
 <title>Pedidos de compra · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612011518">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612011627">
 <style>
   .pc-alertas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
   .pc-alertas button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 8px; padding: 6px 10px; font: 500 12.5px var(--fonte); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
@@ -52,12 +52,12 @@
 <body data-modulo="compras" data-titulo="Pedidos de compra" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612011518"></script>
-<script src="../../assets/js/ui.js?v=202612011518"></script>
-<script src="../../assets/js/auth.js?v=202612011518"></script>
-<script src="../../assets/js/layout.js?v=202612011518"></script>
-<script src="../../assets/js/destino-estoque.js?v=202612011518"></script>
-<script src="../../assets/js/cadastro.js?v=202612011518"></script>
+<script src="../../assets/js/supabase.js?v=202612011627"></script>
+<script src="../../assets/js/ui.js?v=202612011627"></script>
+<script src="../../assets/js/auth.js?v=202612011627"></script>
+<script src="../../assets/js/layout.js?v=202612011627"></script>
+<script src="../../assets/js/destino-estoque.js?v=202612011627"></script>
+<script src="../../assets/js/cadastro.js?v=202612011627"></script>
 <script>
 /* =====================================================================
    Pedidos de compra
@@ -113,6 +113,7 @@ const numeroCurto = n => { const m = /^([A-Z]+)-0*(\d+)$/.exec(n || ''); if (!m)
 const possoLiberar = () => CTX.admin || ACOES.has('compras.liberar_avulso');
 /* ---------- Mercado Livre: a compra do comprador (conta NOXPEÇAS) se liga sozinha à OC aprovada ---------- */
 let ML = {}, ML_SEM_OC = [];
+const ORIG_ENTREGA = [{ v: 'orcamento', n: 'Orçamento do fornecedor' }, { v: 'cotacao', n: 'Cotação (prazo do fornecedor)' }, { v: 'anuncio_ml', n: 'Anúncio do Mercado Livre' }, { v: 'combinado', n: 'Combinado com o fornecedor (WhatsApp/telefone)' }];
 const ehML = r => /^MERCADO LIVRE$/i.test((forn(r?.fornecedor_id)?.nome || '').trim());
 const POS_APROV = ['aprovado', 'enviado', 'recebido_parcial', 'recebido'];
 const ML_ENVIO = { pending: 'aguardando o vendedor', handling: 'vendedor preparando', ready_to_ship: 'pronto para envio', shipped: 'a caminho', delivered: 'entregue', not_delivered: 'não entregue', cancelled: 'cancelado' };
@@ -1386,6 +1387,7 @@ function abrirPedidoML(pre = []) {
       <tbody>${(pre.length ? pre : [{}]).map(linha).join('')}</tbody></table>
       <button type="button" class="btn fino" id="mlAdd" style="margin-top:6px">+ Item</button></div>
     <div class="grade-campos" style="margin-top:8px">
+      <div class="campo"><label>Entrega prevista no anúncio <span class="obrig">*</span></label><input id="mlE" type="date" title="A data que o anúncio mostra para chegar (vira a data prometida na aprovação)"></div>
       <div class="campo"><label>Frete (R$)</label><input id="mlF" inputmode="decimal" placeholder="0,00"></div>
       <div class="campo l2"><label>Para que é / observação</label><input id="mlO"></div>
     </div>
@@ -1417,14 +1419,16 @@ function abrirPedidoML(pre = []) {
     if (its.some(i => !i.categoria_financeira_id)) return aviso('Escolha a categoria de todos os itens', true);
     if (its.some(i => !(i.quantidade > 0) || !(i.valor_unitario > 0))) return aviso('Informe quantidade e preço de todos os itens', true);
     if (t >= 500 && !q('#mlOut').value.trim()) return aviso('Acima de R$ 500: informe os outros orçamentos', true);
+    if (!q('#mlE').value) return aviso('Informe a entrega prevista que o anúncio mostra', true);
     q('#mlS').disabled = true;
     const obs = q('#mlO').value.trim().toUpperCase();
     const { data: id, error } = await db.rpc('pedido_compra_salvar', { p_pedido: { empresa_id: emp, fornecedor_id: fML.id, forma_pagamento_id: pix?.id || null,
-        pagamento_antecipado: true, frete: lerNumero(q('#mlF').value) || 0, data_pedido: hojeISO(),
+        pagamento_antecipado: true, frete: lerNumero(q('#mlF').value) || 0, data_pedido: hojeISO(), data_entrega_prevista: q('#mlE').value,
         observacoes_internas: ['PEDIDO DE APROVAÇÃO · MERCADO LIVRE', obs].filter(Boolean).join(' · ') },
       p_itens: its.map(({ tr, ...i }) => i) });
     if (error) { q('#mlS').disabled = false; return aviso('Não salvou: ' + error.message, true); }
-    const e2 = (await db.rpc('pc_ml_dados', { p_id: id, p_link: link, p_outros: q('#mlOut').value })).error;
+    const e2 = (await db.rpc('pc_ml_dados', { p_id: id, p_link: link, p_outros: q('#mlOut').value })).error
+      || (await db.rpc('pc_entrega_origem', { p_id: id, p_origem: 'anuncio_ml' })).error;
     for (const s of sols) await db.rpc('pedido_compra_vincular_solicitacao', { p_pedido: id, p_solicitacao: s.solicitacao_id, p_itens: pre.filter(i => i.solicitacao_id === s.solicitacao_id).map(i => i.id) });
     const { data: sit, error: e3 } = e2 ? { error: e2 } : await db.rpc('pedido_compra_acao', { p_id: id, p_acao: 'enviar_aprovacao' });
     m.remove(); await cfg.recarregar();
@@ -1561,7 +1565,12 @@ const cfg = {
       listaHtml: r => `<span class="tg ${sit(r.situacao).cor}">${esc(sit(r.situacao).n)}</span>${r.situacao === 'em_aprovacao' && possoAprovar(r) ? ' <span class="tg erro">sua vez</span>' : ''}` },
     { id: 'fornecedor_id', label: 'Fornecedor', tipo: 'select', obrig: true, col: 2, lista: true, filtro: true, opcoes: () => FORN.filter(f => f.situacao === 'ativo').map(f => ({ v: f.id, n: opcaoForn(f) })),
       listaHtml: r => `<span class="texto-curto" title="${esc(nomeComFantasia(forn(r.fornecedor_id)))}">${esc(nomeComFantasia(forn(r.fornecedor_id)))}</span>` },
-    { id: 'data_entrega_prevista', label: 'Entrega prevista', tipo: 'data', lista: true },
+    { id: 'data_entrega_prevista', label: 'Entrega prevista', tipo: 'data', lista: true,
+      ajuda: 'Obrigatória em todas as OCs (inclusive frete, coleta e serviço). Na aprovação vira a data prometida: é ela que conta no desempenho do fornecedor.' },
+    { id: 'data_entrega_origem', label: 'De onde veio a data', tipo: 'select', opcoes: ORIG_ENTREGA,
+      ajuda: 'Obrigatório: a data precisa ser a real, informada pelo fornecedor (orçamento, cotação, anúncio do ML ou combinado com alguém).' },
+    { id: 'data_entrega_contato', label: 'Combinado com (nome e meio)', ajuda: 'Só quando a data foi combinada: ex. JOÃO · WHATSAPP' },
+    { id: 'data_entrega_prometida', label: 'Data prometida (fixada na aprovação)', tipo: 'data', somenteLeitura: true, oculto: r => !r.data_entrega_prometida },
     { id: 'orcamento_numero', label: 'Nº do orçamento do fornecedor', ajuda: 'Preenchido sozinho quando você anexa o orçamento do fornecedor (Anexos › Fatura / orçamento). Confira; se não vier, digite.' },
     { id: 'valor_total', label: 'Total (R$)', tipo: 'moeda', somenteLeitura: true, lista: true },
     { id: 'condicao_pagamento_id', label: 'Condição de pagamento', tipo: 'select', opcoes: () => CONDS.map(c => ({ v: c.id, n: c.nome })), ajuda: 'Gera as parcelas previstas e as da NF. Fora das cadastradas: digite os prazos na caixa de baixo (fica só neste pedido). Sem nenhuma: prazo padrão do fornecedor.' },
@@ -1655,7 +1664,8 @@ const cfg = {
     { id: 'sem_cat', nome: 'Item sem categoria financeira', cor: 'erro', teste: (r, e) => !FINAL.includes(r.situacao) && (e.itens[r.id] || []).some(i => !i.categoria_financeira_id) },
     { id: 'sem_itens', nome: 'Sem itens', cor: 'erro', teste: (r, e) => r.situacao !== 'cancelado' && !(e.itens[r.id] || []).length },
     { id: 'atrasado', nome: 'Entrega atrasada', cor: 'erro', teste: atrasado },
-    { id: 'sem_entrega', nome: 'Sem data de entrega', cor: 'neutro', teste: r => !FINAL.includes(r.situacao) && !r.data_entrega_prevista && r.origem !== 'tiny' && !ehML(r) },
+    { id: 'sem_entrega', nome: 'Sem data de entrega', cor: 'erro', teste: r => !FINAL.includes(r.situacao) && !r.data_entrega_prevista && r.origem !== 'tiny' },
+    { id: 'entrega_sem_origem', nome: 'Data de entrega sem origem', cor: 'erro', teste: r => EDITAVEL.includes(r.situacao) && r.data_entrega_prevista && !r.data_entrega_origem && r.origem !== 'tiny' },
     { id: 'antecipado_incompleto', nome: 'Pagamento antecipado sem data', cor: 'erro', teste: r => EDITAVEL.includes(r.situacao) && r.pagamento_antecipado && !r.pagamento_data && !ehML(r) },
     { id: 'sem_forma', nome: 'Sem forma de pagamento (não vai para aprovação)', cor: 'erro', teste: r => EDITAVEL.includes(r.situacao) && !r.forma_pagamento_id && r.origem !== 'tiny' },
     { id: 'aumento', nome: 'Preço acima da última compra', cor: 'alerta', teste: (r, e) => !FINAL.includes(r.situacao) && r.origem !== 'tiny' && (e.itens[r.id] || []).some(i => {
@@ -1781,6 +1791,9 @@ const cfg = {
     const orc = modalAtual?.querySelector('#f_orcamento_numero');
     if (orc && (orc.value.trim().toUpperCase() || null) !== (r.orcamento_numero || null)) {
       const { error: eo } = await db.rpc('pc_orcamento_numero', { p_id: data, p_numero: orc.value }); if (eo) throw eo; }
+    const og = modalAtual?.querySelector('#f_data_entrega_origem'), oc = modalAtual?.querySelector('#f_data_entrega_contato');
+    if (og && !og.disabled && ((og.value || null) !== (r.data_entrega_origem || null) || (oc?.value.trim().toUpperCase() || null) !== (r.data_entrega_contato || null))) {
+      const { error: eg } = await db.rpc('pc_entrega_origem', { p_id: data, p_origem: og.value || null, p_contato: oc?.value || null }); if (eg) throw eg; }
     const lk = modalAtual?.querySelector('#pcMlLink');
     if (lk) { const { error: e2 } = await db.rpc('pc_ml_dados', { p_id: data, p_link: lk.value, p_outros: modalAtual.querySelector('#pcMlOut')?.value || '' }); if (e2) throw e2; }
     sujo = false;

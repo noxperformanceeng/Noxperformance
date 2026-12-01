@@ -56,6 +56,8 @@ const tempoReal = (() => {
     pc_usinagem_material: ['estoque_fora_local', 'estoque_movimentos', 'produtos'],
     shopee_status: ['shopee_contas', 'shopee_pedidos_brutos'],
     pc_ml_compras: ['ml_compras', 'pedidos_compra'],
+    fornecedores_desempenho: ['pedidos_compra', 'almox_chegadas', 'pedidos_compra_recebimentos', 'ml_compras', 'fornecedores'],
+    fornecedor_entregas: ['pedidos_compra', 'almox_chegadas', 'pedidos_compra_recebimentos', 'ml_compras'],
     ml_compras_sem_oc: ['ml_compras', 'pedidos_compra'],
     pc_solicitacoes: ['pedidos_compra_solicitacoes', 'solicitacoes_compra', 'solicitacoes_compra_itens', 'pedidos_compra', 'cotacoes_compra'],
     pc_tem_solicitacao: ['pedidos_compra_solicitacoes', 'solicitacoes_compra_itens'],

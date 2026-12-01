@@ -7,7 +7,7 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202612011518';
+const VERSAO_TELAS = '202612011627';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
@@ -40,6 +40,7 @@ const MENU = [
     { id: 'solicitacoes_compra', nome: 'Solicitações de compra', arquivo: 'pages/compras/solicitacoes.html', desc: 'Pedidos da equipe para comprar' },
     { id: 'cotacoes_compra', nome: 'Cotações de fornecedores', arquivo: 'pages/compras/cotacoes.html', desc: 'Comparar preços e prazos' },
     { id: 'compras',       nome: 'Pedidos de compra', arquivo: 'pages/compras/pedidos.html', desc: 'Aprovação, envio ao fornecedor e recebimento' },
+    { id: 'desempenho_fornecedores', nome: 'Desempenho de fornecedores', arquivo: 'pages/compras/desempenho-fornecedores.html', desc: 'Entregas no prazo, atrasos e nota de cada fornecedor' },
     { id: 'notas',         nome: 'Notas fiscais de entrada', arquivo: 'pages/financeiro/notas-fiscais.html', desc: 'XML das notas ligado ao pedido' },
     { id: 'compras',       nome: 'Histórico de compras do Tiny', arquivo: 'pages/compras/historico-tiny.html', desc: 'Ordens de compra antigas do Tiny (só consulta)' }
   ]},
