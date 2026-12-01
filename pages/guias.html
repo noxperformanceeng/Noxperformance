@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guias e orientações de uso · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/style.css?v=202612011359">
+<style>
+  .gu-busca { display: flex; gap: 8px; align-items: center; margin: -6px 0 14px; flex-wrap: wrap; }
+  .gu-busca input { max-width: 360px; }
+  .area-cartao .ac-n.lei { background: #fff4d6; color: #8a6100; }
+  .gu-trilha { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--texto-suave); margin: -8px 0 12px; }
+  .gu-trilha button { border: 0; background: none; color: var(--destaque-texto); cursor: pointer; font: inherit; padding: 0; }
+  .gu-lista { padding: 0; }
+  .gu-item { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; border-bottom: 1px solid var(--linha); cursor: pointer; }
+  .gu-item:last-child { border-bottom: 0; }
+  .gu-item:hover { background: #fafbfc; }
+  .gu-item .ico { color: var(--destaque); margin-top: 2px; flex-shrink: 0; }
+  .gu-item b { font-size: 14.5px; font-weight: 600; }
+  .gu-item small { display: block; font-size: 12.5px; color: var(--texto-suave); margin-top: 2px; }
+  .gu-item .gu-lado { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; white-space: nowrap; }
+  .gu-selo { font-size: 11px; font-weight: 600; border-radius: 20px; padding: 2px 8px; }
+  .gu-selo.pend { background: #fff4d6; color: #8a6100; } .gu-selo.ok { background: #e7f6ec; color: #15803d; }
+  .gu-selo.vis { background: #fdeceb; color: var(--erro); } .gu-selo.inativo { background: var(--fundo); color: var(--texto-suave); }
+  .gu-leitor { max-width: 880px; }
+  .gu-cab { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 10px; }
+  .gu-cab h2 { margin: 0; font-size: 22px; }
+  .gu-cab .gu-acoes { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+  .gu-meta { font-size: 12.5px; color: var(--texto-suave); margin-bottom: 14px; }
+  .gu-ciencia { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border-radius: 10px; background: #fff4d6; color: #6b4b00; margin: 0 0 14px; font-size: 13.5px; }
+  .gu-ciencia.ok { background: #e7f6ec; color: #15803d; }
+  .gu-ciencia .btn { margin-left: auto; }
+  .guia-texto { font-size: 14.5px; line-height: 1.6; color: var(--texto); }
+  .guia-texto h1 { font-size: 22px; margin: 0 0 10px; } .guia-texto h2 { font-size: 18px; margin: 26px 0 8px; padding-top: 8px; border-top: 1px solid var(--linha); }
+  .guia-texto h3 { font-size: 15.5px; margin: 18px 0 6px; }
+  .guia-texto p { margin: 0 0 10px; } .guia-texto ul, .guia-texto ol { margin: 0 0 12px; padding-left: 22px; } .guia-texto li { margin: 3px 0; }
+  .guia-texto table { width: 100%; border-collapse: collapse; margin: 8px 0 14px; font-size: 13.5px; }
+  .guia-texto th, .guia-texto td { border: 1px solid var(--linha); padding: 6px 9px; text-align: left; vertical-align: top; }
+  .guia-texto th { background: #f6f7f9; font-weight: 600; }
+  .guia-texto code { background: #f2f3f5; border-radius: 4px; padding: 1px 5px; font-size: 13px; }
+  .guia-texto blockquote { margin: 0 0 12px; padding: 8px 14px; border-left: 3px solid var(--destaque); background: #fafbfc; }
+  .guia-texto img { max-width: 100%; border-radius: 8px; }
+  .gu-anexos { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 16px; }
+  .gu-anexo { display: inline-flex; gap: 4px; align-items: center; border: 1px solid var(--linha); background: var(--superficie); border-radius: 6px; padding: 3px 8px; font: 12.5px var(--fonte); cursor: pointer; }
+  .gu-anexo button { border: 0; background: none; cursor: pointer; color: var(--texto-suave); padding: 0 0 0 4px; }
+  .gu-form .duas { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .gu-form .perfis { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
+  .gu-form .perfis label, .gu-form label.chk { display: flex; gap: 5px; align-items: center; font-weight: 400; margin: 0; }
+  .gu-form textarea#gConteudo { min-height: 320px; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+  .gu-form .previa { border: 1px solid var(--linha); border-radius: 8px; padding: 12px 16px; max-height: 420px; overflow: auto; }
+  .modal:has(.gu-form) { width: min(920px, 96vw); max-width: 96vw; }
+  .gu-quem { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; font-size: 13px; max-height: 360px; overflow: auto; }
+  @media (max-width: 700px) { .gu-form .duas { grid-template-columns: 1fr; } .gu-item .gu-lado { display: none; } }
+</style>
+</head>
+<body data-modulo="" data-titulo="Guias e orientações de uso">
+<main id="conteudo">
+  <div class="cab-tela"><div><h1>Guias e orientações de uso</h1>
+    <p class="sub">Manuais do sistema separados por setor. Cada pessoa vê os guias do seu setor e os gerais.</p></div>
+    <button type="button" class="btn primario" id="btnNovo" hidden>+ Novo guia</button></div>
+  <div class="gu-busca"><input type="search" id="busca" placeholder="Buscar em todos os guias (título ou texto)"></div>
+  <div id="corpo"><div class="cartao vazio">Carregando…</div></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+<script src="../assets/js/supabase.js?v=202612011359"></script>
+<script src="../assets/js/ui.js?v=202612011359"></script>
+<script src="../assets/js/auth.js?v=202612011359"></script>
+<script src="../assets/js/layout.js?v=202612011359"></script>
+<script>
+/* Guias e orientações de uso (tabelas guias, guias_leituras, guias_anexos; arquivos na pasta privada "guias").
+   Quem vê cada guia é decidido no banco (função guia_visivel): todos, ou só os perfis marcados; o administrador vê tudo.
+   O texto do guia fica em markdown e é mostrado formatado aqui (marked + DOMPurify). Só o administrador cria e edita. */
+const $ = id => document.getElementById(id);
+const SETORES = [{ slug: 'geral', nome: 'Geral (todos)', icone: 'mesa' }, ...MENU.map(g => ({ slug: g.slug, nome: g.grupo, icone: g.icone }))];
+const nomeSetor = s => SETORES.find(x => x.slug === s)?.nome || s;
+const SENSIVEIS = { financeiro: ['financeiro'], rh: ['rh'] };   // padrão de quem vê, ao criar guia desses setores
+const dataBRc = d => d ? new Date(d).toLocaleDateString('pt-BR') : '';
+const dhm = d => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+const q = new URLSearchParams(location.search);
+let CTX, GUIAS = [], LIDAS = [], ANEXOS = [], PERFIS = [], PESSOAS = [], USUARIOS = [];
+let VISAO = q.get('g') ? { tipo: 'guia', id: Number(q.get('g')) } : q.get('s') ? { tipo: 'setor', setor: q.get('s') } : { tipo: 'inicio' };
+const lida = id => LIDAS.find(l => l.guia_id === id && l.usuario_id === CTX.usuario.id);
+const pendente = g => g.exige_ciencia && g.ativo && !lida(g.id);
+const nomePerfil = id => PERFIS.find(p => p.id === id)?.nome || id;
+const nomePessoa = id => ((PESSOAS.find(p => p.id === id) || {}).nome || 'alguém').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
+const visTxt = g => g.perfis?.length ? 'Só ' + g.perfis.map(nomePerfil).join(', ') : '';
+const html = md => DOMPurify.sanitize(marked.parse(md || '', { gfm: true, breaks: false }));
+
+async function carregar() {
+  try {
+    [GUIAS, LIDAS, ANEXOS] = await Promise.all([
+      buscarTodos(() => db.from('guias').select('*').order('setor').order('ordem').order('titulo')),
+      buscarTodos(() => db.from('guias_leituras').select('*')),
+      buscarTodos(() => db.from('guias_anexos').select('*').order('id'))
+    ]);
+  } catch (e) { return aviso('Não carregou os guias: ' + e.message, true); }
+  desenhar();
+}
+
+function desenhar() {
+  const b = semAcento($('busca').value.trim());
+  if (b) return desenharLista(GUIAS.filter(g => semAcento(g.titulo + ' ' + (g.descricao || '') + ' ' + g.conteudo).includes(b)), `Resultado da busca: "${$('busca').value.trim()}"`);
+  if (VISAO.tipo === 'guia') { const g = GUIAS.find(x => x.id === VISAO.id); if (g) return desenharGuia(g); VISAO = { tipo: 'inicio' }; }
+  if (VISAO.tipo === 'setor') return desenharLista(GUIAS.filter(g => g.setor === VISAO.setor), nomeSetor(VISAO.setor));
+  // início: um cartão por setor (só os que têm guia para a pessoa; o administrador vê todos)
+  const cartoes = SETORES.map(s => ({ s, l: GUIAS.filter(g => g.setor === s.slug) })).filter(x => x.l.length || CTX.admin);
+  $('corpo').innerHTML = cartoes.length ? `<div class="area-grade">${cartoes.map(({ s, l }) => { const p = l.filter(pendente).length;
+      return `<a class="area-cartao" href="#" data-setor="${s.slug}"><span class="ac-topo"><span class="ac-ico">${icone(s.icone, 20)}</span>
+        ${p ? `<span class="ac-n lei" title="Guias que pedem sua confirmação de leitura">${p} para ler</span>` : l.length ? `<span class="ac-n calmo">${l.length}</span>` : ''}</span>
+        <b>Guias · ${esc(s.nome)}</b><small>${l.length ? `${l.length} guia${l.length > 1 ? 's' : ''}: ${esc(l.slice(0, 3).map(g => g.titulo).join(' · '))}${l.length > 3 ? '…' : ''}` : 'Nenhum guia ainda'}</small></a>`; }).join('')}</div>`
+    : '<div class="cartao vazio">Nenhum guia disponível para você ainda.</div>';
+}
+
+function desenharLista(lista, titulo) {
+  const trilha = `<div class="gu-trilha"><button type="button" data-inicio>Guias</button> › <span>${esc(titulo)}</span></div>`;
+  $('corpo').innerHTML = trilha + (lista.length ? `<div class="cartao gu-lista">${lista.map(g => `<div class="gu-item" data-guia="${g.id}">${icone('pedido', 20)}
+      <div><b>${esc(g.titulo)}</b><small>${esc(g.descricao || '')}${$('busca').value.trim() ? ' · ' + esc(nomeSetor(g.setor)) : ''}</small></div>
+      <div class="gu-lado">${!g.ativo ? '<span class="gu-selo inativo">inativo</span>' : ''}${CTX.admin && g.perfis?.length ? `<span class="gu-selo vis">🔒 ${esc(visTxt(g))}</span>` : ''}
+        ${g.exige_ciencia ? (lida(g.id) ? '<span class="gu-selo ok">✓ lido</span>' : '<span class="gu-selo pend">leitura pendente</span>') : ''}
+        <small>atualizado em ${dataBRc(g.atualizado_em)}</small></div></div>`).join('')}</div>`
+    : '<div class="cartao vazio">Nenhum guia aqui ainda.</div>');
+}
+
+function desenharGuia(g) {
+  const l = lida(g.id), an = ANEXOS.filter(a => a.guia_id === g.id);
+  $('corpo').innerHTML = `<div class="gu-trilha"><button type="button" data-inicio>Guias</button> › <button type="button" data-setor="${g.setor}">${esc(nomeSetor(g.setor))}</button> › <span>${esc(g.titulo)}</span></div>
+    <div class="cartao gu-leitor">
+      <div class="gu-cab"><h2>${esc(g.titulo)}</h2><div class="gu-acoes"><button class="btn fino" data-imprimir>Imprimir / PDF</button>
+        ${CTX.admin ? '<button class="btn fino" data-quem>Quem leu</button><button class="btn fino" data-editar>Editar</button>' : ''}</div></div>
+      <div class="gu-meta">${esc(nomeSetor(g.setor))} · atualizado em ${dhm(g.atualizado_em)}${CTX.admin && g.perfis?.length ? ` · 🔒 ${esc(visTxt(g))}` : CTX.admin ? ' · visível para todos' : ''}${g.ativo ? '' : ' · inativo'}</div>
+      ${g.exige_ciencia ? (l ? `<div class="gu-ciencia ok">✓ Você confirmou a leitura em ${dhm(l.lido_em)}.</div>`
+        : `<div class="gu-ciencia">Este guia pede confirmação: leia até o fim e clique em "Li e estou ciente".<button class="btn primario fino" data-ciente>✓ Li e estou ciente</button></div>`) : ''}
+      ${an.length || CTX.admin ? `<div class="gu-anexos">${an.map(a => `<span class="gu-anexo" data-arq="${esc(a.caminho)}" title="Abrir">${/^video\//.test(a.tipo || '') ? '🎬' : /pdf/.test(a.tipo || a.nome) ? '📄' : '📎'} ${esc(a.nome)}${CTX.admin ? `<button type="button" data-tirar="${a.id}" title="Tirar anexo">✕</button>` : ''}</span>`).join('')}
+        ${CTX.admin ? '<button class="btn fino" data-anexar>📎 Anexar arquivo / vídeo</button>' : ''}</div>` : ''}
+      <div class="guia-texto">${html(g.conteudo)}</div>
+      ${g.exige_ciencia && !l ? '<div class="gu-ciencia" style="margin-top:18px">Chegou ao fim? <button class="btn primario fino" data-ciente>✓ Li e estou ciente</button></div>' : ''}
+    </div>`;
+}
+
+async function ciente(id) {
+  const { error } = await db.from('guias_leituras').insert({ guia_id: id });
+  if (error) return aviso('Não registrou: ' + error.message, true);
+  aviso('Leitura registrada. Obrigado!'); carregar();
+}
+
+function imprimir(g) {
+  const doc = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(g.titulo)}</title><style>
+    @page { size: A4; margin: 14mm; } body { font: 11.5px/1.55 Inter, Arial, sans-serif; color: #111; }
+    .cab { display: flex; align-items: center; gap: 10px; border-bottom: 2px solid #111; padding-bottom: 6px; margin-bottom: 12px; } .cab img { height: 30px; }
+    .cab .info { margin-left: auto; color: #555; font-size: 10px; text-align: right; }
+    h1 { font-size: 18px; margin: 0 0 8px; } h2 { font-size: 14.5px; margin: 16px 0 6px; } h3 { font-size: 12.5px; }
+    table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; } th, td { border: 1px solid #bbb; padding: 4px 6px; text-align: left; vertical-align: top; }
+    th { background: #f0f0f0; } tr { page-break-inside: avoid; } h2 { page-break-after: avoid; }
+  </style></head><body><div class="cab"><img src="${RAIZ}assets/img/logo-nox.png" alt=""><b>Guias e orientações de uso · ${esc(nomeSetor(g.setor))}</b>
+    <div class="info">Atualizado em ${dataBRc(g.atualizado_em)}<br>Impresso em ${new Date().toLocaleString('pt-BR')}</div></div>
+    <h1>${esc(g.titulo)}</h1>${html(g.conteudo)}</body></html>`;
+  document.getElementById('quadroImpressao')?.remove();
+  const f = document.createElement('iframe'); f.id = 'quadroImpressao'; f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.appendChild(f);
+  f.onload = () => setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch { aviso('Não abriu a impressão', true); } }, 400);
+  f.srcdoc = doc;
+}
+
+async function quemLeu(g) {
+  if (!USUARIOS.length) USUARIOS = (await db.from('usuarios').select('id, nome, perfil_id, ativo').eq('ativo', true).order('nome')).data || [];
+  const alvo = USUARIOS.filter(u => !g.perfis?.length || g.perfis.includes(u.perfil_id) || u.perfil_id === 'admin');
+  const lidas = LIDAS.filter(l => l.guia_id === g.id);
+  const linhas = alvo.map(u => ({ u, l: lidas.find(x => x.usuario_id === u.id) })).sort((a, b) => (a.l ? 1 : 0) - (b.l ? 1 : 0) || a.u.nome.localeCompare(b.u.nome));
+  const m = abrirModal(`<h2>Quem leu: ${esc(g.titulo)}</h2>
+    <p class="sub" style="margin:0 0 10px">${g.exige_ciencia ? `${lidas.length} de ${alvo.length} confirmaram a leitura.` : 'Este guia não pede confirmação de leitura (ative em Editar).'}</p>
+    <div class="gu-quem">${linhas.map(({ u, l }) => `<span>${esc(nomePessoa(u.id) === 'alguém' ? u.nome : nomePessoa(u.id))}</span>${l ? `<span class="gu-selo ok">✓ ${dhm(l.lido_em)}</span>` : '<span class="gu-selo pend">ainda não leu</span>'}`).join('')}</div>
+    <div class="acoes"><button class="btn" id="gF">Fechar</button>${g.exige_ciencia ? '<button class="btn primario" id="gR">Mandar recado para quem falta</button>' : ''}</div>`);
+  m.querySelector('#gF').onclick = () => m.remove();
+  const r = m.querySelector('#gR'); if (r) r.onclick = async () => {
+    const faltam = linhas.filter(x => !x.l && x.u.id !== CTX.usuario.id).map(x => x.u.id);
+    if (!faltam.length) return aviso('Todos já leram');
+    const grupo = faltam.length > 1 ? crypto.randomUUID() : null;
+    const { error } = await db.from('recados').insert(faltam.map(p => ({ para_id: p, grupo, link: `pages/guias.html?g=${g.id}`,
+      texto: `Leia o guia "${g.titulo}" (Guias e orientações de uso) e clique em "Li e estou ciente" no final.` })));
+    if (error) return aviso('Não mandou: ' + error.message, true);
+    aviso(`Recado enviado para ${faltam.length} pessoa${faltam.length > 1 ? 's' : ''}`); m.remove();
+  };
+}
+
+// Anexos (só o administrador anexa)
+async function anexar(g) {
+  const m = abrirModal(`<h2>Anexar no guia</h2><div class="campo"><label>Arquivos <small>· PDF, imagem, planilha, apresentação ou vídeo · até 100 MB cada</small></label>
+    <input type="file" id="gA" multiple accept="image/*,.pdf,.xlsx,.xls,.csv,.docx,.doc,.pptx,video/mp4,video/quicktime,video/webm"></div>
+    <div class="acoes"><button class="btn" id="gN">Voltar</button><button class="btn primario" id="gOk">Anexar</button></div>`);
+  m.querySelector('#gN').onclick = () => m.remove();
+  m.querySelector('#gOk').onclick = async () => {
+    const arqs = [...m.querySelector('#gA').files]; if (!arqs.length) return aviso('Escolha um arquivo', true);
+    m.querySelector('#gOk').disabled = true; m.querySelector('#gOk').textContent = 'Enviando…';
+    const pasta = `${CTX.usuario.id}/${crypto.randomUUID()}`; let ok = 0;
+    for (const f of arqs) {
+      const caminho = `${pasta}/${f.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w.\-]+/g, '_')}`;
+      const up = await db.storage.from('guias').upload(caminho, f, { contentType: f.type || undefined });
+      if (up.error) { aviso(`${f.name}: ${up.error.message}`, true); continue; }
+      const { error } = await db.from('guias_anexos').insert({ guia_id: g.id, caminho, nome: f.name, tipo: f.type || null, tamanho: f.size });
+      if (error) aviso(`${f.name}: ${error.message}`, true); else ok++;
+    }
+    if (ok) aviso(ok > 1 ? `${ok} anexos enviados` : 'Anexo enviado'); m.remove(); carregar();
+  };
+}
+async function abrirAnexo(caminho) {
+  const { data, error } = await db.storage.from('guias').createSignedUrl(caminho, 1800);
+  if (error) return aviso('Não abriu: ' + error.message, true);
+  window.open(data.signedUrl, '_blank', 'noopener');
+}
+
+// Criar / editar guia (administrador)
+function editor(g) {
+  const setorIni = g?.setor || (VISAO.tipo === 'setor' ? VISAO.setor : 'geral');
+  const m = abrirModal(`<div class="gu-form"><h2>${g ? 'Editar guia' : 'Novo guia'}</h2>
+    <div class="campo"><label>Título *</label><input id="gT" maxlength="200" value="${esc(g?.titulo || '')}"></div>
+    <div class="duas"><div class="campo"><label>Setor</label><select id="gS">${SETORES.map(s => `<option value="${s.slug}"${s.slug === setorIni ? ' selected' : ''}>${esc(s.nome)}</option>`).join('')}</select></div>
+      <div class="campo"><label>Ordem na lista</label><input type="number" id="gO" value="${g?.ordem ?? 0}"></div></div>
+    <div class="campo"><label>Resumo (uma linha)</label><input id="gD" maxlength="500" value="${esc(g?.descricao || '')}"></div>
+    <div class="campo"><label>Quem pode ver <small>· nenhum marcado = todos. Administradores sempre veem.</small></label>
+      <div class="perfis">${PERFIS.filter(p => p.id !== 'admin').map(p => `<label><input type="checkbox" class="gP" value="${p.id}"> ${esc(p.nome)}</label>`).join('')}</div></div>
+    <div class="duas"><label class="chk"><input type="checkbox" id="gC"${g?.exige_ciencia ? ' checked' : ''}> Pedir "Li e estou ciente"</label>
+      <label class="chk"><input type="checkbox" id="gAt"${g ? (g.ativo ? ' checked' : '') : ' checked'}> Ativo (aparece para a equipe)</label></div>
+    <div class="campo" style="margin-top:10px"><label>Texto do guia <small>· ## título de seção, - item de lista, **negrito**, tabelas com |</small>
+      <button type="button" class="btn discreto fino" id="gPrev" style="float:right">Pré-visualizar</button></label>
+      <textarea id="gConteudo">${esc(g?.conteudo || '')}</textarea><div class="previa guia-texto" id="gPv" hidden></div></div>
+    <div class="campo"><label>Link do documento original (opcional)</label><input id="gL" value="${esc(g?.origem || '')}"></div>
+    <div class="acoes">${g ? '<button class="btn" id="gX" style="margin-right:auto">Apagar</button>' : ''}<button class="btn" id="gN">Voltar</button><button class="btn primario" id="gOk">Salvar</button></div></div>`);
+  const marcar = l => m.querySelectorAll('.gP').forEach(x => x.checked = (l || []).includes(x.value));
+  marcar(g ? g.perfis : SENSIVEIS[setorIni]);
+  if (!g) m.querySelector('#gS').onchange = e => marcar(SENSIVEIS[e.target.value]);
+  m.querySelector('#gPrev').onclick = () => { const pv = m.querySelector('#gPv'), ta = m.querySelector('#gConteudo');
+    pv.hidden = !pv.hidden; ta.hidden = !pv.hidden ? true : false; pv.innerHTML = html(ta.value); m.querySelector('#gPrev').textContent = pv.hidden ? 'Pré-visualizar' : 'Voltar a editar'; };
+  m.querySelector('#gN').onclick = () => m.remove();
+  const x = m.querySelector('#gX'); if (x) x.onclick = async () => {
+    if (!confirm(`Apagar o guia "${g.titulo}"? Não tem volta. (Para só esconder, desmarque "Ativo".)`)) return;
+    const { error } = await db.from('guias').delete().eq('id', g.id);
+    if (error) return aviso('Não apagou: ' + error.message, true);
+    aviso('Guia apagado'); m.remove(); VISAO = { tipo: 'setor', setor: g.setor }; carregar();
+  };
+  m.querySelector('#gOk').onclick = async () => {
+    const dados = { titulo: m.querySelector('#gT').value.trim(), setor: m.querySelector('#gS').value, ordem: Number(m.querySelector('#gO').value) || 0,
+      descricao: m.querySelector('#gD').value.trim() || null, conteudo: m.querySelector('#gConteudo').value,
+      perfis: [...m.querySelectorAll('.gP:checked')].map(x => x.value), exige_ciencia: m.querySelector('#gC').checked,
+      ativo: m.querySelector('#gAt').checked, origem: m.querySelector('#gL').value.trim() || null };
+    if (dados.titulo.length < 3) return aviso('Dê um título ao guia', true);
+    if (!dados.perfis.length) dados.perfis = null;
+    m.querySelector('#gOk').disabled = true;
+    const { data, error } = g ? await db.from('guias').update(dados).eq('id', g.id).select('id').single() : await db.from('guias').insert(dados).select('id').single();
+    if (error) { m.querySelector('#gOk').disabled = false; return aviso('Não salvou: ' + error.message, true); }
+    aviso('Guia salvo'); m.remove(); VISAO = { tipo: 'guia', id: data.id }; carregar();
+  };
+}
+
+(async () => {
+  CTX = await iniciarTela();
+  if (!CTX) return;
+  const [p, pe] = await Promise.all([db.from('perfis').select('id, nome').order('nome'), db.rpc('recados_pessoas')]);
+  PERFIS = p.data || []; PESSOAS = pe.data || [];
+  if (CTX.admin) { $('btnNovo').hidden = false; $('btnNovo').onclick = () => editor(null); }
+  ligarBusca($('busca'), desenhar);
+  $('corpo').addEventListener('click', e => {
+    const t = e.target;
+    const g = () => GUIAS.find(x => x.id === VISAO.id);
+    if (t.closest('[data-inicio]')) { VISAO = { tipo: 'inicio' }; $('busca').value = ''; desenhar(); }
+    else if (t.closest('[data-setor]')) { e.preventDefault(); VISAO = { tipo: 'setor', setor: t.closest('[data-setor]').dataset.setor }; $('busca').value = ''; desenhar(); }
+    else if (t.closest('[data-guia]')) { VISAO = { tipo: 'guia', id: Number(t.closest('[data-guia]').dataset.guia) }; $('busca').value = ''; desenhar(); scrollTo(0, 0); }
+    else if (t.closest('[data-tirar]')) { e.stopPropagation(); if (confirm('Tirar este anexo do guia?')) db.from('guias_anexos').delete().eq('id', Number(t.closest('[data-tirar]').dataset.tirar)).then(({ error }) => error ? aviso(error.message, true) : carregar()); }
+    else if (t.closest('[data-arq]')) abrirAnexo(t.closest('[data-arq]').dataset.arq);
+    else if (t.closest('[data-ciente]')) ciente(VISAO.id);
+    else if (t.closest('[data-imprimir]')) imprimir(g());
+    else if (t.closest('[data-editar]')) editor(g());
+    else if (t.closest('[data-quem]')) quemLeu(g());
+    else if (t.closest('[data-anexar]')) anexar(g());
+  });
+  await carregar();   // carregar() global: a tela se atualiza sozinha quando um guia muda
+})();
+</script>
+</body>
+</html>

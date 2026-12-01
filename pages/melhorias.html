@@ -6,7 +6,7 @@
 <title>Melhorias e ajuste ERP · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../assets/css/style.css?v=202612011348">
+<link rel="stylesheet" href="../assets/css/style.css?v=202612011359">
 <style>
   .ml-resumo { display: flex; gap: 8px; flex-wrap: wrap; margin: -6px 0 12px; }
   .ml-resumo button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 20px; padding: 4px 12px; font: 500 12.5px var(--fonte); color: var(--texto-suave); cursor: pointer; }
@@ -94,10 +94,10 @@
   <div class="cartao ml-lista" id="lista"><div class="vazio">Carregando…</div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../assets/js/supabase.js?v=202612011348"></script>
-<script src="../assets/js/ui.js?v=202612011348"></script>
-<script src="../assets/js/auth.js?v=202612011348"></script>
-<script src="../assets/js/layout.js?v=202612011348"></script>
+<script src="../assets/js/supabase.js?v=202612011359"></script>
+<script src="../assets/js/ui.js?v=202612011359"></script>
+<script src="../assets/js/auth.js?v=202612011359"></script>
+<script src="../assets/js/layout.js?v=202612011359"></script>
 <script>
 /* Melhorias e ajuste ERP (tabelas melhorias + melhorias_apoios + melhorias_anexos; arquivos na pasta privada "melhorias").
    Qualquer pessoa com login pede; todos veem os pedidos da equipe e podem marcar "eu também".
@@ -111,7 +111,7 @@ const PRIO = { 1: 'Alta', 2: 'Média', 3: 'Baixa' };
 const AREAS = [...MENU.map(g => ({ slug: g.slug, nome: g.grupo })), { slug: 'geral', nome: 'Geral / outra' }];
 const nomeArea = s => AREAS.find(a => a.slug === s)?.nome || '';
 const telasArea = s => s === 'geral' ? ['Dashboard', 'Recados', 'Busca', 'Login / senha']
-  : [...new Set((MENU.find(g => g.slug === s)?.itens || []).filter(i => i.arquivo).map(i => i.nome))];
+  : [...new Set((MENU.find(g => g.slug === s)?.itens || []).filter(i => i.arquivo && !i.guia).map(i => i.nome))];
 // Valores da empresa: mesma regra do banco (melhorias_tem_valor_sensivel) — o banco é quem decide de verdade
 const RX_VALOR = /(r\$\s*-?\d|\d,\d{2}\b|\d+(\.\d+)?\s*(mil\b|milhao|milhoes|mi\b|k\b)|\d+(,\d+)?\s*%)/;
 const RX_ASSUNTO = /(faturamento|faturo|faturamos|faturou|faturaram|receita|lucro|prejuizo|margem|\bdre\b|resultado do mes|contas? a pagar|contas? a receber|fluxo de caixa|saldo|extrato|\bbancos?\b|bancari|\bitau\b|\bbtg\b|mercado pago|imposto|icms|\bdas\b|irpj|csll|\bpis\b|cofins|simples nacional|parcelamento|divida|emprestimo|salario|folha de pag|\bfolha\b|holerite|adiantamento|decimo terceiro|13o salario|pro.?labore|rescis|\bcustos?\b|precifica|markup|vendas do mes|total de vendas|vendemos|ticket medio)/;
