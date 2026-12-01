@@ -12,9 +12,10 @@
 --    Quando o ML cancela a compra (ex.: vendedor sem estoque), o sistema cancela
 --    a OC sozinho (se não foi paga nem recebida), a conta a pagar sai junto e os
 --    itens voltam para a fila. Vai recado para o comprador e para quem pediu.
---    Antes de o ML cancelar oficialmente: se o anúncio ficar sem estoque,
---    pausado ou encerrado, ou o Pix vencer sem pagamento, vai recado para o
---    comprador conferir (a OC não é cancelada nesses casos, só avisa).
+--    Se o Pix vencer sem pagamento, vai recado para o comprador conferir (a OC
+--    não é cancelada nesse caso, só avisa). O aviso de anúncio sem estoque fica
+--    pronto (coluna ml_compras.anuncio), mas o ML não deixa o comprador ler o
+--    anúncio de outro vendedor; por isso a rotina não preenche essa coluna.
 --
 -- 3) NENHUMA OC SEM CATEGORIA FINANCEIRA
 --    A OC não vai para aprovação nem é aprovada se algum item estiver sem
