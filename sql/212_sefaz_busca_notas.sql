@@ -1,5 +1,5 @@
 -- =====================================================================
--- 211 · Busca automática das NF-e na SEFAZ (Distribuição DF-e)
+-- 212 · Busca automática das NF-e na SEFAZ (Distribuição DF-e)
 --  · Com o certificado A1 de cada CNPJ (SQL 185), o sistema passa a buscar sozinho, na SEFAZ, as notas fiscais
 --    emitidas contra a NOX 30 e a NOX 37. Elas aparecem em Financeiro › Notas fiscais (origem "SEFAZ").
 --  · A conversa com a SEFAZ sai do banco (extensão http, que usa OpenSSL): a SEFAZ pede o certificado no meio
