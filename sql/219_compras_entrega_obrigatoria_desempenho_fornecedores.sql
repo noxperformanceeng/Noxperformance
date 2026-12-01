@@ -6,6 +6,8 @@
 --    frete, coleta e serviço. E a data precisa dizer DE ONDE VEIO: orçamento do fornecedor,
 --    cotação (prazo informado pelo fornecedor), anúncio do Mercado Livre ou "combinado com
 --    <nome>" (WhatsApp/telefone). OC gerada da cotação com prazo já entra como "cotação".
+--    Mercado Livre é exceção: quem informa a data é o sistema — quando a compra se liga à OC,
+--    a previsão de entrega do ML vira a data prevista e a data prometida.
 -- 2) Na aprovação, a data vira a DATA PROMETIDA e fica congelada. Se o fornecedor remarcar,
 --    a nova data é registrada no histórico da OC, mas o atraso conta da data prometida.
 -- 3) Tela nova "Desempenho de fornecedores" (Compras): por fornecedor, entregas no prazo,
@@ -72,12 +74,14 @@ create or replace function public.pc_pendencias(p_id bigint)
     union all
     select jsonb_build_object('id', 'sem_entrega', 'bloqueia', true, 'texto', 'Informe a data prevista de entrega (obrigatória, também em frete, coleta e serviço)')
       from public.pedidos_compra p where p.id = p_id and p.data_entrega_prevista is null and coalesce(p.origem, 'sistema') <> 'tiny'
+       and not public.pc_eh_ml(p_id)
     union all
     select jsonb_build_object('id', 'entrega_sem_origem', 'bloqueia', true, 'texto', 'Informe de onde veio a data de entrega (orçamento, cotação, anúncio do ML ou combinado com quem)')
       from public.pedidos_compra p where p.id = p_id and p.data_entrega_prevista is not null and coalesce(p.origem, 'sistema') <> 'tiny'
        and p.situacao in ('rascunho', 'recusado')
        and (p.data_entrega_origem is null or (p.data_entrega_origem = 'combinado' and coalesce(trim(p.data_entrega_contato), '') = ''))
        and not exists (select 1 from public.cotacoes_compra_fornecedores cf where cf.pedido_id = p.id and cf.prazo_entrega_dias is not null)
+       and not public.pc_eh_ml(p_id)
     union all
     select jsonb_build_object('id', 'cotacao_obrigatoria', 'bloqueia', not public.eh_admin() and p.cotacao_dispensa_pedido is null, 'texto',
            case when p.cotacao_dispensa_pedido is not null
@@ -108,13 +112,13 @@ begin
     if v_itens is not null then
       raise exception 'Item sem categoria financeira: %. Escolha a categoria antes de mandar para aprovação.', v_itens;
     end if;
-    if new.data_entrega_prevista is null then
+    if not public.pc_eh_ml(new.id) and new.data_entrega_prevista is null then
       raise exception 'Informe a data prevista de entrega antes de mandar para aprovação (obrigatória em todas as OCs).';
     end if;
     if new.data_entrega_origem is null and exists (select 1 from public.cotacoes_compra_fornecedores cf where cf.pedido_id = new.id and cf.prazo_entrega_dias is not null) then
       new.data_entrega_origem := 'cotacao';
     end if;
-    if new.data_entrega_origem is null or (new.data_entrega_origem = 'combinado' and coalesce(trim(new.data_entrega_contato), '') = '') then
+    if not public.pc_eh_ml(new.id) and (new.data_entrega_origem is null or (new.data_entrega_origem = 'combinado' and coalesce(trim(new.data_entrega_contato), '') = '')) then
       raise exception 'Informe de onde veio a data de entrega (orçamento, cotação, anúncio do ML ou combinado com quem).';
     end if;
   end if;
@@ -134,13 +138,33 @@ security definer
 set search_path = public
 as $$
 begin
-  if new.data_entrega_prometida is not null and new.data_entrega_prevista is distinct from old.data_entrega_prevista then
+  if old.data_entrega_prometida is not null and new.data_entrega_prevista is distinct from old.data_entrega_prevista then
     perform public.pc_evento(new.id, 'entrega_remarcada', 'Previsão de entrega mudou de ' || coalesce(to_char(old.data_entrega_prevista, 'DD/MM/YYYY'), '—')
       || ' para ' || coalesce(to_char(new.data_entrega_prevista, 'DD/MM/YYYY'), '—') || ' · a data prometida continua ' || to_char(new.data_entrega_prometida, 'DD/MM/YYYY'));
   end if;
   return new;
 end $$;
 revoke execute on function public.pc_entrega_remarcada() from public, anon, authenticated;
+
+-- Mercado Livre: a primeira previsão de entrega que o ML informa (compra ligada à OC) vira a data prometida
+create or replace function public.pc_ml_prometida()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.data_entrega_prometida is null and new.data_entrega_prevista is not null
+     and new.situacao in ('aprovado', 'enviado', 'recebido_parcial', 'recebido') and public.pc_eh_ml(new.id) then
+    new.data_entrega_prometida := new.data_entrega_prevista;
+    new.data_entrega_origem := coalesce(new.data_entrega_origem, 'anuncio_ml');
+  end if;
+  return new;
+end $$;
+revoke execute on function public.pc_ml_prometida() from public, anon, authenticated;
+
+create or replace trigger pc_ml_prometida before update of data_entrega_prevista on public.pedidos_compra
+  for each row execute function public.pc_ml_prometida();
 
 create or replace trigger pc_entrega_remarcada after update of data_entrega_prevista on public.pedidos_compra
   for each row execute function public.pc_entrega_remarcada();
