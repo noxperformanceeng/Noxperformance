@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reposição Full · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612012342">
+<style>
+  .kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .kpi.clic { cursor: pointer; } .kpi.clic:hover { border-color: var(--destaque); }
+  .kpi .kpi-valor.v { color: var(--erro); } .kpi .kpi-valor.a { color: #b45309; } .kpi .kpi-valor.o { color: var(--ok); }
+  .filtros-rap { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .filtros-rap button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 14px; padding: 4px 11px; font: 500 12.5px var(--fonte); cursor: pointer; color: var(--texto-suave); }
+  .filtros-rap button.ativo { background: var(--destaque); border-color: var(--destaque); color: #fff; }
+  .filtros-rap button .n { opacity: .75; margin-left: 3px; }
+  td.tit { max-width: 380px; }
+  td.tit a { color: var(--texto); font-weight: 500; } td.tit a:hover { text-decoration: underline; }
+  td.tit small { display: block; color: var(--texto-suave); font-size: 11.5px; }
+  tr.destaque td { background: #fff8e1; }
+  .st { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+  .st.pausado { background: #d93025; color: #fff; } .st.sem_full { background: #fdeceb; color: var(--erro); }
+  .st.voltar_full { background: #f3effe; color: #6d28d9; } .st.critico { background: #fdeceb; color: var(--erro); }
+  .st.atencao { background: #fff4e5; color: #b45309; } .st.ok { background: #e8f5ec; color: var(--ok); }
+  .st.fora_full, .st.sem_giro { background: var(--fundo); color: var(--texto-suave); }
+  .cam { color: #1a6f81; font-size: 11.5px; display: block; }
+  .nota-rf { font-size: 12.5px; color: var(--texto-suave); margin: 0 0 10px; }
+  .acoes-lin { display: flex; gap: 4px; justify-content: flex-end; flex-wrap: nowrap; }
+  .form-env { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; } .form-env .todo { grid-column: span 2; }
+  .form-env label { display: block; font-size: 12px; color: var(--texto-suave); margin-bottom: 3px; }
+</style>
+</head>
+<body data-modulo="reposicao_full" data-titulo="Reposição Full">
+<main id="conteudo">
+  <div class="cab-tela"><div><h1>Reposição Full</h1>
+    <p class="sub">Estoque dos anúncios no Full do Mercado Livre (contas 30 e 37), lido sozinho a cada 2 horas. Mostra o que está parado, o que está acabando e quanto enviar. Quando mandar mercadoria para o Full, clique em <b>Registrar envio</b>: o aviso se fecha e o sistema conta o que está a caminho. Aqui só se olha e se registra: nada é mudado no Mercado Livre.</p></div>
+  </div>
+  <div id="kpis" class="kpis"></div>
+  <div class="barra-ferr">
+    <div class="abas" id="abas"></div>
+    <div class="ferr">
+      <select id="fConta" title="Conta"><option value="">Todas as contas</option></select>
+      <input id="fBusca" class="busca" type="search" placeholder="Buscar: título, SKU ou MLB…">
+      <span id="rel"></span>
+    </div>
+  </div>
+  <div class="filtros-rap" id="rap"></div>
+  <p class="nota-rf" id="dica"></p>
+  <div id="corpo"><div class="vazio">Carregando…</div></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/js/supabase.js?v=202612012342"></script>
+<script src="../../assets/js/ui.js?v=202612012342"></script>
+<script src="../../assets/js/auth.js?v=202612012342"></script>
+<script src="../../assets/js/layout.js?v=202612012342"></script>
+<script>
+/* =====================================================================
+   Reposição Full (Mercado Livre)
+   · rpc reposicao_full_lista(): um anúncio (ou variação) por linha, com estoque no Full, média de vendas,
+     cobertura em dias, envio a caminho, situação e sugestão de envio (SQL 224; leitura: função ml-full).
+   · ml_full_envios: envios registrados aqui (rpc ml_full_registrar_envio / ml_full_cancelar_envio).
+   · "Acompanhar": anúncio fora do Full só entra nos avisos se marcado (rpc ml_full_acompanhar).
+   · Sem valores em R$ (regra: só Paulo e Leila veem valores da empresa).
+   ===================================================================== */
+const $ = s => document.querySelector(s);
+const N = v => Number(v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+const dm = iso => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : '';
+const hojeISO = () => new Date().toLocaleDateString('sv-SE');
+const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
+const linkMl = x => x.link || 'https://produto.mercadolivre.com.br/' + String(x.item_id).replace(/^MLB/, 'MLB-');
+const chave = x => `${x.canal_id}|${x.item_id}|${x.variacao_id}`;
+const NOME_ST = { pausado: 'Parado', sem_full: 'Full zerado', voltar_full: 'Voltar ao Full', critico: 'Crítico', atencao: 'Atenção', ok: 'Ok', fora_full: 'Fora do Full', sem_giro: 'Sem giro' };
+const DICA_ST = {
+  pausado: 'Sem estoque e o anúncio parou de vender: está perdendo venda agora',
+  sem_full: 'Acabou o Full; está vendendo pelo estoque próprio, sem o selo Full (vende menos e demora mais)',
+  voltar_full: 'Vende pelo estoque próprio e foi marcado para voltar ao Full',
+  critico: 'O Full acaba antes de um envio feito hoje chegar',
+  atencao: 'Programar o envio: o Full dura pouco mais que o prazo do envio',
+  ok: 'Estoque no Full suficiente', fora_full: 'Anúncio vende pelo estoque próprio (não está na logística Full)',
+  sem_giro: 'Sem estoque no Full e sem vendas em 90 dias' };
+const ABAS = [
+  { v: 'agir', n: 'Agir agora', f: x => x.acao },
+  { v: 'full', n: 'No Full', f: x => x.logistica === 'fulfillment' },
+  { v: 'fora', n: 'Fora do Full', f: x => x.status === 'fora_full' || x.status === 'voltar_full' },
+  { v: 'envios', n: 'Envios' },
+  { v: 'todos', n: 'Todos', f: () => true },
+];
+// tipo de produto pelo SKU (prioridade do Paulo: mais intakes no Full, menos tubos d'água)
+const familia = x => { const s = String(x.sku || '').toUpperCase();
+  return /^ITK/.test(s) ? 'intake' : /^(KIT)?NXTD/.test(s) ? 'tubo' : /^PRESS/.test(s) ? 'press' : /^NXP|^NXI/.test(s) ? 'escape' : 'outro'; };
+const RAPIDOS = [
+  { v: '', n: 'Todos', f: () => true },
+  { v: 'intake', n: 'Intakes', f: x => familia(x) === 'intake' },
+  { v: 'tubo', n: "Tubos d'água", f: x => familia(x) === 'tubo' },
+  { v: 'press', n: 'Pressurização', f: x => familia(x) === 'press' },
+  { v: 'outro', n: 'Outros', f: x => ['escape', 'outro'].includes(familia(x)) },
+  { v: 'caminho', n: 'Com envio a caminho', f: x => x.a_caminho > 0 },
+  { v: 'acomp', n: 'Marcados para acompanhar', f: x => x.acompanhar === true },
+];
+
+const prm = new URLSearchParams(location.search);
+let CTX = null, LISTA = [], ENVIOS = [], USU = new Map(), aba = prm.get('item') ? 'todos' : 'agir', rapido = '', busca = prm.get('item') || '',
+  ordem = { campo: 'prioridade', asc: true }, ULT = null, foco = prm.get('item') || '';
+
+async function carregar() {
+  const [{ data, error }, env, { data: us }, { data: ult }] = await Promise.all([
+    db.rpc('reposicao_full_lista'),
+    buscarTodos(() => db.from('ml_full_envios').select('*').order('criado_em', { ascending: false })),
+    db.from('usuarios').select('id, nome'),
+    db.from('ml_full_estoque').select('atualizado_em').order('atualizado_em', { ascending: false }).limit(1),
+  ]);
+  if (error) { $('#corpo').innerHTML = `<div class="cartao"><div class="vazio" style="padding:14px">Não carregou: ${esc(error.message)}</div></div>`; return; }
+  // "acao": o que pede ação (parado sempre; o resto só se acompanhado e sem envio a caminho que resolva)
+  LISTA = (data || []).map(x => ({ ...x, fam: familia(x),
+    acao: x.status === 'pausado' ? x.acompanhar !== false
+      : ['sem_full', 'critico', 'voltar_full', 'atencao'].includes(x.status) && x.acompanhado && !(x.a_caminho > 0 && x.cobertura_com_envio >= 10) }));
+  ENVIOS = env; USU = new Map((us || []).map(u => [u.id, u.nome])); ULT = ult?.[0]?.atualizado_em || null;
+  const fc = $('#fConta'), sel = fc.value, contas = [...new Map(LISTA.map(x => [x.canal_id, x.conta])).entries()];
+  fc.innerHTML = '<option value="">Todas as contas</option>' + contas.map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join('');
+  fc.value = sel;
+  desenhar();
+}
+
+const daConta = xs => { const c = $('#fConta').value; return c ? xs.filter(x => String(x.canal_id) === c) : xs; };
+
+function desenhar() {
+  desenharKpis(); desenharAbas();
+  if (aba === 'envios') { $('#rap').innerHTML = ''; return desenharEnvios(); }
+  desenharLista();
+}
+
+function desenharKpis() {
+  const a = daConta(LISTA), cnt = f => a.filter(f).length, soma = (f, k) => a.filter(f).reduce((t, x) => t + Number(x[k] || 0), 0);
+  const ac = daConta(ENVIOS.map(e => ({ ...e }))).filter(e => e.situacao === 'a_caminho');
+  const k = (tit, valor, ctx, cls, st) => `<div class="kpi${st ? ' clic' : ''}"${st ? ` data-st="${st}"` : ''}><div class="kpi-tit">${tit}</div><div class="kpi-valor ${cls || ''}">${valor}</div><div class="kpi-ctx">${ctx}</div></div>`;
+  const nP = cnt(x => x.status === 'pausado'), perd = soma(x => x.status === 'pausado', 'vendas_perdidas');
+  $('#kpis').innerHTML = [
+    k('Parados sem estoque', nP, nP ? `≈ ${N(perd)} venda(s) perdida(s) até agora` : 'nenhum anúncio parado', nP ? 'v' : 'o', 'pausado'),
+    k('Full zerado', cnt(x => x.status === 'sem_full'), 'vendendo sem o selo Full', cnt(x => x.status === 'sem_full') ? 'v' : 'o', 'sem_full'),
+    k('Críticos', cnt(x => x.status === 'critico'), 'acabam antes de um envio chegar', cnt(x => x.status === 'critico') ? 'v' : 'o', 'critico'),
+    k('Atenção', cnt(x => x.status === 'atencao'), 'programar envio', cnt(x => x.status === 'atencao') ? 'a' : 'o', 'atencao'),
+    k('No Full e ok', cnt(x => x.status === 'ok'), `de ${cnt(x => x.logistica === 'fulfillment')} anúncios no Full`, 'o', 'ok'),
+    k('Envios a caminho', ac.length, `${N(ac.reduce((t, e) => t + e.quantidade, 0))} unidade(s)`, '', ''),
+  ].join('');
+  $('#kpis').querySelectorAll('.kpi.clic').forEach(el => el.onclick = () => {
+    aba = 'todos'; rapido = ''; busca = ''; $('#fBusca').value = ''; FILTRO_ST = el.dataset.st; desenhar(); });
+}
+let FILTRO_ST = '';
+
+function desenharAbas() {
+  const a = daConta(LISTA);
+  $('#abas').innerHTML = ABAS.map(x => { const n = x.f ? a.filter(x.f).length : daConta(ENVIOS).filter(e => e.situacao === 'a_caminho').length;
+    return `<button type="button" class="aba${aba === x.v ? ' ativa' : ''}" data-aba="${x.v}">${x.n}${n ? ` <span class="n">${n}</span>` : ''}</button>`; }).join('');
+  $('#abas').querySelectorAll('button').forEach(b => b.onclick = () => { aba = b.dataset.aba; FILTRO_ST = ''; desenhar(); });
+  const atual = ULT ? `Última leitura do Mercado Livre: ${dataHoraBR(ULT)}.` : '';
+  $('#dica').innerHTML = {
+    agir: `O que precisa de envio ao Full agora, do mais urgente para o menos. ${atual}`,
+    full: `Todos os anúncios que estão na logística Full hoje. ${atual}`,
+    fora: `Anúncios que já tiveram Full e hoje vendem pelo estoque próprio. Não geram aviso, a não ser que você clique em <b>Acompanhar</b> (aí entram como "Voltar ao Full"). ${atual}`,
+    envios: 'Envios registrados. O envio vira "recebido" sozinho quando o estoque do anúncio sobe no Full.',
+    todos: `Tudo o que tem ou já teve estoque no Full. ${atual}`,
+  }[aba] + (FILTRO_ST ? ` <b>Filtro: ${NOME_ST[FILTRO_ST]}</b> <a href="#" id="limpaSt">limpar</a>` : '');
+  $('#limpaSt')?.addEventListener('click', e => { e.preventDefault(); FILTRO_ST = ''; desenhar(); });
+}
+
+function filtradas() {
+  const fa = ABAS.find(x => x.v === aba)?.f || (() => true), fr = RAPIDOS.find(r => r.v === rapido)?.f || (() => true), b = semAcento(busca.trim());
+  return daConta(LISTA).filter(fa).filter(fr).filter(x => !FILTRO_ST || x.status === FILTRO_ST)
+    .filter(x => !b || semAcento(`${x.titulo} ${x.sku} ${x.item_id}`).includes(b));
+}
+
+function desenharLista() {
+  const base = daConta(LISTA).filter(ABAS.find(x => x.v === aba)?.f || (() => true));
+  $('#rap').innerHTML = RAPIDOS.map(r => { const n = base.filter(r.f).length; return !n && r.v ? '' :
+    `<button type="button" data-r="${r.v}" class="${rapido === r.v ? 'ativo' : ''}">${r.n}<span class="n">${n}</span></button>`; }).join('');
+  $('#rap').querySelectorAll('button').forEach(b => b.onclick = () => { rapido = b.dataset.r; desenhar(); });
+  const corpo = $('#corpo');
+  if (!corpo.querySelector('#tbF')) {
+    corpo.innerHTML = `<div class="cartao tabela-rolagem"><table><thead><tr>
+      <th data-ord="titulo">Anúncio</th><th data-ord="prioridade">Situação</th><th data-ord="disponivel" class="num">No Full</th>
+      <th data-ord="estoque_anuncio" class="num" title="Estoque total do anúncio no ML (Full + próprio)">Anúncio</th>
+      <th data-ord="media_semana" class="num">Vende/semana</th><th data-ord="cobertura_dias" class="num" title="Para quantos dias o Full ainda dá">Dá para</th>
+      <th data-ord="sugestao_envio" class="num" title="Quanto enviar para cobrir o prazo do envio + 30 dias">Enviar</th>
+      <th data-ord="dias_zerado" class="num">Zerado há</th><th></th></tr></thead><tbody id="tbF"></tbody></table></div>`;
+  }
+  const lista = ordenarLista(filtradas(), ordem, { prioridade: x => x.prioridade * 1e6 - Number(x.media_semana || 0) * 100 });
+  const pode = CTX.pode('reposicao_full', 'editar');
+  const dias = v => v == null ? '<span title="Sem vendas para calcular">—</span>' : `${N(v)} dia${Number(v) === 1 ? '' : 's'}`;
+  $('#tbF').innerHTML = lista.slice(0, 800).map(x => `<tr data-k="${esc(chave(x))}" class="${foco && x.item_id === foco ? 'destaque' : ''}">
+    <td class="tit"><a href="${esc(linkMl(x))}" target="_blank" rel="noopener">${esc(x.titulo || x.item_id)}</a>
+      <small>${esc(x.item_id)}${x.sku ? ' · SKU ' + esc(x.sku) : ''}${$('#fConta').value ? '' : ' · ' + esc(x.conta)}${x.situacao_ml !== 'active' ? ' · <b style="color:var(--erro)">pausado no ML</b>' : ''}</small></td>
+    <td><span class="st ${x.status}" title="${esc(DICA_ST[x.status])}">${NOME_ST[x.status]}</span>${x.acompanhar === true && x.logistica !== 'fulfillment' ? ' <span class="tg pc" title="Marcado para acompanhar">acomp.</span>' : ''}${x.acompanhar === false ? ' <span class="tg neutro" title="Não gera aviso">sem aviso</span>' : ''}</td>
+    <td class="num"><b>${N(x.disponivel)}</b>${x.a_caminho ? `<span class="cam" title="Envio registrado, previsto para ${dm(x.envio_previsto)}">+${N(x.a_caminho)} a caminho</span>` : ''}</td>
+    <td class="num">${x.estoque_anuncio == null ? '' : N(x.estoque_anuncio)}</td>
+    <td class="num">${x.media_semana > 0 ? N(x.media_semana) : '<span style="color:var(--texto-suave)">0</span>'}</td>
+    <td class="num nw">${x.disponivel > 0 ? dias(x.cobertura_dias) : ''}</td>
+    <td class="num"><b>${x.sugestao_envio || ''}</b></td>
+    <td class="num nw">${x.disponivel <= 0 && x.dias_zerado != null ? (x.dias_zerado < 1 ? 'hoje' : `${N(Math.floor(x.dias_zerado))} d`) : ''}</td>
+    <td><div class="acoes-lin">${pode ? `<button class="btn fino" type="button" data-a="env">Registrar envio</button>
+      <button class="btn fino discreto" type="button" data-a="acomp" title="${x.acompanhado ? 'Gera aviso quando acabar. Clique para não avisar mais.' : 'Não gera aviso. Clique para acompanhar (avisar quando precisar voltar ao Full).'}">${x.acompanhado && x.acompanhar !== false ? 'Não avisar' : 'Acompanhar'}</button>` : ''}</div></td>
+  </tr>`).join('') || `<tr><td colspan="9" class="vazio">${aba === 'agir' ? 'Nada para enviar agora. 👍' : 'Nenhum anúncio neste filtro.'}</td></tr>`;
+  ligarOrdenacao(corpo, ordem, desenhar);
+  $('#tbF').querySelectorAll('button[data-a]').forEach(b => b.onclick = () => {
+    const x = LISTA.find(y => chave(y) === b.closest('tr').dataset.k); if (!x) return;
+    if (b.dataset.a === 'env') abrirEnvio(x); else alternarAcomp(x, b);
+  });
+  if (foco) { const tr = corpo.querySelector('tr.destaque'); if (tr) { tr.scrollIntoView({ block: 'center' }); foco = ''; } }
+}
+
+function abrirEnvio(x) {
+  const prev = somaDias(hojeISO(), 10);
+  const m = abrirModal(`<h2 style="margin:0 0 6px">Registrar envio ao Full</h2>
+    <p class="sub" style="margin-top:0">${esc(x.titulo)}<br><small>${esc(x.item_id)}${x.sku ? ' · SKU ' + esc(x.sku) : ''} · ${esc(x.conta)} · hoje no Full: ${N(x.disponivel)}</small></p>
+    <div class="form-env">
+      <div><label>Quantidade enviada *</label><input id="eQtd" type="number" min="1" step="1" value="${Math.max(x.sugestao_envio || 0, 1)}"></div>
+      <div><label>Previsão de chegar no Full</label><input id="ePrev" type="date" value="${prev}"></div>
+      <div class="todo"><label>Observação</label><input id="eObs" placeholder="Ex.: Nº DO ENVIO NO ML, COLETA AGENDADA…"></div>
+    </div>
+    <p class="nota-rf" style="margin-top:10px">Sugestão do sistema: ${x.sugestao_envio || 0} un. (cobre 10 dias de prazo + 30 dias de venda). O aviso deste anúncio se fecha ao registrar.</p>
+    <div class="acoes"><button class="btn discreto" type="button" id="eCanc">Cancelar</button><button class="btn primario" type="button" id="eOk">Registrar envio</button></div>`);
+  m.querySelector('#eCanc').onclick = () => m.remove();
+  m.querySelector('#eQtd').focus();
+  m.querySelector('#eOk').onclick = async ev => {
+    const qtd = parseInt(m.querySelector('#eQtd').value, 10); if (!(qtd > 0)) return aviso('Informe a quantidade enviada', true);
+    ev.target.disabled = true;
+    const { error } = await db.rpc('ml_full_registrar_envio', { p_canal: x.canal_id, p_item: x.item_id, p_variacao: x.variacao_id,
+      p_qtd: qtd, p_previsto: m.querySelector('#ePrev').value || null, p_obs: m.querySelector('#eObs').value || null });
+    if (error) { ev.target.disabled = false; return aviso(error.message, true); }
+    m.remove(); aviso('Envio registrado'); carregar();
+  };
+}
+
+async function alternarAcomp(x, b) {
+  // no Full: liga/desliga o aviso; fora do Full: marca para voltar ao Full (ou volta ao automático)
+  const novo = x.acompanhado && x.acompanhar !== false ? (x.logistica === 'fulfillment' ? false : null) : true;
+  b.disabled = true;
+  const { error } = await db.rpc('ml_full_acompanhar', { p_canal: x.canal_id, p_item: x.item_id, p_variacao: x.variacao_id, p_acompanhar: novo });
+  if (error) { b.disabled = false; return aviso(error.message, true); }
+  aviso(novo ? 'Vai avisar quando precisar enviar ao Full' : 'Não vai mais avisar deste anúncio'); carregar();
+}
+
+function desenharEnvios() {
+  const idx = new Map(LISTA.map(x => [chave(x), x])), b = semAcento(busca.trim()), pode = CTX.pode('reposicao_full', 'editar');
+  const lista = daConta(ENVIOS).map(e => ({ ...e, an: idx.get(chave(e)) }))
+    .filter(e => !b || semAcento(`${e.an?.titulo || ''} ${e.an?.sku || ''} ${e.item_id} ${e.obs || ''}`).includes(b));
+  const SIT = { a_caminho: '<span class="selo aguardando">A caminho</span>', recebido: '<span class="selo ok">Recebido</span>', cancelado: '<span class="selo erro">Cancelado</span>' };
+  $('#corpo').innerHTML = `<div class="cartao tabela-rolagem"><table><thead><tr><th>Anúncio</th><th>Situação</th><th class="num">Quantidade</th>
+    <th>Enviado em</th><th>Previsão</th><th>Recebido</th><th>Quem registrou</th><th>Observação</th><th></th></tr></thead><tbody id="tbE">${
+    lista.map(e => `<tr data-id="${e.id}"><td class="tit">${e.an ? `<a href="${esc(linkMl(e.an))}" target="_blank" rel="noopener">${esc(e.an.titulo)}</a>` : esc(e.item_id)}
+      <small>${esc(e.item_id)}${e.an?.sku ? ' · SKU ' + esc(e.an.sku) : ''}${e.an ? ' · ' + esc(e.an.conta) : ''}</small></td>
+      <td>${SIT[e.situacao] || e.situacao}</td><td class="num">${N(e.quantidade)}</td><td>${dataBR(e.enviado_em + 'T12:00:00')}</td>
+      <td class="nw">${e.previsto_em ? dataBR(e.previsto_em + 'T12:00:00') : ''}${e.situacao === 'a_caminho' && e.previsto_em && e.previsto_em < hojeISO() ? ' <span class="tg erro">atrasado</span>' : ''}</td>
+      <td>${e.recebido_em ? dataBR(e.recebido_em) : ''}</td><td>${esc(USU.get(e.criado_por) || '')}</td><td>${esc(e.obs || '')}</td>
+      <td>${pode && e.situacao === 'a_caminho' ? '<button class="btn fino discreto" type="button" data-a="canc">Cancelar</button>' : ''}</td></tr>`).join('')
+    || '<tr><td colspan="9" class="vazio">Nenhum envio registrado ainda.</td></tr>'}</tbody></table></div>`;
+  $('#tbE').querySelectorAll('button[data-a="canc"]').forEach(bt => bt.onclick = async () => {
+    const motivo = prompt('Motivo do cancelamento do envio (ex.: registrado errado):'); if (!motivo?.trim()) return;
+    bt.disabled = true;
+    const { error } = await db.rpc('ml_full_cancelar_envio', { p_id: Number(bt.closest('tr').dataset.id), p_motivo: motivo });
+    if (error) { bt.disabled = false; return aviso(error.message, true); }
+    aviso('Envio cancelado'); carregar();
+  });
+}
+
+function dadosRelatorio() {
+  if (aba === 'envios') return { titulo: 'Envios ao Full', arquivo: 'envios_full', colunas: ['MLB', 'SKU', 'Anúncio', 'Situação', 'Quantidade', 'Enviado em', 'Previsão', 'Recebido', 'Observação'],
+    linhas: daConta(ENVIOS).map(e => { const a = LISTA.find(x => chave(x) === chave(e)); return [e.item_id, a?.sku || '', a?.titulo || '', e.situacao, e.quantidade, dataBR(e.enviado_em + 'T12:00:00'), e.previsto_em ? dataBR(e.previsto_em + 'T12:00:00') : '', e.recebido_em ? dataBR(e.recebido_em) : '', e.obs || '']; }) };
+  return { titulo: 'Reposição Full', arquivo: 'reposicao_full',
+    colunas: ['Conta', 'MLB', 'SKU', 'Anúncio', 'Situação', 'No Full', 'A caminho', 'Estoque do anúncio', 'Vende/semana', 'Dá para (dias)', 'Enviar', 'Zerado há (dias)'],
+    linhas: ordenarLista(filtradas(), ordem).map(x => [x.conta, x.item_id, x.sku || '', x.titulo, NOME_ST[x.status], x.disponivel, x.a_caminho || '', x.estoque_anuncio ?? '',
+      N(x.media_semana), x.disponivel > 0 && x.cobertura_dias != null ? N(x.cobertura_dias) : '', x.sugestao_envio || '', x.disponivel <= 0 && x.dias_zerado != null ? Math.floor(x.dias_zerado) : '']) };
+}
+
+(async () => {
+  CTX = await iniciarTela(); if (!CTX) return;
+  const fb = $('#fBusca'); fb.value = busca;
+  ligarBusca(fb, () => { busca = fb.value; desenhar(); });
+  $('#fConta').onchange = desenhar;
+  botoesRelatorio('rel', dadosRelatorio);
+  await carregar();
+})();
+</script>
+</body>
+</html>
