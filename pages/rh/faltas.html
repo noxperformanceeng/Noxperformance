@@ -20,7 +20,8 @@
 <script>
 /* =====================================================================
    Controle de faltas
-   - Falta injustificada: desconta o dia (9151) e o DSR da semana (9152).
+   - Falta injustificada: desconta o dia (9151) e o DSR da semana (9152), uma vez por semana;
+     semana com feriado (seg a sáb) desconta o DSR + o feriado (SQL 222).
    - Atraso / saída antecipada: desconta as horas (8069), salário ÷ horas mensais.
    - Justificada / atestado: só registro (não desconta); atestado liga ao documento anexado.
    - Suspensão: desconta o dia. Cancelar a falta tira o desconto da folha.
@@ -44,7 +45,7 @@ const cfg = {
     { id: 'tipo', label: 'Tipo', tipo: 'select', opcoes: TIPOS, obrig: true, padrao: 'injustificada', lista: true, filtro: true },
     { id: 'horas', label: 'Horas', tipo: 'horas', ajuda: 'Atraso/saída: ex. 1:30. Em branco = dia inteiro.', lista: true },
     { id: 'desconta', label: 'Folha', tipo: 'bool', textoBool: 'Desconta na folha', padrao: true, lista: true },
-    { id: 'desconta_dsr', label: 'DSR', tipo: 'bool', textoBool: 'Perde o DSR da semana', padrao: true },
+    { id: 'desconta_dsr', label: 'DSR', tipo: 'bool', textoBool: 'Perde o DSR da semana (e o feriado, se a semana tiver)', padrao: true },
     { id: 'documento_id', label: 'Atestado / documento', tipo: 'select', col: 2, opcoes: () => DOCS },
     { id: 'competencia', label: 'Folha (competência)', tipo: 'mes', ajuda: 'Em branco = mês da falta.' },
     { id: 'situacao', label: 'Situação', tipo: 'select', opcoes: [{ v: 'ativo', n: 'Válida' }, { v: 'cancelado', n: 'Cancelada' }], obrig: true, padrao: 'ativo' },
