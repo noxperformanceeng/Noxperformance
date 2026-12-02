@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cofre de senhas · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612012342">
+<style>
+  .cf-tranca { max-width: 440px; margin: 40px auto; padding: 24px; text-align: center; }
+  .cf-tranca h2 { margin: 0 0 6px; } .cf-tranca input { width: 100%; margin: 12px 0 8px; text-align: center; }
+  .cf-grupo { font-size: 12px; font-weight: 600; color: var(--texto-suave); text-transform: uppercase; letter-spacing: .04em; padding: 14px 14px 6px; }
+  .cf-linha { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 9px 14px; border-top: 1px solid var(--linha); }
+  .cf-linha.inativo { opacity: .55; }
+  .cf-linha small { display: block; color: var(--texto-suave); font-size: 12px; }
+  .cf-segredo { display: grid; grid-template-columns: 110px 1fr auto; gap: 6px 10px; align-items: center; margin: 10px 0; }
+  .cf-segredo code { font-size: 14px; padding: 6px 8px; background: var(--fundo); border-radius: 6px; word-break: break-all; }
+  .cf-obs { white-space: pre-wrap; word-break: break-word; font-size: 13.5px; padding: 8px 10px; background: var(--fundo); border-radius: 6px; }
+  .cf-aviso { font-size: 12.5px; color: var(--texto-suave); }
+</style>
+</head>
+<body data-modulo="cofre_senhas" data-titulo="Cofre de senhas">
+<main id="conteudo"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/js/supabase.js?v=202612012342"></script>
+<script src="../../assets/js/ui.js?v=202612012342"></script>
+<script src="../../assets/js/auth.js?v=202612012342"></script>
+<script src="../../assets/js/layout.js?v=202612012342"></script>
+<script>
+/* =====================================================================
+   Cofre de senhas (SQL 224)
+   - Login, senha e observações são embaralhados AQUI no navegador (AES-GCM 256, chave PBKDF2-SHA256
+     da senha mestra) antes de ir para o banco: o banco só guarda texto ilegível (cifra + iv).
+   - A senha mestra e a chave ficam só na memória desta tela; trancam sozinhas após 10 min parado.
+   - A parte embaralhada só vem pelo rpc cofre_abrir, que grava em cofre_acessos quem viu, copiou ou editou.
+   - Trocar a senha mestra re-embaralha tudo de uma vez (rpc cofre_trocar_senha_mestra).
+   ===================================================================== */
+const CATS = { notebook: 'Notebooks e computadores', email: 'E-mails', sistema: 'Sistemas', marketplace: 'Marketplaces e plataformas', banco: 'Bancos', outro: 'Outros' };
+const ITERACOES = 600000, MINUTOS_TRANCA = 10;
+let CTX, PODE = false, CONFIG = null, LISTA = [], CHAVE = null, VER_INATIVOS = false, timerTranca = null;
+const $ = id => document.getElementById(id);
+
+/* ---------- Criptografia (Web Crypto do navegador) ---------- */
+const ENC = new TextEncoder(), DEC = new TextDecoder();
+const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const deb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function derivarChave(senha, sal, iteracoes) {
+  const base = await crypto.subtle.importKey('raw', ENC.encode(senha), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: deb64(sal), iterations: iteracoes, hash: 'SHA-256' }, base,
+    { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function cifrar(chave, obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const c = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, chave, ENC.encode(JSON.stringify(obj)));
+  return { cifra: b64(c), iv: b64(iv) };
+}
+async function decifrar(chave, cifra, iv) {
+  return JSON.parse(DEC.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deb64(iv) }, chave, deb64(cifra))));
+}
+const novoSal = () => b64(crypto.getRandomValues(new Uint8Array(16)));
+function gerarSenha(n = 16) {
+  const cs = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*?', r = crypto.getRandomValues(new Uint32Array(n));
+  return [...r].map(x => cs[x % cs.length]).join('');
+}
+
+/* ---------- Tranca automática ---------- */
+function trancar() { CHAVE = null; clearTimeout(timerTranca); desenhar(); }
+function adiarTranca() { if (!CHAVE) return; clearTimeout(timerTranca); timerTranca = setTimeout(() => { trancar(); aviso('Cofre trancado por inatividade'); }, MINUTOS_TRANCA * 60000); }
+['click', 'keydown'].forEach(e => document.addEventListener(e, adiarTranca, true));
+
+(async () => {
+  CTX = await iniciarTela(); if (!CTX) return;
+  PODE = CTX.pode('cofre_senhas', 'editar');
+  await carregar();
+})();
+
+// Tempo real: relê a lista sem trancar o cofre nem fechar o que está aberto
+async function carregar() {
+  const [c, s] = await Promise.all([db.from('cofre_config').select('*').maybeSingle(),
+    buscarTodos(() => db.from('cofre_senhas').select('id, categoria, titulo, pessoa, endereco, situacao').order('titulo'))]).catch(e => [{ error: e }, null]);
+  if (c.error) return aviso('Não carregou o cofre: ' + (c.error.message || c.error), true);
+  const tinha = !!CONFIG; CONFIG = c.data; LISTA = s || [];
+  // trancado: não redesenha por cima de quem está digitando a senha mestra
+  if (!CHAVE && tinha === !!CONFIG && ($('mSenha') || $('m1'))) return;
+  if (!CHAVE || !$('cfLista')) desenhar(); else desenharLista();
+}
+
+function desenhar() {
+  const cab = `<div class="cab-tela"><div><h1>Cofre de senhas</h1><p class="sub">Logins e senhas de notebooks, e-mails, sistemas e plataformas. Ficam embaralhados com a senha mestra: nem o banco de dados consegue ler.</p></div>
+    <div class="acoes-cab">${CHAVE ? `${CTX.admin ? '<button class="btn fino" id="bAcessos">Quem abriu</button>' : ''}${CTX.pode('cofre_senhas', 'total') ? '<button class="btn fino" id="bTrocar">Trocar senha mestra</button>' : ''}<button class="btn fino" id="bTrancar">🔒 Trancar</button>${PODE ? '<button class="btn primario" id="bNova">+ Nova senha</button>' : ''}` : ''}</div></div>`;
+  if (!CONFIG) {
+    $('conteudo').innerHTML = cab + (PODE ? `<div class="cartao cf-tranca"><h2>Criar a senha mestra</h2>
+      <p class="cf-aviso">Ela embaralha todas as senhas do cofre. <b>Se for esquecida, não tem como recuperar</b>: combine com Paulo, Leila e Kawane e guarde num lugar seguro (não no próprio sistema). Use pelo menos 12 caracteres.</p>
+      <input type="password" id="m1" placeholder="Senha mestra" autocomplete="new-password"><input type="password" id="m2" placeholder="Repita a senha mestra" autocomplete="new-password">
+      <button class="btn primario" id="mOk">Criar cofre</button></div>` : '<div class="cartao vazio">O cofre ainda não foi criado.</div>');
+    if (PODE) $('mOk').onclick = criarCofre;
+    return;
+  }
+  if (!CHAVE) {
+    $('conteudo').innerHTML = cab + `<div class="cartao cf-tranca"><h2>🔒 Cofre trancado</h2><p class="cf-aviso">Digite a senha mestra para abrir. Ele tranca sozinho depois de ${MINUTOS_TRANCA} minutos parado.</p>
+      <input type="password" id="mSenha" placeholder="Senha mestra" autocomplete="off"><button class="btn primario" id="mAbrir">Abrir cofre</button></div>`;
+    const abrir = async () => {
+      const s = $('mSenha').value; if (!s) return;
+      $('mAbrir').disabled = true; $('mAbrir').textContent = 'Conferindo…';
+      try {
+        const k = await derivarChave(s, CONFIG.sal, CONFIG.iteracoes);
+        await decifrar(k, CONFIG.verificador, CONFIG.iv); CHAVE = k; adiarTranca(); desenhar();
+      } catch { aviso('Senha mestra errada', true); $('mAbrir').disabled = false; $('mAbrir').textContent = 'Abrir cofre'; $('mSenha').select(); }
+    };
+    $('mAbrir').onclick = abrir; $('mSenha').onkeydown = e => { if (e.key === 'Enter') abrir(); }; $('mSenha').focus();
+    return;
+  }
+  $('conteudo').innerHTML = cab + `<div class="barra-ferr"><div><label class="chk"><input type="checkbox" id="cInat"${VER_INATIVOS ? ' checked' : ''}> Mostrar inativas</label></div>
+      <div class="ferr"><input id="busca" class="busca" type="search" placeholder="Buscar: título, pessoa ou site…"></div></div>
+    <div class="cartao" id="cfLista"></div>`;
+  $('bTrancar').onclick = trancar;
+  if (PODE) $('bNova').onclick = () => formulario(null);
+  if ($('bTrocar')) $('bTrocar').onclick = trocarMestra;
+  if (CTX.admin) $('bAcessos').onclick = verAcessos;
+  $('cInat').onchange = e => { VER_INATIVOS = e.target.checked; desenharLista(); };
+  ligarBusca($('busca'), desenharLista);
+  $('cfLista').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; const s = LISTA.find(x => x.id === +b.closest('[data-id]').dataset.id);
+    ({ ver: () => verSenha(s), cop: () => copiar(s, 'senha'), ed: () => formulario(s) })[b.dataset.a]?.(); };
+  desenharLista();
+}
+
+function desenharLista() {
+  const b = $('busca')?.value || '';
+  const vis = LISTA.filter(s => (VER_INATIVOS || s.situacao === 'ativo') && (!b || combinaBusca([s.titulo, s.pessoa, s.endereco, CATS[s.categoria]].join(' '), b)));
+  $('cfLista').innerHTML = !vis.length ? `<div class="vazio">${LISTA.length ? 'Nada com essa busca.' : 'Nenhuma senha ainda. Clique em "+ Nova senha".'}</div>`
+    : Object.keys(CATS).map(c => { const g = vis.filter(s => s.categoria === c); return !g.length ? '' : `<div class="cf-grupo">${CATS[c]} · ${g.length}</div>` + g.map(s =>
+      `<div class="cf-linha ${s.situacao}" data-id="${s.id}"><div><b>${esc(s.titulo)}</b>${s.situacao === 'inativo' ? ' <span class="tg neutro">inativa</span>' : ''}
+        <small>${[s.pessoa, s.endereco].filter(Boolean).map(esc).join(' · ') || '&nbsp;'}</small></div>
+        <div><button class="btn fino" data-a="ver">Ver</button><button class="btn fino" data-a="cop" title="Copiar a senha">Copiar senha</button>${PODE ? '<button class="btn fino" data-a="ed">Editar</button>' : ''}</div></div>`).join(''); }).join('');
+}
+
+// Busca a parte embaralhada pelo banco (que registra o acesso) e desembaralha aqui
+async function segredo(s, acao) {
+  const { data, error } = await db.rpc('cofre_abrir', { p_id: s.id, p_acao: acao });
+  if (error || !data?.[0]) { aviso('Não abriu: ' + (error?.message || 'senha não encontrada'), true); return null; }
+  try { return await decifrar(CHAVE, data[0].cifra, data[0].iv); } catch { aviso('Não foi possível abrir esta senha (senha mestra diferente?)', true); return null; }
+}
+async function copiar(s, campo) {
+  const d = await segredo(s, 'copiar_' + campo); if (!d) return;
+  try { await navigator.clipboard.writeText(d[campo] || ''); aviso(`${campo === 'senha' ? 'Senha' : 'Login'} copiado`); }
+  catch { aviso('Não foi possível copiar', true); }
+}
+async function verSenha(s) {
+  const d = await segredo(s, 'ver'); if (!d) return;
+  const m = abrirModal(`<h2>${esc(s.titulo)}</h2><p class="sub" style="margin:0 0 6px">${[CATS[s.categoria], s.pessoa].filter(Boolean).map(esc).join(' · ')}</p>
+    ${s.endereco ? `<p style="margin:0 0 6px">${/^https?:\/\//i.test(s.endereco) ? `<a href="${esc(s.endereco)}" target="_blank" rel="noopener">${esc(s.endereco)} ↗</a>` : esc(s.endereco)}</p>` : ''}
+    <div class="cf-segredo"><span>Login</span><code>${esc(d.login || '—')}</code><button class="btn fino" id="vL">Copiar</button>
+      <span>Senha</span><code id="vS">••••••••</code><span><button class="btn fino" id="vMostrar">Mostrar</button><button class="btn fino" id="vC">Copiar</button></span></div>
+    ${d.obs ? `<div class="cf-obs">${esc(d.obs)}</div>` : ''}
+    <div class="acoes" style="margin-top:14px"><button class="btn" id="vF">Fechar</button></div>`);
+  const q = x => m.querySelector(x);
+  q('#vF').onclick = () => m.remove();
+  q('#vL').onclick = () => copiar(s, 'login'); q('#vC').onclick = () => copiar(s, 'senha');
+  q('#vMostrar').onclick = () => { const v = q('#vS').textContent === '••••••••'; q('#vS').textContent = v ? (d.senha || '—') : '••••••••'; q('#vMostrar').textContent = v ? 'Esconder' : 'Mostrar'; };
+}
+
+async function formulario(s) {
+  const d = s ? await segredo(s, 'editar') : {}; if (!d) return;
+  const m = abrirModal(`<h2>${s ? 'Editar senha' : 'Nova senha'}</h2>
+    <p class="cf-aviso" style="margin:0 0 10px">Categoria, título, pessoa e site aparecem na lista. Login, senha e observações ficam embaralhados.</p>
+    <div class="grade-campos">
+      <div class="campo"><label>Categoria</label><select id="fCat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}"${(s?.categoria || 'sistema') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="campo l3"><label>Título <span class="obrig">*</span></label><input id="fTit" maxlength="200" value="${esc(s?.titulo || '')}" placeholder="Ex.: Notebook da expedição, Painel do Mercado Livre"></div>
+      <div class="campo l2"><label>De quem é o acesso</label><input id="fPes" value="${esc(s?.pessoa || '')}" placeholder="Ex.: Kawane, Expedição, Geral"></div>
+      <div class="campo l2"><label>Site / onde entra</label><input id="fEnd" value="${esc(s?.endereco || '')}" placeholder="https://…"></div>
+      <div class="campo l2"><label>Login / usuário</label><input id="fLog" autocomplete="off" value="${esc(d.login || '')}"></div>
+      <div class="campo l2"><label>Senha</label><div style="display:flex;gap:6px"><input id="fSen" type="password" autocomplete="new-password" style="flex:1" value="${esc(d.senha || '')}">
+        <button class="btn fino" id="fVer" type="button">Mostrar</button><button class="btn fino" id="fGer" type="button" title="Gera uma senha forte">Gerar</button></div></div>
+      <div class="campo l4"><label>Observações (embaralhadas)</label><textarea id="fObs" rows="3" maxlength="2000" placeholder="PIN, perguntas de segurança, quem tem acesso…">${esc(d.obs || '')}</textarea></div>
+      ${s ? `<div class="campo l4"><label class="chk"><input type="checkbox" id="fAtivo"${s.situacao === 'ativo' ? ' checked' : ''}> Ativa (desmarque quando o acesso não for mais usado)</label></div>` : ''}
+    </div>
+    <div class="acoes">${s && CTX.admin ? '<button class="btn" id="fExc" style="margin-right:auto">Excluir</button>' : ''}<button class="btn" id="fN">Cancelar</button><button class="btn primario" id="fOk">Salvar</button></div>`);
+  m.querySelector('.modal').classList.add('form');
+  const q = x => m.querySelector(x);
+  q('#fN').onclick = () => m.remove();
+  q('#fVer').onclick = () => { const p = q('#fSen').type === 'password'; q('#fSen').type = p ? 'text' : 'password'; q('#fVer').textContent = p ? 'Esconder' : 'Mostrar'; };
+  q('#fGer').onclick = () => { q('#fSen').value = gerarSenha(); q('#fSen').type = 'text'; q('#fVer').textContent = 'Esconder'; };
+  if (q('#fExc')) q('#fExc').onclick = async () => {
+    if (!confirm(`Excluir "${s.titulo}" de vez? Não tem volta.`)) return;
+    const { error } = await db.from('cofre_senhas').delete().eq('id', s.id);
+    if (error) return aviso('Não excluiu: ' + error.message, true); m.remove(); aviso('Senha excluída'); carregar();
+  };
+  q('#fOk').onclick = async () => {
+    const titulo = q('#fTit').value.trim(); if (titulo.length < 2) return aviso('Dê um título (ex.: "Notebook da expedição")', true);
+    q('#fOk').disabled = true;
+    const c = await cifrar(CHAVE, { login: q('#fLog').value.trim(), senha: q('#fSen').value, obs: q('#fObs').value.trim() });
+    const dados = { categoria: q('#fCat').value, titulo, pessoa: q('#fPes').value.trim() || null, endereco: q('#fEnd').value.trim() || null, ...c,
+      ...(s ? { situacao: q('#fAtivo').checked ? 'ativo' : 'inativo' } : {}) };
+    const { error } = s ? await db.from('cofre_senhas').update(dados).eq('id', s.id) : await db.from('cofre_senhas').insert(dados);
+    if (error) { q('#fOk').disabled = false; return aviso('Não salvou: ' + error.message, true); }
+    m.remove(); aviso('Senha salva'); carregar();
+  };
+  q('#fTit').focus();
+}
+
+/* ---------- Criar o cofre / trocar a senha mestra ---------- */
+async function novaConfig(senha) {
+  const sal = novoSal(), chave = await derivarChave(senha, sal, ITERACOES);
+  const v = await cifrar(chave, { ok: 'NOX' });
+  return { chave, config: { sal, iteracoes: ITERACOES, verificador: v.cifra, iv: v.iv } };
+}
+const senhaFraca = (a, b) => a.length < 12 ? 'Use pelo menos 12 caracteres' : a !== b ? 'As duas senhas não batem' : '';
+async function criarCofre() {
+  const a = $('m1').value, erro = senhaFraca(a, $('m2').value); if (erro) return aviso(erro, true);
+  $('mOk').disabled = true;
+  const { chave, config } = await novaConfig(a);
+  const { error } = await db.from('cofre_config').insert({ id: 1, ...config });
+  if (error) { $('mOk').disabled = false; return aviso('Não criou: ' + error.message, true); }
+  CHAVE = chave; adiarTranca(); aviso('Cofre criado'); carregar();
+}
+function trocarMestra() {
+  const m = abrirModal(`<h2>Trocar a senha mestra</h2>
+    <p class="cf-aviso" style="margin:0 0 10px">Faça isso quando alguém que sabia a senha mestra sair da empresa. Todas as senhas são re-embaralhadas com a nova. Depois, avise quem continua usando o cofre.</p>
+    <div class="campo"><label>Senha mestra atual</label><input type="password" id="tA" autocomplete="off"></div>
+    <div class="campo"><label>Nova senha mestra (12+ caracteres)</label><input type="password" id="t1" autocomplete="new-password"></div>
+    <div class="campo"><label>Repita a nova</label><input type="password" id="t2" autocomplete="new-password"></div>
+    <div class="acoes"><button class="btn" id="tN">Cancelar</button><button class="btn primario" id="tOk">Trocar</button></div>`);
+  const q = x => m.querySelector(x); q('#tN').onclick = () => m.remove(); q('#tA').focus();
+  q('#tOk').onclick = async () => {
+    const erro = senhaFraca(q('#t1').value, q('#t2').value); if (erro) return aviso(erro, true);
+    q('#tOk').disabled = true; q('#tOk').textContent = 'Trocando…';
+    try {
+      const atual = await derivarChave(q('#tA').value, CONFIG.sal, CONFIG.iteracoes);
+      await decifrar(atual, CONFIG.verificador, CONFIG.iv);
+      const { data: todas, error: e1 } = await db.rpc('cofre_cifras_para_troca'); if (e1) throw e1;
+      const { chave, config } = await novaConfig(q('#t1').value);
+      const itens = []; for (const s of todas) itens.push({ id: s.id, ...(await cifrar(chave, await decifrar(atual, s.cifra, s.iv))) });
+      const { error } = await db.rpc('cofre_trocar_senha_mestra', { p_config: config, p_itens: itens }); if (error) throw error;
+      CHAVE = chave; m.remove(); aviso(`Senha mestra trocada (${itens.length} senha(s) re-embaralhada(s))`); carregar();
+    } catch (e) {
+      q('#tOk').disabled = false; q('#tOk').textContent = 'Trocar';
+      aviso(e?.name === 'OperationError' ? 'Senha mestra atual errada' : 'Não trocou: ' + (e.message || e), true);
+    }
+  };
+}
+
+async function verAcessos() {
+  const { data, error } = await db.from('cofre_acessos').select('*').order('em', { ascending: false }).limit(200);
+  if (error) return aviso('Não carregou: ' + error.message, true);
+  const pessoas = (await db.rpc('recados_pessoas')).data || [], nome = id => pessoas.find(p => p.id === id)?.nome || '—';
+  const ACAO = { ver: 'viu', copiar_login: 'copiou o login', copiar_senha: 'copiou a senha', editar: 'abriu para editar', trocar_mestra: 'trocou a senha mestra' };
+  const m = abrirModal(`<h2>Quem abriu (últimos 200)</h2><div class="tabela-rolagem" style="max-height:60vh"><table><thead><tr><th>Quando</th><th>Quem</th><th>O quê</th><th>Senha</th></tr></thead><tbody>
+    ${(data || []).map(a => `<tr><td>${dataHoraBR(a.em)}</td><td>${esc(nome(a.usuario_id))}</td><td>${ACAO[a.acao]}</td><td>${esc(a.titulo || '')}</td></tr>`).join('') || '<tr><td colspan="4" class="vazio">Ninguém abriu ainda.</td></tr>'}
+    </tbody></table></div><div class="acoes" style="margin-top:12px"><button class="btn" id="aF">Fechar</button></div>`);
+  m.querySelector('.modal').classList.add('form'); m.querySelector('#aF').onclick = () => m.remove();
+}
+</script>
+</body>
+</html>
