@@ -28,6 +28,7 @@
   .ml-inteiro { white-space: pre-wrap; word-break: break-word; font-size: 14.5px; line-height: 1.5; max-height: 55vh; overflow: auto; }
   .ml-resp { margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: #eef1fb; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
   .ml-resp small { display: block; font-size: 11px; color: var(--texto-suave); }
+  .ml-resp.ml-cancel { background: #f4f4f5; }
   .ml-pe { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 6px; font-size: 12px; color: var(--texto-suave); }
   .ml-lado { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
   .ml-lado select { width: auto; padding: 3px 6px; font-size: 12px; }
@@ -125,6 +126,9 @@ let CTX, PESSOAS = [], DADOS = [], APOIOS = [], ANEXOS = [], ABA = 'abertas', FI
 const MINI = {};   // miniaturas das imagens (endereço temporário) já pedidas
 const ABERTOS = new Set();
 const nomePessoa = id => ((PESSOAS.find(p => p.id === id) || {}).nome || 'alguém').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
+// Pedido cancelado por quem pediu (SQL 223): motivo obrigatório, aparece no lugar da situação
+const canceladoHtml = m => m.cancelamento_motivo ? `<div class="ml-resp ml-cancel"><small>Cancelado por quem pediu${m.cancelado_em ? ' · ' + dhm(m.cancelado_em) : ''}</small>${esc(m.cancelamento_motivo)}</div>` : '';
+const sitTxt = m => m.situacao === 'descartada' && m.cancelamento_motivo ? 'Cancelado por quem pediu' : SIT[m.situacao];
 const autorTxt = m => m.origem === 'pendencias' ? 'Pendências (Paulo + Claude)' : nomePessoa(m.autor_id);
 
 async function carregar() {
@@ -201,7 +205,7 @@ function filtrados() {
     const dia = new Date(m.criado_em).toLocaleDateString('sv-SE');
     if (de && dia < de) return false;
     if (ate && dia > ate) return false;
-    if (b && !semAcento([m.texto, m.tela, nomeArea(m.area), autorTxt(m), m.resposta, TIPOS[m.tipo], '#' + m.id, ...anexosDe(m.id).map(a => a.nome)].join(' ').toLowerCase()).includes(b)) return false;
+    if (b && !semAcento([m.texto, m.tela, nomeArea(m.area), autorTxt(m), m.resposta, m.cancelamento_motivo, TIPOS[m.tipo], '#' + m.id, ...anexosDe(m.id).map(a => a.nome)].join(' ').toLowerCase()).includes(b)) return false;
     return true;
   }).sort((x, y) => {
     const o = $('ordem').value;
@@ -235,6 +239,7 @@ function desenhar() {
             : m.restrita ? '<span class="restrito" title="Tem valores da empresa: só o Paulo, a Leila e quem pediu veem">🔒 valores · restrito</span>' : ''}</div>
         <p class="ml-texto" title="Clique para ver o pedido inteiro">${esc(m.texto)}</p>
         ${anexosHtml(m)}
+        ${canceladoHtml(m)}
         ${m.resposta ? `<div class="ml-resp"><small>Resposta</small>${esc(m.resposta)}</div>` : ''}
         <div class="ml-pe"><span>#${m.id} · ${esc(autorTxt(m))} · ${dhm(m.criado_em)}</span>
           ${m.situacao === 'feita' && m.concluida_em ? `<span>· feita em ${dhm(m.concluida_em)}</span>` : ''}
@@ -243,10 +248,11 @@ function desenhar() {
       <div class="ml-lado">
         ${adm ? `<select data-sit title="Situação">${Object.entries(SIT).map(([k, v]) => `<option value="${k}"${k === m.situacao ? ' selected' : ''}>${v}</option>`).join('')}</select>
           <select data-prio title="Prioridade"><option value="">Prioridade…</option>${Object.entries(PRIO).map(([k, v]) => `<option value="${k}"${Number(k) === m.prioridade ? ' selected' : ''}>${v}</option>`).join('')}</select>`
-          : `<span class="st ${m.situacao}">${SIT[m.situacao]}</span>`}
+          : `<span class="st ${m.situacao}">${sitTxt(m)}</span>`}
         <div class="ml-acoes">${adm ? '<button class="btn fino" data-resp>Responder</button>' : ''}
           ${adm || dono ? '<button class="btn fino" data-anexar title="Anexar print, PDF, planilha ou vídeo">📎 Anexar</button>' : ''}
           ${adm || (dono && m.situacao === 'nova') ? '<button class="btn fino" data-editar>Editar</button>' : ''}
+          ${dono && ['nova', 'analise'].includes(m.situacao) ? '<button class="btn fino" data-cancelar title="Desistiu do pedido? Cancele explicando o motivo">Cancelar pedido</button>' : ''}
           ${adm ? '<button class="btn fino" data-apagar title="Apagar de vez (pedido repetido ou feito por engano)">Apagar</button>' : ''}</div>
       </div></div>`;
   }).join('');
@@ -272,9 +278,10 @@ async function apoiar(id) {
 function verPedido(m) {
   const onde = [nomeArea(m.area), m.tela].filter(Boolean).map(esc).join(' › ');
   const f = abrirModal(`<h2>Pedido #${m.id} · ${TIPOS[m.tipo]}</h2>
-    <p class="sub" style="margin:0 0 10px">${onde ? onde + ' · ' : ''}${esc(autorTxt(m))} · ${dhm(m.criado_em)} · ${SIT[m.situacao]}</p>
+    <p class="sub" style="margin:0 0 10px">${onde ? onde + ' · ' : ''}${esc(autorTxt(m))} · ${dhm(m.criado_em)} · ${sitTxt(m)}</p>
     <div class="ml-inteiro">${esc(m.texto)}</div>
     ${anexosHtml(m)}
+    ${canceladoHtml(m)}
     ${m.resposta ? `<div class="ml-resp"><small>Resposta</small>${esc(m.resposta)}</div>` : ''}
     <div class="acoes" style="margin-top:14px"><button class="btn" id="vpF">Fechar</button>${CTX.admin ? '<button class="btn primario" id="vpR">Responder</button>' : ''}</div>`);
   f.querySelector('.modal')?.classList.add('largo');
@@ -285,6 +292,23 @@ function verPedido(m) {
     if (a) abrirAnexo(a.dataset.arq); else if (t) { f.remove(); tirarAnexo(Number(t.dataset.tirar)); }
   });
   miniaturas();
+}
+// Quem pediu desiste do pedido: o motivo é obrigatório e fica visível para todos que veem o pedido
+function cancelarPedido(m) {
+  const f = abrirModal(`<h2>Cancelar pedido #${m.id}</h2>
+    <div class="ml-inteiro sub" style="max-height:20vh;margin-bottom:8px">${esc(m.texto)}</div>
+    <div class="campo"><label>Por que você está cancelando? (obrigatório)</label><textarea id="mlMot" rows="3" maxlength="1000"
+      placeholder="Ex.: Descobri que lançando a falta pela tela Ponto o desconto já sai sozinho."></textarea></div>
+    <div class="acoes"><button class="btn" id="mlN">Voltar</button><button class="btn primario" id="mlOk">Cancelar pedido</button></div>`);
+  f.querySelector('#mlMot').focus(); f.querySelector('#mlN').onclick = () => f.remove();
+  f.querySelector('#mlOk').onclick = async () => {
+    const motivo = f.querySelector('#mlMot').value.trim();
+    if (motivo.length < 10) return aviso('Explique o motivo do cancelamento (pelo menos 10 letras)', true);
+    f.querySelector('#mlOk').disabled = true;
+    const { error } = await db.rpc('melhoria_cancelar', { p_id: m.id, p_motivo: motivo });
+    if (error) { f.querySelector('#mlOk').disabled = false; return aviso('Não cancelou: ' + error.message, true); }
+    f.remove(); aviso(`Pedido #${m.id} cancelado`); carregar();
+  };
 }
 function responder(m) {
   const f = abrirModal(`<h2>Responder pedido #${m.id}</h2>
@@ -402,6 +426,7 @@ function formulario(m) {
     else if (e.target.closest('[data-apoio]')) apoiar(id);
     else if (e.target.closest('[data-resp]')) responder(m);
     else if (e.target.closest('[data-editar]')) formulario(m);
+    else if (e.target.closest('[data-cancelar]')) cancelarPedido(m);
     else if (e.target.closest('[data-apagar]')) { if (confirm(`Apagar o pedido #${id}? Não tem volta.`)) db.from('melhorias').delete().eq('id', id).then(({ error }) => { if (error) aviso('Não apagou: ' + error.message, true); else { aviso('Pedido apagado'); carregar(); } }); }
     // clicar no pedido (fora dos botões e dos campos) abre o texto inteiro numa janela
     else if (!e.target.closest('button, select, input, a, .ml-lado, .ml-anexos') && !getSelection().toString()) verPedido(m);
@@ -414,7 +439,7 @@ function formulario(m) {
   });
   botoesRelatorio('rel', () => ({ arquivo: 'melhorias_ajuste_erp', titulo: 'Melhorias e ajuste ERP',
     colunas: ['Nº', 'Tipo', 'Área', 'Tela', 'Pedido', 'Pedido por', 'Data', 'Situação', 'Prioridade', 'Também precisam', 'Anexos', 'Visibilidade', 'Resposta', 'Feita em'],
-    linhas: filtrados().map(m => [m.id, TIPOS[m.tipo], nomeArea(m.area), m.tela || '', m.texto, autorTxt(m), dhm(m.criado_em), SIT[m.situacao],
+    linhas: filtrados().map(m => [m.id, TIPOS[m.tipo], nomeArea(m.area), m.tela || '', m.texto, autorTxt(m), dhm(m.criado_em), sitTxt(m),
       PRIO[m.prioridade] || '', apoiosDe(m.id).length, anexosDe(m.id).length, m.interna ? 'Interno' : m.restrita ? 'Restrito (valores)' : 'Todos', m.resposta || '', dhm(m.concluida_em)]) }));
   await carregar();   // carregar() global: a tela se atualiza sozinha quando alguém mexe nas melhorias
 })();
