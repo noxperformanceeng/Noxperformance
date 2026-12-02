@@ -191,7 +191,7 @@ function desenharLista() {
   $('#tbF').innerHTML = lista.slice(0, 800).map(x => `<tr data-k="${esc(chave(x))}" class="${foco && x.item_id === foco ? 'destaque' : ''}">
     <td class="tit"><a href="${esc(linkMl(x))}" target="_blank" rel="noopener">${esc(x.titulo || x.item_id)}</a>
       <small>${esc(x.item_id)}${x.sku ? ' · SKU ' + esc(x.sku) : ''}${$('#fConta').value ? '' : ' · ' + esc(x.conta)}${x.situacao_ml !== 'active' ? ' · <b style="color:var(--erro)">pausado no ML</b>' : ''}</small></td>
-    <td><span class="st ${x.status}" title="${esc(DICA_ST[x.status])}">${NOME_ST[x.status]}</span>${x.acompanhar === true && x.logistica !== 'fulfillment' ? ' <span class="tg pc" title="Marcado para acompanhar">acomp.</span>' : ''}${x.acompanhar === false ? ' <span class="tg neutro" title="Não gera aviso">sem aviso</span>' : ''}</td>
+    <td><span class="st ${x.status}" title="${esc(DICA_ST[x.status])}">${NOME_ST[x.status]}</span>${x.acompanhar === true && x.logistica !== 'fulfillment' ? ' <span class="tg pc" title="Marcado para acompanhar">acomp.</span>' : ''}${x.acompanhar === false ? ' <span class="tg neutro" title="Marcado para não repor no Full: não gera aviso">não repor</span>' : ''}</td>
     <td class="num"><b>${N(x.disponivel)}</b>${x.a_caminho ? `<span class="cam" title="Envio registrado, previsto para ${dm(x.envio_previsto)}">+${N(x.a_caminho)} a caminho</span>` : ''}</td>
     <td class="num">${x.estoque_anuncio == null ? '' : N(x.estoque_anuncio)}</td>
     <td class="num">${x.media_semana > 0 ? N(x.media_semana) : '<span style="color:var(--texto-suave)">0</span>'}</td>
@@ -199,7 +199,9 @@ function desenharLista() {
     <td class="num"><b>${x.sugestao_envio || ''}</b></td>
     <td class="num nw">${x.disponivel <= 0 && x.dias_zerado != null ? (x.dias_zerado < 1 ? 'hoje' : `${N(Math.floor(x.dias_zerado))} d`) : ''}</td>
     <td><div class="acoes-lin">${pode ? `<button class="btn fino" type="button" data-a="env">Registrar envio</button>
-      <button class="btn fino discreto" type="button" data-a="acomp" title="${x.acompanhado ? 'Gera aviso quando acabar. Clique para não avisar mais.' : 'Não gera aviso. Clique para acompanhar (avisar quando precisar voltar ao Full).'}">${x.acompanhado && x.acompanhar !== false ? 'Não avisar' : 'Acompanhar'}</button>` : ''}</div></td>
+      <button class="btn fino discreto" type="button" data-a="acomp" title="${!(x.acompanhado && x.acompanhar !== false) ? 'Hoje não gera aviso. Clique para acompanhar: o Caio é avisado quando precisar mandar para o Full.'
+        : x.logistica === 'fulfillment' ? 'Clique se este anúncio não deve mais ser reposto no Full: o sistema para de avisar.' : 'Clique para parar de acompanhar: o sistema para de avisar.'}">${
+        !(x.acompanhado && x.acompanhar !== false) ? 'Acompanhar' : x.logistica === 'fulfillment' ? 'Parar de repor no Full' : 'Parar de acompanhar'}</button>` : ''}</div></td>
   </tr>`).join('') || `<tr><td colspan="9" class="vazio">${aba === 'agir' ? 'Nada para enviar agora. 👍' : 'Nenhum anúncio neste filtro.'}</td></tr>`;
   ligarOrdenacao(corpo, ordem, desenhar);
   $('#tbF').querySelectorAll('button[data-a]').forEach(b => b.onclick = () => {
@@ -238,7 +240,7 @@ async function alternarAcomp(x, b) {
   b.disabled = true;
   const { error } = await db.rpc('ml_full_acompanhar', { p_canal: x.canal_id, p_item: x.item_id, p_variacao: x.variacao_id, p_acompanhar: novo });
   if (error) { b.disabled = false; return aviso(error.message, true); }
-  aviso(novo ? 'Vai avisar quando precisar enviar ao Full' : 'Não vai mais avisar deste anúncio'); carregar();
+  aviso(novo ? 'Acompanhando: vai avisar quando precisar enviar ao Full' : novo === false ? 'Marcado para não repor no Full' : 'Deixou de acompanhar'); carregar();
 }
 
 function desenharEnvios() {
