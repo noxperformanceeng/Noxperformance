@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Documentos da empresa · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612020013">
+</head>
+<body data-modulo="documentos_empresa" data-titulo="Documentos da empresa">
+<main id="conteudo"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/js/supabase.js?v=202612020013"></script>
+<script src="../../assets/js/ui.js?v=202612020013"></script>
+<script src="../../assets/js/auth.js?v=202612020013"></script>
+<script src="../../assets/js/layout.js?v=202612020013"></script>
+<script>
+/* =====================================================================
+   Documentos da empresa (SQL 225): legais, técnicos e regulatórios, com arquivo e validade.
+   - Aviso: todo dia às 7h30 o banco manda recado ao responsável quando faltar "aviso_dias" para vencer,
+     e outro se vencer (documentos_empresa_avisar). Renovar/inativar fecha os recados.
+   - Renovar = cadastrar a versão nova com substitui_id; a anterior vira "substituído" (fica no histórico).
+   - "A providenciar" (pendente): documento que a empresa ainda não tem; a data vira prazo e o aviso funciona igual.
+     "Chegou" abre o formulário para marcar como vigente com a validade e o arquivo.
+   - Arquivos no armazenamento privado 'empresa-documentos' (link temporário para abrir).
+   ===================================================================== */
+const CATS = { juridico: 'Jurídico (pareceres, contratos)', trabalhista: 'Processos trabalhistas', ambiental: 'Licenças ambientais',
+  bombeiro: 'Bombeiros (AVCB / CLCB)', seguranca: 'Segurança do trabalho (PGR, PCMSO, LTCAT, laudos)', nr: 'NRs e equipamentos (NR-13, NR-12, NR-10…)',
+  fispq: 'Fichas de segurança (FISPQ / FDS)', alvara: 'Alvarás e licenças de funcionamento', fiscal: 'Fiscal e societário', outro: 'Outros' };
+const ABAS = [['vigentes', 'Vigentes'], ['pendentes', 'A providenciar'], ['vencer', 'A vencer'], ['vencidos', 'Vencidos'], ['historico', 'Histórico']];
+const SIT = { vigente: 'Vigente (já temos)', pendente: 'A providenciar (ainda não temos)', inativo: 'Inativo (não vale mais)', substituido: 'Substituído (renovado)' };
+const ativo = d => d.situacao === 'vigente' || d.situacao === 'pendente';
+let CTX, PODE = false, DOCS = [], PESSOAS = [], ABA = 'vigentes';
+const $ = id => document.getElementById(id);
+const hojeISO = () => new Date().toLocaleDateString('sv-SE');
+const dBR = d => d ? String(d).slice(0, 10).split('-').reverse().join('/') : '';
+const dias = d => Math.round((new Date(d + 'T12:00') - new Date(hojeISO() + 'T12:00')) / 864e5);
+const nomePessoa = id => PESSOAS.find(p => p.id === id)?.nome || '';
+// situação do prazo: vencido · a vencer (dentro do aviso) · ok · sem validade
+const prazo = d => !ativo(d) || !d.validade ? 'sem' : dias(d.validade) < 0 ? 'vencido' : dias(d.validade) <= d.aviso_dias ? 'vencer' : 'ok';
+
+(async () => {
+  CTX = await iniciarTela(); if (!CTX) return;
+  PODE = CTX.pode('documentos_empresa', 'editar');
+  PESSOAS = (await db.rpc('recados_pessoas')).data || [];
+  $('conteudo').innerHTML = `<div class="cab-tela"><div><h1>Documentos da empresa</h1><p class="sub">Documentos legais, técnicos e regulatórios com o arquivo e a validade. O responsável recebe um recado antes de vencer.</p></div>
+      <div class="acoes-cab">${PODE ? '<button class="btn primario" id="bNovo">+ Novo documento</button>' : ''}</div></div>
+    <div class="abas" id="abas">${ABAS.map(([k, n]) => `<button class="aba${k === ABA ? ' ativa' : ''}" data-aba="${k}">${n} <span id="n_${k}"></span></button>`).join('')}</div>
+    <div class="barra-ferr"><div><select id="fCat"><option value="">Todas as categorias</option>${Object.entries(CATS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+      <div class="ferr"><input id="busca" class="busca" type="search" placeholder="Buscar: documento, emissor, número…"><div id="rel"></div></div></div>
+    <div class="cartao tabela-rolagem"><table><thead><tr><th>Documento</th><th>Categoria</th><th>Emissão</th><th>Validade</th><th>Responsável</th><th>Arquivo</th><th></th></tr></thead>
+      <tbody id="lista"><tr><td colspan="7" class="vazio">Carregando…</td></tr></tbody></table></div>`;
+  if (PODE) $('bNovo').onclick = () => formulario(null);
+  $('abas').onclick = e => { const b = e.target.closest('[data-aba]'); if (!b) return; ABA = b.dataset.aba;
+    $('abas').querySelectorAll('.aba').forEach(x => x.classList.toggle('ativa', x === b)); desenhar(); };
+  $('fCat').onchange = desenhar; ligarBusca($('busca'), desenhar);
+  $('lista').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; const d = DOCS.find(x => x.id === +b.closest('[data-id]').dataset.id);
+    ({ arq: () => abrirArquivo(d.arquivo_caminho), ed: () => formulario(d), ren: () => formulario(d, true), che: () => formulario(d, false, true) })[b.dataset.a]?.(); };
+  botoesRelatorio('rel', () => ({ arquivo: 'documentos_empresa', colunas: ['Documento', 'Categoria', 'Emissor', 'Número', 'Emissão', 'Validade', 'Situação', 'Responsável'],
+    linhas: filtrados().map(d => [d.titulo, CATS[d.categoria], d.emissor || '', d.numero || '', dBR(d.data_emissao), dBR(d.validade), textoPrazo(d), nomePessoa(d.responsavel_id)]) }));
+  await carregar();
+  // veio de um recado de vencimento: abre o documento
+  const ab = +new URLSearchParams(location.search).get('abrir'), d = DOCS.find(x => x.id === ab);
+  if (d) formulario(d);
+})();
+
+async function carregar() {
+  try { DOCS = await buscarTodos(() => db.from('documentos_empresa').select('*').order('validade', { nullsFirst: false }).order('titulo')); }
+  catch (e) { return aviso('Não carregou: ' + (e.message || e), true); }
+  desenhar();
+}
+
+function filtrados() {
+  const b = $('busca').value, c = $('fCat').value;
+  return DOCS.filter(d => (ABA === 'historico' ? !ativo(d) : ABA === 'vigentes' ? d.situacao === 'vigente' : ABA === 'pendentes' ? d.situacao === 'pendente' : ativo(d))
+    && (ABA !== 'vencer' || prazo(d) === 'vencer') && (ABA !== 'vencidos' || prazo(d) === 'vencido')
+    && (!c || d.categoria === c) && (!b || combinaBusca([d.titulo, d.emissor, d.numero, d.observacao, CATS[d.categoria]].join(' '), b)));
+}
+function textoPrazo(d) {
+  if (!ativo(d)) return d.situacao === 'substituido' ? 'Substituído (renovado)' : 'Inativo';
+  const pend = d.situacao === 'pendente';
+  if (!d.validade) return pend ? 'A providenciar' : 'Não vence';
+  const n = dias(d.validade);
+  if (pend) return n < 0 ? `A providenciar · prazo passou há ${-n} dia(s)` : `A providenciar · prazo em ${n} dia(s)`;
+  return n < 0 ? `Vencido há ${-n} dia(s)` : n === 0 ? 'Vence hoje' : `Vence em ${n} dia(s)`;
+}
+
+function desenhar() {
+  const at = DOCS.filter(ativo);
+  const cont = { vigentes: at.filter(d => d.situacao === 'vigente').length, pendentes: at.filter(d => d.situacao === 'pendente').length,
+    vencer: at.filter(d => prazo(d) === 'vencer').length, vencidos: at.filter(d => prazo(d) === 'vencido').length, historico: DOCS.length - at.length };
+  ABAS.forEach(([k]) => { const el = $('n_' + k); if (el) el.innerHTML = cont[k] ? `<b${(k === 'vencidos' || k === 'vencer') ? ` style="color:${k === 'vencidos' ? 'var(--erro)' : '#b45309'}"` : ''}>${cont[k]}</b>` : ''; });
+  const ls = filtrados();
+  $('lista').innerHTML = ls.length ? ls.map(d => { const p = prazo(d);
+    return `<tr data-id="${d.id}"><td class="forte">${esc(d.titulo)}<small class="sub2">${[d.emissor, d.numero && 'nº ' + d.numero].filter(Boolean).map(esc).join(' · ')}</small></td>
+      <td>${esc(CATS[d.categoria])}</td><td>${dBR(d.data_emissao)}</td>
+      <td>${d.validade ? dBR(d.validade) : '—'}<small class="sub2"><span class="tg ${p === 'vencido' ? 'erro' : p === 'vencer' ? 'alerta' : d.situacao === 'pendente' ? 'pc' : p === 'ok' ? 'ok' : 'neutro'}">${textoPrazo(d)}</span></small></td>
+      <td>${esc(nomePessoa(d.responsavel_id))}</td>
+      <td>${d.arquivo_caminho ? `<button class="btn fino" data-a="arq" title="${esc(d.arquivo_nome || '')}">📄 Abrir</button>` : '<span class="sub">sem arquivo</span>'}</td>
+      <td style="white-space:nowrap">${PODE ? `<button class="btn fino" data-a="ed">Editar</button>${d.situacao === 'vigente' ? '<button class="btn fino" data-a="ren" title="Chegou a versão nova: cadastre aqui (a atual vai para o histórico)">Renovar</button>'
+        : d.situacao === 'pendente' ? '<button class="btn fino" data-a="che" title="O documento chegou: informe a validade e anexe o arquivo">Chegou</button>' : ''}` : ''}</td></tr>`; }).join('')
+    : `<tr><td colspan="7" class="vazio">${DOCS.length ? 'Nada nesta aba com esses filtros.' : 'Nenhum documento ainda. Clique em "+ Novo documento".'}</td></tr>`;
+}
+
+async function abrirArquivo(caminho) {
+  const { data, error } = await db.storage.from('empresa-documentos').createSignedUrl(caminho, 300);
+  if (error) return aviso('Não abriu o arquivo: ' + error.message, true);
+  window.open(data.signedUrl, '_blank', 'noopener');
+}
+
+// d = documento a editar; renovar = cadastrar a versão nova (a atual vira "substituído")
+// chegou = documento "a providenciar" que chegou: abre a edição já como vigente
+function formulario(d, renovar = false, chegou = false) {
+  const novo = !d || renovar, base = d || {};
+  if (!PODE) { if (d?.arquivo_caminho) abrirArquivo(d.arquivo_caminho); return; }
+  const m = abrirModal(`<h2>${renovar ? 'Renovar: ' + esc(base.titulo) : chegou ? 'Chegou: ' + esc(base.titulo) : d ? 'Editar documento' : 'Novo documento'}</h2>
+    ${!d ? '<p class="sub" style="margin:0 0 10px">Serve para qualquer documento, inclusive um que a empresa ainda não tem: escolha "A providenciar" e, se quiser, um prazo.</p>' : ''}
+    ${renovar ? '<p class="cf-aviso sub" style="margin:0 0 10px">Cadastre a versão nova (nova validade e o arquivo novo). A atual vai para o Histórico e os avisos dela se fecham.</p>' : ''}
+    <div class="grade-campos">
+      <div class="campo l2"><label>Categoria</label><select id="dCat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}"${(base.categoria || 'outro') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="campo l2"><label>Documento <span class="obrig">*</span></label><input id="dTit" maxlength="200" value="${esc(base.titulo || '')}" placeholder="Ex.: AVCB do galpão, Licença de operação CETESB"></div>
+      <div class="campo l2"><label>Quem emitiu</label><input id="dEmi" value="${esc(base.emissor || '')}" placeholder="Órgão, empresa ou escritório"></div>
+      <div class="campo l2"><label>Número</label><input id="dNum" value="${esc(renovar ? '' : base.numero || '')}" placeholder="Nº do documento ou do processo"></div>
+      <div class="campo"><label>Emissão</label><input type="date" id="dEmis" value="${renovar || chegou ? hojeISO() : base.data_emissao || ''}"></div>
+      <div class="campo l2"><label>Situação</label><select id="dSit"${base.situacao === 'substituido' ? ' disabled' : ''}>${Object.entries(SIT).filter(([k]) => k !== 'substituido' || base.situacao === 'substituido')
+        .filter(([k]) => d && !renovar || k === 'vigente' || k === 'pendente')
+        .map(([k, v]) => `<option value="${k}"${(renovar || chegou ? 'vigente' : base.situacao || 'vigente') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="campo"><label id="dValRot">Validade</label><input type="date" id="dVal" value="${renovar || chegou ? '' : base.validade || ''}"><small class="sub" id="dValDica"></small></div>
+      <div class="campo"><label>Avisar com quantos dias</label><input type="number" id="dAvi" min="0" max="365" value="${base.aviso_dias ?? 60}"></div>
+      <div class="campo"><label>Responsável (recebe o aviso)</label><select id="dResp"><option value="">Eu mesmo</option>${PESSOAS.map(p => `<option value="${p.id}"${p.id === base.responsavel_id ? ' selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></div>
+      <div class="campo l4"><label>Arquivo ${base.arquivo_nome && !renovar ? `<small class="sub">(atual: ${esc(base.arquivo_nome)} · escolha outro só para trocar)</small>` : '(PDF, foto…)'}</label><input type="file" id="dArq" accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.xls,.xlsx"></div>
+      <div class="campo l4"><label>Observações</label><textarea id="dObs" rows="2" maxlength="2000">${esc(renovar ? '' : base.observacao || '')}</textarea></div>
+    </div>
+    <div class="acoes">${d && !renovar && CTX.admin ? '<button class="btn" id="dExc" style="margin-right:auto">Excluir</button>' : ''}<button class="btn" id="dN">Cancelar</button><button class="btn primario" id="dOk">Salvar</button></div>`);
+  m.querySelector('.modal').classList.add('form');
+  const q = x => m.querySelector(x);
+  q('#dN').onclick = () => m.remove();
+  // "a providenciar": a data é o prazo para conseguir o documento
+  const rotulo = () => { const p = q('#dSit').value === 'pendente';
+    q('#dValRot').textContent = p ? 'Prazo para providenciar' : 'Validade / próximo prazo';
+    q('#dValDica').textContent = p ? 'Vazio = sem prazo' : 'Vazio = não vence'; };
+  q('#dSit').onchange = rotulo; rotulo();
+  if (q('#dExc')) q('#dExc').onclick = async () => {
+    if (!confirm(`Excluir "${d.titulo}" de vez? Não tem volta (prefira marcar como inativo).`)) return;
+    const { error } = await db.from('documentos_empresa').delete().eq('id', d.id);
+    if (error) return aviso('Não excluiu: ' + error.message, true);
+    if (d.arquivo_caminho) await db.storage.from('empresa-documentos').remove([d.arquivo_caminho]);
+    m.remove(); aviso('Documento excluído'); carregar();
+  };
+  q('#dOk').onclick = async () => {
+    const titulo = q('#dTit').value.trim(); if (titulo.length < 2) return aviso('Informe o documento', true);
+    const avi = Math.min(365, Math.max(0, parseInt(q('#dAvi').value, 10) || 0));
+    const dados = { categoria: q('#dCat').value, titulo, emissor: q('#dEmi').value.trim() || null, numero: q('#dNum').value.trim() || null,
+      data_emissao: q('#dEmis').value || null, validade: q('#dVal').value || null, aviso_dias: avi, responsavel_id: q('#dResp').value || CTX.usuario.id,
+      observacao: q('#dObs').value.trim() || null };
+    if (base.situacao !== 'substituido' || renovar) dados.situacao = q('#dSit').value;
+    if (renovar) { dados.substitui_id = d.id; dados.responsavel_id ||= d.responsavel_id; }
+    q('#dOk').disabled = true; q('#dOk').textContent = 'Salvando…';
+    const arq = q('#dArq').files[0];
+    if (arq) {
+      const caminho = `${crypto.randomUUID()}/${arq.name.replace(/[^\w.\-]+/g, '_')}`;
+      const up = await db.storage.from('empresa-documentos').upload(caminho, arq, { contentType: arq.type || undefined });
+      if (up.error) { q('#dOk').disabled = false; q('#dOk').textContent = 'Salvar'; return aviso('Não enviou o arquivo: ' + up.error.message, true); }
+      Object.assign(dados, { arquivo_caminho: caminho, arquivo_nome: arq.name });
+    }
+    const { error } = novo ? await db.from('documentos_empresa').insert(dados) : await db.from('documentos_empresa').update(dados).eq('id', d.id);
+    if (error) { q('#dOk').disabled = false; q('#dOk').textContent = 'Salvar'; return aviso('Não salvou: ' + error.message, true); }
+    // trocou o arquivo numa edição: apaga o antigo (só o administrador consegue; senão fica guardado)
+    if (arq && d && !renovar && d.arquivo_caminho && CTX.admin) await db.storage.from('empresa-documentos').remove([d.arquivo_caminho]);
+    m.remove(); aviso(renovar ? 'Documento renovado' : 'Documento salvo'); carregar();
+  };
+  q('#dTit').focus();
+}
+</script>
+</body>
+</html>
