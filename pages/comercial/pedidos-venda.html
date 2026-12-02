@@ -6,7 +6,7 @@
 <title>Pedidos de venda · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612020013">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612020033">
 <style>
   .tot-ped { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; margin-top: 8px; }
   .tot-ped b { font-variant-numeric: tabular-nums; }
@@ -17,11 +17,11 @@
 <body data-modulo="pedidos" data-titulo="Pedidos de venda" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612020013"></script>
-<script src="../../assets/js/ui.js?v=202612020013"></script>
-<script src="../../assets/js/auth.js?v=202612020013"></script>
-<script src="../../assets/js/layout.js?v=202612020013"></script>
-<script src="../../assets/js/cadastro.js?v=202612020013"></script>
+<script src="../../assets/js/supabase.js?v=202612020033"></script>
+<script src="../../assets/js/ui.js?v=202612020033"></script>
+<script src="../../assets/js/auth.js?v=202612020033"></script>
+<script src="../../assets/js/layout.js?v=202612020033"></script>
+<script src="../../assets/js/cadastro.js?v=202612020033"></script>
 <script>
 /* =====================================================================
    Pedidos de venda — uma lista só para marketplace e distribuidores
@@ -35,6 +35,8 @@
    - Preço: o cadastro não tem preço de venda; ao escolher o produto, sugere o último preço cobrado do cliente
      (ou o último praticado com distribuidor/venda direta).
    - NF: número, série e chave ficam no pedido (emissão pelo sistema ainda em implantação).
+   - Condição "Múltiplas": o pagamento é dividido em partes (ex.: entrada para produzir + restante na retirada),
+     cada uma com valor, forma e vencimento; "Gerar títulos" cria um título por parte (SQL 227).
    ===================================================================== */
 const SIT = [{ v: 'orcamento', n: 'Orçamento' }, { v: 'aberto', n: 'Aberto' }, { v: 'faturado', n: 'Faturado (NF)' }, { v: 'enviado', n: 'Enviado' },
   { v: 'entregue', n: 'Entregue' }, { v: 'devolvido', n: 'Devolvido' }, { v: 'cancelado', n: 'Cancelado' }];
@@ -104,6 +106,10 @@ function recalcular() {
   const enc = lerEncargos().reduce((s, x) => s + x.valor, 0);
   modalAtual.querySelector('#totPed').innerHTML = `<span>Produtos <b>${reais(prodT)}</b></span><span>Total do pedido <b>${reais(total)}</b></span>
     <span>Tarifas/encargos <b class="${enc ? 'valor-neg' : ''}">${enc ? '− ' + reais(enc) : reais(0)}</b></span><span>Líquido a receber <b>${reais(total - enc)}</b></span>`;
+  modalAtual.__liquido = Math.round((total - enc) * 100) / 100;
+  const sp = modalAtual.querySelector('#somaPag');
+  if (sp) { const soma = lerPagtos().reduce((s, x) => s + x.valor, 0), dif = Math.round((modalAtual.__liquido - soma) * 100) / 100;
+    sp.innerHTML = `Soma das partes <b>${reais(soma)}</b> de ${reais(modalAtual.__liquido)}` + (Math.abs(dif) >= 0.01 ? ` <span class="valor-neg">· ${dif > 0 ? 'faltam' : 'sobram'} ${reais(Math.abs(dif))}</span>` : ' ✓'); }
 }
 
 /* Estoque do produto no item: físico, reservado (pedidos confirmados ainda não expedidos) e disponível.
@@ -145,6 +151,49 @@ function dicaPreco(tr) {
   return p;
 }
 
+/* ---------- Pagamento em partes (condição "Múltiplas"): ex.: entrada para produzir + restante na retirada ---------- */
+const condMult = id => !!CONDS.find(c => c.id === Number(id))?.multiplas;
+const hojeISO = () => new Date().toLocaleDateString('sv-SE');
+const linhaPag = (x = {}) => `<tr><td><input data-k="descricao" value="${esc(x.descricao || '')}" placeholder="ENTRADA, RESTANTE NA RETIRADA…"></td>
+  <td style="width:130px"><input data-k="valor" inputmode="decimal" data-moeda value="${x.valor ? num2(x.valor) : ''}" placeholder="0,00"></td>
+  <td style="width:190px"><select data-k="forma_pagamento_id" data-simples><option value="">— forma —</option>${FORMAS.map(f => `<option value="${f.id}"${f.id === x.forma_pagamento_id ? ' selected' : ''}>${esc(f.nome)}</option>`).join('')}</select></td>
+  <td style="width:150px"><input type="date" data-k="vencimento" value="${esc(x.vencimento || '')}"></td>
+  <td style="width:28px"><button type="button" class="rm" title="Remover">×</button></td></tr>`;
+function lerPagtos() {
+  return [...(modalAtual?.querySelectorAll('#pagtos tbody tr') || [])].map(tr => ({ descricao: tr.querySelector('[data-k=descricao]').value.trim().toUpperCase() || null,
+    valor: lerNumero(tr.querySelector('[data-k=valor]').value) || 0, forma_pagamento_id: Number(tr.querySelector('[data-k=forma_pagamento_id]').value) || null,
+    vencimento: tr.querySelector('[data-k=vencimento]').value || null })).filter(x => x.valor || x.descricao || x.vencimento);
+}
+function montarPagtos(m, r, pode) {
+  const fCond = m.querySelector('#f_condicao_pagamento_id'); if (!fCond) return;
+  const travado = (ex.titulos[r.id] || []).some(t => t.situacao !== 'cancelado'), fForma = m.querySelector('#f_forma_pagamento_id');
+  const ini = r.pagamentos?.length ? r.pagamentos : [{ descricao: 'ENTRADA', vencimento: hojeISO(), forma_pagamento_id: Number(fForma?.value) || null }, { descricao: 'RESTANTE NA RETIRADA', forma_pagamento_id: Number(fForma?.value) || null }];
+  const box = document.createElement('div'); box.className = 'campo l4 sub-ed'; box.id = 'pagtos';
+  box.innerHTML = `<label>Partes do pagamento</label>
+    <table><thead><tr><th>Parte</th><th>Valor (R$)</th><th>Forma</th><th>Vencimento</th><th></th></tr></thead><tbody>${ini.map(linhaPag).join('')}</tbody></table>
+    ${pode && !travado ? '<button type="button" class="btn fino" id="addPag" style="margin-top:6px">+ Parte</button>' : ''}
+    <div class="soma" id="somaPag"></div>
+    <div class="soma">${travado ? 'Títulos já gerados: ajustes de valor ou data são feitos no Contas a receber.' : 'Cada parte vira um título a receber. Ao digitar uma parte, a última completa o restante.'}</div>`;
+  fCond.closest('.campo').insertAdjacentElement('afterend', box);
+  if (pode && !travado) {
+    box.querySelector('#addPag').onclick = () => { box.querySelector('tbody').insertAdjacentHTML('beforeend', linhaPag({ forma_pagamento_id: Number(fForma?.value) || null })); recalcular(); };
+    box.addEventListener('click', e => { if (e.target.classList.contains('rm')) { e.target.closest('tr').remove(); recalcular(); } });
+    box.addEventListener('input', e => {
+      if (e.target.dataset.k === 'valor') {   // a última parte fecha o restante do líquido
+        const trs = [...box.querySelectorAll('tbody tr')], ult = trs[trs.length - 1];
+        if (trs.length > 1 && e.target.closest('tr') !== ult) {
+          const outras = trs.slice(0, -1).reduce((s, tr) => s + (lerNumero(tr.querySelector('[data-k=valor]').value) || 0), 0);
+          const resto = Math.round(((m.__liquido || 0) - outras) * 100) / 100, u = ult.querySelector('[data-k=valor]');
+          u.value = resto > 0 ? num2(resto) : ''; formatarCampoMoeda?.(u);
+        }
+      }
+      recalcular();
+    });
+  } else box.querySelectorAll('input, select').forEach(i => i.disabled = true);
+  const mostrar = () => { box.hidden = !condMult(fCond.value); recalcular(); };
+  fCond.addEventListener('change', mostrar); mostrar();
+}
+
 /* ---------- PDF do orçamento / pedido (para mandar ao cliente) ---------- */
 function carregarScript(src) { return new Promise((ok, err) => { if (document.querySelector(`script[src="${src}"]`)) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = err; document.head.appendChild(s); }); }
 const numeroVenda = r => (r.situacao === 'orcamento' ? 'ORC-' : 'PV-') + String(r.id).padStart(6, '0');
@@ -184,7 +233,12 @@ async function gerarPdfVenda(r) {
   if (Number(r.outras_receitas)) tot.push(['Outros', reais(r.outras_receitas)]); tot.push(['TOTAL', reais(r.valor_total)]);
   doc.autoTable({ startY: y, body: tot, theme: 'plain', margin: { left: 130 }, styles: { fontSize: 9, cellPadding: 1 }, columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } } });
   y = doc.lastAutoTable.finalY + 6;
-  doc.setFontSize(9); doc.text(`Condição de pagamento: ${cond || 'a combinar'}${forma ? '    Forma: ' + forma : ''}`, 14, y); y += 6;
+  doc.setFontSize(9);
+  if (r.pagamentos?.length) {
+    doc.text('Pagamento:', 14, y); y += 5;
+    r.pagamentos.forEach(x => { doc.text(`• ${x.descricao || 'PARTE'}: ${reais(x.valor)}${FORMAS.find(f => f.id === x.forma_pagamento_id) ? ' · ' + FORMAS.find(f => f.id === x.forma_pagamento_id).nome : ''}${x.vencimento ? ' · vencimento ' + dataCurta(x.vencimento) : ''}`, 16, y); y += 5; });
+    y += 1;
+  } else { doc.text(`Condição de pagamento: ${cond || 'a combinar'}${forma ? '    Forma: ' + forma : ''}`, 14, y); y += 6; }
   if (r.observacoes) { doc.setFont('helvetica', 'bold'); doc.text('Observações', 14, y); doc.setFont('helvetica', 'normal'); const t = doc.splitTextToSize(r.observacoes, 180); doc.text(t, 14, y + 5); y += 7 + t.length * 4; }
   if (orc) { doc.text('Preços válidos por 7 dias. Prazo de entrega a confirmar no fechamento do pedido.', 14, y); y += 6; }
   doc.setFontSize(8); doc.setTextColor(110); doc.text(`Vendedor: ${ctxPV()?.usuario?.nome || ''}`, 14, y + 2);
@@ -315,7 +369,7 @@ function abrirFaturar(ids, titulo, valor, condicao, soNF, mAnterior) {
       <div class="campo l1"><label>Emissão</label><input type="date" id="fData" value="${new Date().toLocaleDateString('sv-SE')}"></div>
       <div class="campo l4"><label>Chave de acesso</label><input id="fChave" inputmode="numeric" data-livre></div>
     </div>
-    ${soNF ? '' : `<div class="campo" style="max-width:320px"><label>Condição de pagamento</label><select id="fCond" data-simples>${CONDS.map(c => `<option value="${c.id}"${c.id === condicao ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></div>`}
+    ${soNF ? '' : `<div class="campo" style="max-width:320px"><label>Condição de pagamento</label><select id="fCond" data-simples>${CONDS.filter(c => !c.multiplas).map(c => `<option value="${c.id}"${c.id === condicao ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></div>`}
     <div class="acoes"><button class="btn" id="fN">Cancelar</button><button class="btn primario" id="fS">${soNF ? 'Registrar NF' : 'Faturar'}</button></div>`);
   const nfBox = m.querySelector('#fNF');
   m.querySelectorAll('[name=fComo]').forEach(x => x.onchange = () => nfBox.hidden = m.querySelector('[name=fComo]:checked').value === 'sem');
@@ -384,7 +438,7 @@ const cfg = {
     { id: 'desconto', label: 'Desconto no pedido (R$)', tipo: 'moeda', secao: 'Valores e pagamento' },
     { id: 'frete_cliente', label: 'Frete cobrado do cliente (R$)', tipo: 'moeda' },
     { id: 'outras_receitas', label: 'Outras receitas (R$)', tipo: 'moeda' },
-    { id: 'condicao_pagamento_id', label: 'Condição de pagamento', tipo: 'select', opcoes: () => CONDS.map(c => ({ v: c.id, n: c.nome })), ajuda: 'Distribuidor: gera as parcelas.' },
+    { id: 'condicao_pagamento_id', label: 'Condição de pagamento', tipo: 'select', opcoes: () => CONDS.map(c => ({ v: c.id, n: c.nome })), ajuda: 'Distribuidor: gera as parcelas. "Múltiplas": entrada + restante (ex.: na retirada), cada parte com valor, forma e vencimento.' },
     { id: 'forma_pagamento_id', label: 'Forma de pagamento', tipo: 'select', opcoes: () => FORMAS.map(f => ({ v: f.id, n: f.nome })) },
     { id: 'data_prev_recebimento', label: 'Previsão de liberação', tipo: 'data', ajuda: 'Marketplace: data prevista do repasse.' },
     { id: 'entrega_parcial', label: 'Entrega parcial', tipo: 'bool', textoBool: 'Habilitar entrega parcial', col: 2, secao: 'Envio e rastreio',
@@ -415,7 +469,7 @@ const cfg = {
       buscarTodos(() => db.from('produtos').select('id, codigo, descricao, tipo, situacao, aprovacao, unidade, controla_estoque').in('tipo', ['acabado', 'kit', 'semiacabado', 'componente']).order('descricao')),
       buscarTodos(() => db.from('categorias_financeiras').select('id, codigo, nome').eq('aceita_lancamento', true).eq('situacao', 'ativo').eq('aprovacao', 'aprovado').order('codigo')),
       buscarTodos(() => db.from('encargos_tipos').select('*').order('nome')),
-      buscarTodos(() => db.from('condicoes_pagamento').select('id, nome, dias, situacao').eq('situacao', 'ativo').order('nome')),
+      buscarTodos(() => db.from('condicoes_pagamento').select('id, nome, dias, situacao, multiplas').eq('situacao', 'ativo').order('nome')),
       buscarTodos(() => db.from('formas_pagamento').select('id, nome, situacao').eq('situacao', 'ativo').order('nome')),
       buscarTodos(() => db.from('pedidos_venda_itens').select('*').order('id')),
       buscarTodos(() => db.from('pedidos_venda_encargos').select('*').order('id')),
@@ -504,6 +558,7 @@ const cfg = {
       ['desconto', 'frete_cliente', 'outras_receitas'].forEach(id => m.querySelector('#f_' + id)?.addEventListener('input', recalcular));
       fCanal.addEventListener('change', aplicarCanal);
     } else box.querySelectorAll('input, select').forEach(i => i.disabled = true);
+    montarPagtos(m, r, pode);
     aplicarCanal(); recalcular();
     m.__pedidoId = r.id || null;
     if (fTipo?.value !== 'marketplace') m.querySelectorAll('#itens tbody tr').forEach(dicaPreco);
@@ -534,6 +589,7 @@ const cfg = {
     const fEmp = modalAtual.querySelector('#f_empresa_id'); if (fEmp?.disabled) d.empresa_id = Number(fEmp.value);
     ['desconto', 'frete_cliente', 'outras_receitas'].forEach(k => d[k] = d[k] || 0);
     if (r.situacao === 'cancelado') delete d.situacao;
+    d.pagamentos = condMult(d.condicao_pagamento_id) ? lerPagtos() : null;
   },
   validar: d => {
     const itens = lerItens(), encs = lerEncargos(), c = canal(d.canal_id);
@@ -544,6 +600,12 @@ const cfg = {
     if (c?.empresa_id && c.empresa_id !== d.empresa_id) return 'Este canal é de outra empresa';
     if (d.tipo !== 'marketplace' && !d.cliente_id) return 'Escolha o cliente (cadastre em Clientes se for novo)';
     if (d.tipo === 'marketplace' && !d.numero_externo) return 'Informe o nº da venda na plataforma (é o que liga o extrato)';
+    if (d.pagamentos) {
+      if (d.pagamentos.length < 2) return 'Condição Múltiplas: informe pelo menos 2 partes (ex.: entrada e restante)';
+      if (d.pagamentos.some(x => !(x.valor > 0) || !x.forma_pagamento_id || !x.vencimento)) return 'Cada parte do pagamento precisa de valor, forma e vencimento';
+      const soma = d.pagamentos.reduce((s, x) => s + x.valor, 0);
+      if (Math.abs(soma - (modalAtual.__liquido || 0)) >= 0.01) return `A soma das partes (${reais(soma)}) precisa fechar o líquido do pedido (${reais(modalAtual.__liquido)})`;
+    }
     return null;
   },
   async salvar(dados, r, m, novo) {
