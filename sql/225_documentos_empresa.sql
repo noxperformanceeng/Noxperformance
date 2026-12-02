@@ -8,6 +8,8 @@
 --    o responsável recebe um recado ("vence em dd/mm"); se vencer sem renovar, recebe outro ("VENCEU").
 --    Renovou (cadastrou a versão nova pelo botão Renovar) ou inativou → os recados se fecham sozinhos.
 --  · A versão antiga fica no histórico ("substituído"), com o arquivo dela.
+--  · Documento que a empresa ainda não tem (ou vai precisar) entra como "A providenciar", com prazo opcional:
+--    o aviso funciona igual ("Providenciar até dd/mm"); quando chegar, marca como vigente e anexa o arquivo.
 --  · Módulo no grupo "config" (não dá acesso à folha). Nada existente muda.
 -- =====================================================================
 
@@ -24,18 +26,18 @@ create table if not exists public.documentos_empresa (
   emissor         text,                                                            -- órgão / empresa / escritório
   numero          text,                                                            -- nº do documento / processo
   data_emissao    date,
-  validade        date,                                                            -- vazio = não vence
+  validade        date,                                                            -- vazio = não vence (a providenciar: prazo)
   aviso_dias      int not null default 60 check (aviso_dias between 0 and 365),
   responsavel_id  uuid references public.usuarios(id),                             -- quem recebe o aviso
   arquivo_caminho text,                                                            -- no armazenamento 'empresa-documentos'
   arquivo_nome    text,
   observacao      text,
-  situacao        text not null default 'vigente' check (situacao in ('vigente','substituido','inativo')),
+  situacao        text not null default 'vigente' check (situacao in ('vigente','pendente','substituido','inativo')),
   substitui_id    bigint references public.documentos_empresa(id),                 -- versão anterior (renovação)
   criado_em timestamptz not null default now(), criado_por uuid references public.usuarios(id),
   atualizado_em timestamptz not null default now(), atualizado_por uuid references public.usuarios(id)
 );
-create index if not exists documentos_empresa_validade_idx on public.documentos_empresa (validade) where situacao = 'vigente';
+create index if not exists documentos_empresa_validade_idx on public.documentos_empresa (validade) where situacao in ('vigente','pendente');
 
 create or replace trigger carimbo before insert or update on public.documentos_empresa for each row execute function public.carimbo_cadastro();
 create or replace trigger nivel_acesso before insert or update or delete on public.documentos_empresa for each row execute function public.nivel_cadastro('documentos_empresa');
@@ -55,11 +57,13 @@ end $$;
 create or replace function public.documentos_empresa_fechar_avisos()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  if tg_op = 'DELETE' or new.situacao <> 'vigente' or new.validade is distinct from old.validade then
+  if tg_op = 'DELETE' or new.situacao is distinct from old.situacao or new.validade is distinct from old.validade then
     update public.recados set feito_em = now(),
            resposta = coalesce(resposta, case when tg_op = 'DELETE' then 'Documento excluído'
                                               when new.situacao = 'substituido' then 'Documento renovado'
-                                              when new.situacao = 'inativo' then 'Documento inativado' else 'Validade alterada' end)
+                                              when new.situacao = 'inativo' then 'Documento inativado'
+                                              when old.situacao = 'pendente' and new.situacao = 'vigente' then 'Documento providenciado'
+                                              else 'Validade alterada' end)
      where link like 'pages/rh/documentos-empresa.html?abrir=' || old.id || '&%' and feito_em is null;
   end if;
   return null;
@@ -133,17 +137,24 @@ begin
   select id into v_de from public.usuarios where ativo and perfil_id = 'admin' order by criado_em limit 1;
   if v_de is null then return 0; end if;
   for d in select * from public.documentos_empresa
-            where situacao = 'vigente' and validade is not null and current_date >= validade - aviso_dias loop
-    -- o link leva a validade: mudou a validade, o aviso volta a valer para a data nova
+            where situacao in ('vigente', 'pendente') and validade is not null and current_date >= validade - aviso_dias loop
+    -- o link leva a validade (e se é "a providenciar"): mudou, o aviso volta a valer para a data nova
     v_link := 'pages/rh/documentos-empresa.html?abrir=' || d.id || '&validade=' || d.validade
+              || case when d.situacao = 'pendente' then '&providenciar=1' else '' end
               || case when current_date > d.validade then '&vencido=1' else '' end;
     if exists (select 1 from public.recados where link = v_link) then continue; end if;
     -- venceu: o recado "vai vencer" dá lugar ao "VENCEU"
     if current_date > d.validade then
       update public.recados set feito_em = now(), resposta = coalesce(resposta, 'Venceu sem renovar (novo aviso enviado)')
-       where link = 'pages/rh/documentos-empresa.html?abrir=' || d.id || '&validade=' || d.validade and feito_em is null;
+       where link = 'pages/rh/documentos-empresa.html?abrir=' || d.id || '&validade=' || d.validade
+                    || case when d.situacao = 'pendente' then '&providenciar=1' else '' end and feito_em is null;
     end if;
-    v_txt := case when current_date > d.validade
+    v_txt := case when d.situacao = 'pendente' and current_date > d.validade
+                  then 'PRAZO PASSOU (' || to_char(d.validade, 'DD/MM/YYYY') || ') para providenciar: ' || d.titulo || '. Quando chegar, marque como vigente e anexe o arquivo.'
+                  when d.situacao = 'pendente'
+                  then 'Providenciar até ' || to_char(d.validade, 'DD/MM/YYYY') || ' (faltam ' || (d.validade - current_date) || ' dias): ' || d.titulo
+                       || '. Quando chegar, marque como vigente e anexe o arquivo.'
+                  when current_date > d.validade
                   then 'VENCEU em ' || to_char(d.validade, 'DD/MM/YYYY') || ': ' || d.titulo || '. Providencie a renovação e cadastre a versão nova pelo botão "Renovar".'
                   else 'Vence em ' || to_char(d.validade, 'DD/MM/YYYY') || ' (faltam ' || (d.validade - current_date) || ' dias): ' || d.titulo
                        || '. Providencie a renovação; quando chegar, cadastre pelo botão "Renovar".' end;
