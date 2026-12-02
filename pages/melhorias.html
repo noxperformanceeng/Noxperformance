@@ -24,6 +24,8 @@
   .ml-texto { margin: 4px 0 0; font-size: 14px; line-height: 1.45; white-space: pre-wrap; word-break: break-word;
     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
   .ml-item.aberto .ml-texto { -webkit-line-clamp: unset; display: block; }
+  .ml-item > div:not(.ml-lado) { cursor: pointer; }
+  .ml-inteiro { white-space: pre-wrap; word-break: break-word; font-size: 14.5px; line-height: 1.5; max-height: 55vh; overflow: auto; }
   .ml-resp { margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: #eef1fb; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
   .ml-resp small { display: block; font-size: 11px; color: var(--texto-suave); }
   .ml-pe { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 6px; font-size: 12px; color: var(--texto-suave); }
@@ -231,7 +233,7 @@ function desenhar() {
         <div class="ml-cab"><span class="tp ${m.tipo}">${TIPOS[m.tipo]}</span>${onde ? `<b>${onde}</b>` : ''}
           ${m.prioridade ? `<span class="pr p${m.prioridade}">● prioridade ${PRIO[m.prioridade].toLowerCase()}</span>` : ''}${m.interna ? '<span class="interno" title="Só administradores veem">🔒 interno</span>'
             : m.restrita ? '<span class="restrito" title="Tem valores da empresa: só o Paulo, a Leila e quem pediu veem">🔒 valores · restrito</span>' : ''}</div>
-        <p class="ml-texto" title="Clique para ver o texto inteiro">${esc(m.texto)}</p>
+        <p class="ml-texto" title="Clique para ver o pedido inteiro">${esc(m.texto)}</p>
         ${anexosHtml(m)}
         ${m.resposta ? `<div class="ml-resp"><small>Resposta</small>${esc(m.resposta)}</div>` : ''}
         <div class="ml-pe"><span>#${m.id} · ${esc(autorTxt(m))} · ${dhm(m.criado_em)}</span>
@@ -266,9 +268,27 @@ async function apoiar(id) {
   carregar();
 }
 
+// Pedido inteiro: texto completo, anexos e resposta (o cartão da lista mostra só 3 linhas)
+function verPedido(m) {
+  const onde = [nomeArea(m.area), m.tela].filter(Boolean).map(esc).join(' › ');
+  const f = abrirModal(`<h2>Pedido #${m.id} · ${TIPOS[m.tipo]}</h2>
+    <p class="sub" style="margin:0 0 10px">${onde ? onde + ' · ' : ''}${esc(autorTxt(m))} · ${dhm(m.criado_em)} · ${SIT[m.situacao]}</p>
+    <div class="ml-inteiro">${esc(m.texto)}</div>
+    ${anexosHtml(m)}
+    ${m.resposta ? `<div class="ml-resp"><small>Resposta</small>${esc(m.resposta)}</div>` : ''}
+    <div class="acoes" style="margin-top:14px"><button class="btn" id="vpF">Fechar</button>${CTX.admin ? '<button class="btn primario" id="vpR">Responder</button>' : ''}</div>`);
+  f.querySelector('.modal')?.classList.add('largo');
+  f.querySelector('#vpF').onclick = () => f.remove();
+  if (CTX.admin) f.querySelector('#vpR').onclick = () => { f.remove(); responder(m); };
+  f.addEventListener('click', e => {
+    const a = e.target.closest('[data-arq]'), t = e.target.closest('[data-tirar]');
+    if (a) abrirAnexo(a.dataset.arq); else if (t) { f.remove(); tirarAnexo(Number(t.dataset.tirar)); }
+  });
+  miniaturas();
+}
 function responder(m) {
   const f = abrirModal(`<h2>Responder pedido #${m.id}</h2>
-    <p class="sub" style="margin:0 0 8px;white-space:pre-wrap">${esc(m.texto.length > 400 ? m.texto.slice(0, 400) + '…' : m.texto)}</p>
+    <div class="ml-inteiro sub" style="max-height:30vh;margin-bottom:8px">${esc(m.texto)}</div>
     <div class="campo"><label>Resposta (aparece para todos que veem o pedido)</label><textarea id="mlR" rows="4" maxlength="3000">${esc(m.resposta || '')}</textarea></div>
     ${inputArquivos('mlA', 'Anexar junto com a resposta (opcional)')}
     <div class="campo"><label>Situação</label><select id="mlS">${Object.entries(SIT).map(([k, v]) => `<option value="${k}"${k === m.situacao ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
@@ -383,7 +403,8 @@ function formulario(m) {
     else if (e.target.closest('[data-resp]')) responder(m);
     else if (e.target.closest('[data-editar]')) formulario(m);
     else if (e.target.closest('[data-apagar]')) { if (confirm(`Apagar o pedido #${id}? Não tem volta.`)) db.from('melhorias').delete().eq('id', id).then(({ error }) => { if (error) aviso('Não apagou: ' + error.message, true); else { aviso('Pedido apagado'); carregar(); } }); }
-    else if (e.target.closest('.ml-texto') && !getSelection().toString()) { ABERTOS.has(id) ? ABERTOS.delete(id) : ABERTOS.add(id); l.classList.toggle('aberto'); }
+    // clicar no pedido (fora dos botões e dos campos) abre o texto inteiro numa janela
+    else if (!e.target.closest('button, select, input, a, .ml-lado, .ml-anexos') && !getSelection().toString()) verPedido(m);
   });
   $('lista').addEventListener('change', e => {
     const l = e.target.closest('[data-id]'); if (!l) return; const id = Number(l.dataset.id);
