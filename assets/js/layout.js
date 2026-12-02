@@ -7,7 +7,7 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202612012055';
+const VERSAO_TELAS = '202612012342';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
@@ -30,6 +30,7 @@ const MENU = [
   ]},
   { grupo: 'Marketplaces', slug: 'marketplaces', icone: 'loja', itens: [
     { id: 'painel_ml',     nome: 'Painel do Mercado Livre', arquivo: 'pages/comercial/painel-ml.html', desc: 'Vendas, visitas, ADS, curva ABC e avisos do analista' },
+    { id: 'reposicao_full', nome: 'Reposição Full', arquivo: 'pages/comercial/reposicao-full.html', desc: 'Estoque no Full, anúncios parados e o que enviar' },
     { id: 'painel_shopee', nome: 'Painel da Shopee', arquivo: 'pages/comercial/painel-shopee.html', desc: 'Vendas por semana, mês ou período, evolução e anúncios' },
     { id: 'marketplaces',  nome: 'Anúncios × produtos', arquivo: 'pages/comercial/anuncios.html', desc: 'Qual anúncio é qual produto' },
     { id: 'canais_venda',  nome: 'Canais de venda', arquivo: 'pages/cadastros/canais-venda.html', desc: 'Contas do Mercado Livre, Shopee e outros' },
