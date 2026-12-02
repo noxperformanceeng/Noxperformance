@@ -90,7 +90,8 @@ const MENU = [
     { id: 'escala',        nome: 'Escala',            arquivo: 'pages/rh/escala.html', sub: 'Jornada' },
     { id: 'faltas',        nome: 'Faltas',            arquivo: 'pages/rh/faltas.html', sub: 'Jornada' },
     { id: 'ferias',        nome: 'Férias',            arquivo: 'pages/rh/ferias.html', sub: 'Jornada' },
-    { id: 'rh_relatorios', nome: 'Relatórios do RH',  arquivo: 'pages/rh/relatorios.html', sub: 'Relatórios' }
+    { id: 'rh_relatorios', nome: 'Relatórios do RH',  arquivo: 'pages/rh/relatorios.html', sub: 'Relatórios' },
+    { id: 'cofre_senhas',  nome: 'Cofre de senhas',   arquivo: 'pages/rh/cofre-senhas.html', sub: 'Acessos', desc: 'Logins e senhas de notebooks, e-mails e sistemas' }
   ]},
   { grupo: 'Cadastros', slug: 'cadastros', icone: 'cadastros', itens: [
     { id: 'produtos',      nome: 'Produtos',          arquivo: 'pages/cadastros/produtos.html', desc: 'Cadastro com foto, tipo e categoria' },
