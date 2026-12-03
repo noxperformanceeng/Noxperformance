@@ -124,11 +124,13 @@ const pagML = m => !m ? null : m.pag_situacao === 'pago' ? { t: 'pago', cls: 'ok
   : m.pag_situacao === 'recusado' ? { t: 'pagamento recusado', cls: 'erro', d: 'Pagamento recusado no ML · pague de novo ou cancele a OC' }
   : m.pag_situacao === 'cancelado' ? { t: 'cancelada no ML', cls: 'erro', d: 'Compra cancelada no Mercado Livre' }
   : { t: 'aguardando pagamento', cls: 'alerta', d: 'Aguardando o financeiro pagar o Pix' + (m.pix_expira ? ' · vence ' + horaBR(m.pix_expira) : '') + ' · já está no Contas a pagar' };
-// "Para você resolver": aprovador vê o que precisa aprovar/liberar/conferir; comprador vê os rascunhos e recusados dele e as entregas atrasadas
+// "Para você resolver": aprovador vê o que precisa aprovar/liberar/conferir; comprador vê os rascunhos e recusados dele, as entregas atrasadas
+// e as OCs do ML aprovadas que falta comprar (inclusive as que voltaram para recompra porque o ML cancelou a compra)
 const paraVoce = r => r.origem !== 'tiny' && !FINAL.includes(r.situacao) && (possoAprovar(r)
   || (possoLiberar() && EDITAVEL.includes(r.situacao) && avulsosPendentes(r).length > 0)
   || ((CTX.admin || ACOES.has('compras.aprovar')) && !!ML[r.id]?.alerta)
   || (!CTX.admin && CTX.pode('compras', 'criar') && ((EDITAVEL.includes(r.situacao) && [r.comprador_id, r.criado_por].includes(CTX.usuario.id)) || atrasado(r)
+       || (ehML(r) && r.situacao === 'aprovado' && !ML[r.id])
        || ['vencido', 'recusado', 'cancelado'].includes(ML[r.id]?.pag_situacao))));
 
 /* ---------- Escala de aprovação ---------- */
@@ -1506,7 +1508,7 @@ function desenharAlertas(linhas) {
     { acao: 'fila', n: FILA.length, t: 'item(ns) aprovado(s) aguardando compra', cls: 'erro' },
     { acao: 'mlsemoc', n: ML_SEM_OC.length, t: 'compra(s) no Mercado Livre sem OC aprovada', cls: 'erro' },
     { aba: 'receber', n: ls.filter(r => !FINAL.includes(r.situacao) && ML[r.id]?.pag_situacao === 'aguardando').length, t: 'compra(s) do ML aguardando pagamento do financeiro', cls: 'alerta' },
-    { aba: 'voce', n: nVoce, t: 'para você resolver (ajustar, liberar, conferir, atrasado)', cls: 'alerta' },
+    { aba: 'voce', n: nVoce, t: 'para você resolver (ajustar, liberar, conferir, comprar no ML, atrasado)', cls: 'alerta' },
     { aba: 'atrasados', n: CTX.admin ? ls.filter(atrasado).length : 0, t: 'com entrega atrasada', cls: 'alerta' }
   ].filter(x => x.n > 0);
   box.innerHTML = a.map(x => `<button type="button" class="${x.cls}" ${x.acao ? `data-acao="${x.acao}"` : `data-aba="${x.aba}"`}><b>${x.n}</b> ${esc(x.t)}</button>`).join('');
