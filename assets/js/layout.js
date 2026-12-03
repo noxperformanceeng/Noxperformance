@@ -7,7 +7,7 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202612031218';
+const VERSAO_TELAS = '202612031227';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
@@ -742,21 +742,25 @@ function alertaRecados(ctx) {
     const nt = new Notification(r.link?.includes('pedidos.html') ? 'Ordem de compra nova para receber' : 'Recado novo no sistema', { body: r.texto, tag: 'nox-recados' });
     nt.onclick = () => { window.focus(); faixa.querySelector('a.btn')?.click(); nt.close(); }; } } catch {} };
   async function conferir() {
-    const { data, error } = await db.from('recados').select('id, texto, link, visto_em, criado_em').eq('para_id', eu).is('feito_em', null).order('criado_em', { ascending: false });
+    const [{ data, error }, { data: resp }] = await Promise.all([
+      db.from('recados').select('id, texto, link, visto_em, criado_em, nova_msg_para').eq('para_id', eu).is('feito_em', null).order('criado_em', { ascending: false }),
+      db.from('recados').select('id, texto, ultima_msg_em').eq('de_id', eu).eq('nova_msg_de', true)]);   // resposta nova nos que eu mandei
     if (error) return;
-    const ls = data || [], n = ls.length, oc = ls.filter(r => (r.link || '').includes('pedidos.html')).length, naoVistos = ls.filter(r => !r.visto_em).length;
-    const novos = ls.filter(r => !vistos.has(r.id)); ls.forEach(r => vistos.add(r.id));
+    const nr = (resp || []).length, novaMsg = (data || []).filter(r => r.nova_msg_para).length + nr;
+    const ls = (data || []).concat((resp || []).map(r => ({ ...r, id: 'r' + r.id + (r.ultima_msg_em || ''), visto_em: null, resposta: true }))), n = ls.length, oc = ls.filter(r => (r.link || '').includes('pedidos.html')).length, naoVistos = ls.filter(r => !r.visto_em).length;
+    const novos = ls.filter(r => !vistos.has(r.id) || (r.nova_msg_para && !vistos.has('m' + r.id))); ls.forEach(r => { vistos.add(r.id); if (r.nova_msg_para) vistos.add('m' + r.id); });
     document.querySelectorAll('.menu #itemRecados').forEach(a => {
       a.querySelectorAll('.cont-perg').forEach(x => x.remove());
-      if (n) a.insertAdjacentHTML('beforeend', `<span class="cont-perg n-aprov${naoVistos ? ' pisca' : ''}" title="${n} recado(s) para você">${n}</span>`);
+      if (n) a.insertAdjacentHTML('beforeend', `<span class="cont-perg n-aprov${naoVistos || novaMsg ? ' pisca' : ''}" title="${n} recado(s) para você${novaMsg ? ' · ' + novaMsg + ' com resposta nova' : ''}">${n}</span>`);
     });
     if (!n) { faixa.hidden = true; medirFaixas(); primeira = false; return; }
-    const outros = n - oc;
-    const oQue = [oc ? `${oc} ordem${oc > 1 ? 'ns' : ''} de compra para receber` : '', outros ? `${outros} recado${outros > 1 ? 's' : ''} para você` : ''].filter(Boolean).join(' · ');
+    const outros = n - oc - nr;
+    const oQue = [oc ? `${oc} ordem${oc > 1 ? 'ns' : ''} de compra para receber` : '', outros ? `${outros} recado${outros > 1 ? 's' : ''} para você` : '',
+      nr ? `${nr} resposta${nr > 1 ? 's' : ''} nova${nr > 1 ? 's' : ''} em recados que você mandou` : ''].filter(Boolean).join(' · ');
     faixa.innerHTML = `<span class="sino">${oc ? '📦' : '✉'}</span><b>${oQue}</b>
-      <span class="ult">${naoVistos ? `${naoVistos} ainda não ${naoVistos > 1 ? 'vistos' : 'visto'} · ` : ''}${esc(String(ls[0].texto).slice(0, 110))}</span>
+      <span class="ult">${naoVistos - nr > 0 ? `${naoVistos - nr} ainda não ${naoVistos - nr > 1 ? 'vistos' : 'visto'} · ` : ''}${novaMsg ? `💬 ${novaMsg} com resposta nova · ` : ''}${esc(String(ls[0].texto).slice(0, 110))}</span>
       <a class="btn" href="${RAIZ}pages/recados.html">Ver recados</a>`;
-    faixa.classList.toggle('novo', naoVistos > 0);
+    faixa.classList.toggle('novo', naoVistos > 0 || novaMsg > 0);
     faixa.hidden = false; medirFaixas();
     if (novos.length && !primeira) { notificar(novos[0], n); SOM.tocar([[660, 0], [880, .18]], 'sine', .22, .2); }
     primeira = false;

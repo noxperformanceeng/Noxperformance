@@ -49,6 +49,14 @@
   .rc-htab td.txt .rc-corpo { margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
   .rc-htab tr.aberto td.txt .rc-corpo { -webkit-line-clamp: unset; display: block; }
   .rc-htab td.nw { white-space: nowrap; }
+  .rc-conv { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 2px; }
+  .rc-msg { padding: 5px 10px; border-radius: 10px; background: #f2f3f5; max-width: 92%; align-self: flex-start; font-size: 13px; white-space: pre-wrap; word-break: break-word; color: var(--texto); }
+  .rc-msg.eu { background: #eef1fb; align-self: flex-end; }
+  .rc-msg small { display: block; font-size: 11px; color: var(--texto-suave); margin-bottom: 1px; }
+  .rc-env:not(.aberto) .rc-conv { display: none; }
+  .rc-env.aberto .rc-ultresp { display: none; }
+  .rc-nova { font-size: 11px; font-weight: 700; color: #fff; background: var(--erro); border-radius: 20px; padding: 1px 8px; margin-left: 6px; white-space: nowrap; }
+  .rc-pessoa .btn { padding: 1px 8px; font-size: 11.5px; margin-left: 6px; }
 </style>
 <script>
 /* Recados (tabela recados: cada um vê só os que mandou e os que recebeu).
@@ -58,7 +66,8 @@ const $ = id => document.getElementById(id);
 const hojeISO = () => new Date().toLocaleDateString('sv-SE');
 const dm = d => d ? String(d).slice(0, 10).split('-').reverse().slice(0, 2).join('/') : '';
 const dhm = d => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-let CTX, PESSOAS = null, FILTRO = 'abertos', ANEXOS = {}, HIST = [];
+let CTX, PESSOAS = null, FILTRO = 'abertos', ANEXOS = {}, HIST = [], MSGS = {};
+const NOVAS = new Set();   // recados com mensagem nova nesta visita (o selo fica até sair da tela)
 const ABERTOS = new Set();   // recados abertos por clique (continuam abertos quando a tela se atualiza sozinha)
 const nomePessoa = id => ((PESSOAS || []).find(p => p.id === id)?.nome || 'alguém').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
 const prazoTxt = d => { if (!d) return ''; const h = hojeISO();
@@ -71,6 +80,10 @@ const sit = r => { const e = estado(r), quando = { feito: r.feito_em, andamento:
 const icoArq = n => /\.pdf$/i.test(n) ? '📄' : /\.(xlsx?|csv)$/i.test(n) ? '📊' : /\.(docx?)$/i.test(n) ? '📝' : '🖼';
 const anexosHtml = ids => { const l = ids.flatMap(id => ANEXOS[id] || []).filter((a, i, v) => v.findIndex(b => b.caminho === a.caminho) === i);
   return l.length ? `<div class="rc-anexos">${l.map(a => `<button type="button" class="rc-anexo" data-arq="${esc(a.caminho)}" title="Abrir ${esc(a.nome)}${a.enviado_por === CTX.usuario.id ? ' (enviado por você)' : ' · ' + esc(nomePessoa(a.enviado_por))}">${icoArq(a.nome)} ${esc(a.nome)}</button>`).join('')}</div>` : ''; };
+// Conversa do recado (as mensagens das duas pessoas, em ordem)
+const conversaHtml = r => { const l = MSGS[r.id] || []; if (!l.length) return '';
+  return `<div class="rc-conv">${l.map(m => `<div class="rc-msg${m.autor_id === CTX.usuario.id ? ' eu' : ''}"><small>${m.autor_id === CTX.usuario.id ? 'Você' : esc(nomePessoa(m.autor_id))} · ${dhm(m.criado_em)}</small>${esc(m.texto)}</div>`).join('')}</div>`; };
+const seloNova = r => NOVAS.has(r.id) ? '<span class="rc-nova">💬 resposta nova</span>' : '';
 const inputArquivos = id => `<div class="campo"><label>Anexos (opcional · imagem, print, PDF, planilha · até 15 MB cada)</label><input type="file" id="${id}" multiple accept="image/*,.pdf,.xlsx,.xls,.csv,.docx,.doc"></div>`;
 
 // envia os arquivos para a pasta do próprio usuário e liga cada um aos recados informados
@@ -103,30 +116,41 @@ async function carregar() {
   if (error) return aviso('Não carregou os recados: ' + error.message, true);
   const ids = data.map(r => r.id);
   ANEXOS = {};
-  if (ids.length) { const { data: an } = await db.from('recados_anexos').select('*').in('recado_id', ids).order('criado_em');
-    (an || []).forEach(a => (ANEXOS[a.recado_id] ||= []).push(a)); }
+  MSGS = {};
+  if (ids.length) { const [{ data: an }, { data: ms }] = await Promise.all([
+      db.from('recados_anexos').select('*').in('recado_id', ids).order('criado_em'),
+      db.from('recados_mensagens').select('*').in('recado_id', ids).order('criado_em')]);
+    (an || []).forEach(a => (ANEXOS[a.recado_id] ||= []).push(a));
+    (ms || []).forEach(m => (MSGS[m.recado_id] ||= []).push(m)); }
+  data.forEach(r => { if ((r.para_id === eu && r.nova_msg_para) || (r.de_id === eu && r.nova_msg_de)) NOVAS.add(r.id); });
   const rec = data.filter(r => r.para_id === eu && !r.feito_em), fei = data.filter(r => r.para_id === eu && r.feito_em);
   // o que eu mandei, agrupado (mesmo recado para várias pessoas = uma linha)
   const grupos = new Map();
   data.filter(r => r.de_id === eu).forEach(r => { const k = r.grupo || 'r' + r.id; (grupos.get(k) || grupos.set(k, []).get(k)).push(r); });
-  const ordemG = g => g.every(r => r.feito_em) ? 3 : g.some(r => estado(r) === 'novo') ? 0 : g.some(r => estado(r) === 'visto') ? 1 : 2;
-  const env = [...grupos.values()].filter(g => FILTRO === 'todos' || g.some(r => !r.feito_em))
+  const ordemG = g => g.some(r => NOVAS.has(r.id)) ? -1 : g.every(r => r.feito_em) ? 3 : g.some(r => estado(r) === 'novo') ? 0 : g.some(r => estado(r) === 'visto') ? 1 : 2;
+  const env = [...grupos.values()].filter(g => FILTRO === 'todos' || g.some(r => !r.feito_em || NOVAS.has(r.id)))
     .sort((a, b) => ordemG(a) - ordemG(b) || (b[0].criado_em > a[0].criado_em ? 1 : -1));
   $('tRec').textContent = rec.length ? `Para você (${rec.length})` : 'Para você';
   $('rec').innerHTML = rec.length ? rec.map(r => `<div class="rc-linha${ABERTOS.has(r.id) ? ' aberto' : ''}" data-id="${r.id}">
-      <div class="rc-txt"><small>${esc(nomePessoa(r.de_id))} · ${dhm(r.criado_em)} ${prazoTxt(r.prazo)} ${sit(r)}</small><p class="rc-corpo" title="Clique para ver o recado inteiro">${esc(r.texto)}</p>
-        ${r.resposta ? `<small>Sua resposta: ${esc(r.resposta)}</small>` : ''}${anexosHtml([r.id])}</div>
+      <div class="rc-txt"><small>${esc(nomePessoa(r.de_id))} · ${dhm(r.criado_em)} ${prazoTxt(r.prazo)} ${sit(r)}${seloNova(r)}</small><p class="rc-corpo" title="Clique para ver o recado inteiro">${esc(r.texto)}</p>
+        ${conversaHtml(r)}${anexosHtml([r.id])}</div>
       <div class="rc-acoes">${/pedidos\.html\?abrir=\d+/.test(r.link || '') ? `<a class="btn fino" href="../${esc(r.link)}&imprimir=1" title="Abre o PDF do pedido já pronto para imprimir">🖨 Imprimir pedido</a>` : ''}${r.link ? `<a class="btn fino" href="../${esc(r.link)}">Abrir tela</a>` : ''}${r.iniciado_em ? '' : '<button class="btn fino" data-inicio title="Avisa quem mandou que você já está fazendo">▶ Comecei</button>'}<button class="btn fino" data-resp>Responder / anexar</button><button class="btn fino primario" data-feito>✓ Feito</button></div></div>`).join('')
     : vazio('Nenhum recado pendente para você.');
   $('env').innerHTML = env.length ? env.map(g => { const r = g[0], k = r.grupo || 'r' + r.id, varios = g.length > 1;
       const quem = varios ? `${g.length} pessoas` : nomePessoa(r.para_id), feitos = g.filter(x => x.feito_em).length;
       const resumo = varios ? `<span class="rc-sit ${feitos === g.length ? 'feito' : ''}">${feitos} de ${g.length} feitos</span>` : sit(r);
-      const pessoas = g.slice().sort((a, b) => nomePessoa(a.para_id).localeCompare(nomePessoa(b.para_id))).map(x => `<div class="rc-pessoa"><span>${esc(nomePessoa(x.para_id))}${x.resposta ? `<small class="rc-resp">↳ ${esc(x.resposta)}</small>` : ''}</span>${sit(x)}</div>`).join('');
-      return `<div class="rc-env${ABERTOS.has(k) ? ' aberto' : ''}" data-env="${k}" title="Clique para ver o recado inteiro"><span><b>${esc(quem)}</b> ${prazoTxt(r.prazo)}<small class="rc-corpo">${esc(r.texto)}</small>
-        ${varios ? `<div class="rc-pessoas">${pessoas}</div>` : (r.resposta ? `<small class="rc-resp rc-corpo">↳ ${esc(r.resposta)}</small>` : '')}${anexosHtml(g.map(x => x.id))}</span>${resumo}</div>`; }).join('')
+      const pessoas = g.slice().sort((a, b) => nomePessoa(a.para_id).localeCompare(nomePessoa(b.para_id))).map(x => `<div class="rc-pessoa"><span>${esc(nomePessoa(x.para_id))}${seloNova(x)}${x.resposta ? `<small class="rc-resp rc-ultresp">↳ ${esc(x.resposta)}</small>` : ''}${conversaHtml(x)}</span><span>${sit(x)}<button type="button" class="btn fino" data-resp-env="${x.id}" title="Responder ${esc(nomePessoa(x.para_id))}">Responder</button></span></div>`).join('');
+      return `<div class="rc-env${ABERTOS.has(k) ? ' aberto' : ''}" data-env="${k}" title="Clique para ver o recado inteiro"><span><b>${esc(quem)}</b> ${prazoTxt(r.prazo)}${varios ? (g.some(x => NOVAS.has(x.id)) ? '<span class="rc-nova">💬 resposta nova</span>' : '') : seloNova(r)}<small class="rc-corpo">${esc(r.texto)}</small>
+        ${varios ? `<div class="rc-pessoas">${pessoas}</div>` : `${r.resposta ? `<small class="rc-resp rc-corpo rc-ultresp">↳ ${esc(r.resposta)}</small>` : ''}${conversaHtml(r)}`}${anexosHtml(g.map(x => x.id))}</span>
+        <span style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">${resumo}${varios ? '' : `<button type="button" class="btn fino" data-resp-env="${r.id}">Responder</button>`}</span></div>`; }).join('')
     : vazio(FILTRO === 'abertos' ? 'Todos os recados que você mandou já foram feitos.' : 'Você não mandou recados nos últimos 30 dias.');
   $('fei').innerHTML = fei.length ? fei.map(r => `<div class="rc-env${ABERTOS.has('f' + r.id) ? ' aberto' : ''}" data-env="f${r.id}" title="Clique para ver o recado inteiro"><span><b>De ${esc(nomePessoa(r.de_id))}</b><small class="rc-corpo">${esc(r.texto)}</small>${r.resposta ? `<small class="rc-resp rc-corpo">↳ ${esc(r.resposta)}</small>` : ''}${anexosHtml([r.id])}</span>${sit(r)}</div>`).join('') : vazio('Nada concluído nos últimos 30 dias.');
   // quem está com a tela aberta já viu
+  if (document.visibilityState === 'visible') {   // quem está com a tela aberta já leu as mensagens novas
+    const lp = data.filter(r => r.para_id === eu && r.nova_msg_para).map(r => r.id), ld = data.filter(r => r.de_id === eu && r.nova_msg_de).map(r => r.id);
+    if (lp.length) db.from('recados').update({ nova_msg_para: false }).in('id', lp).then(() => {});
+    if (ld.length) db.from('recados').update({ nova_msg_de: false }).in('id', ld).then(() => {});
+  }
   const novos = rec.filter(r => !r.visto_em).map(r => r.id);
   if (novos.length && document.visibilityState === 'visible') await db.from('recados').update({ visto_em: new Date().toISOString() }).in('id', novos);
 }
@@ -146,8 +170,9 @@ function responderRecado(id, feito) {
     if (!feito && !t && !arqs.length) return aviso('Escreva a resposta ou anexe um arquivo', true);
     m.querySelector('#rcS').disabled = true;
     const n = await anexar(arqs, [id]);
-    const dados = { ...(t ? { resposta: t } : {}), ...(feito ? { feito_em: new Date().toISOString() } : {}) };
-    if (Object.keys(dados).length) { const { error } = await db.from('recados').update(dados).eq('id', id);
+    if (t) { const { error } = await db.from('recados_mensagens').insert({ recado_id: id, texto: t });
+      if (error) { m.querySelector('#rcS').disabled = false; return aviso('Não enviou: ' + error.message, true); } }
+    if (feito) { const { error } = await db.from('recados').update({ feito_em: new Date().toISOString() }).eq('id', id);
       if (error) { m.querySelector('#rcS').disabled = false; return aviso('Não salvou: ' + error.message, true); } }
     aviso(feito ? 'Recado concluído' : n && !t ? 'Anexo enviado' : 'Resposta enviada'); m.remove(); carregar();
   };
@@ -232,6 +257,8 @@ function desenharHist() {
     else if (e.target.closest('[data-resp]')) responderRecado(Number(l.dataset.id), false);
     else if (e.target.closest('[data-inicio]')) comecei(Number(l.dataset.id));
     else if (e.target.closest('.rc-corpo')) alternar(l, Number(l.dataset.id)); });
+  $('env').addEventListener('click', e => { const b = e.target.closest('[data-resp-env]'); if (!b) return;
+    e.stopPropagation(); responderRecado(Number(b.dataset.respEnv), false); }, true);
   ['env', 'fei'].forEach(id => $(id).addEventListener('click', e => { const l = e.target.closest('[data-env]');
     if (l && !getSelection().toString()) alternar(l, l.dataset.env); }));
   document.querySelector('.seg').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b) return;
