@@ -6,7 +6,7 @@
 <title>Pedidos de compra · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612031413">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612031535">
 <style>
   .pc-alertas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
   .pc-alertas button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 8px; padding: 6px 10px; font: 500 12.5px var(--fonte); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
@@ -52,12 +52,12 @@
 <body data-modulo="compras" data-titulo="Pedidos de compra" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612031413"></script>
-<script src="../../assets/js/ui.js?v=202612031413"></script>
-<script src="../../assets/js/auth.js?v=202612031413"></script>
-<script src="../../assets/js/layout.js?v=202612031413"></script>
-<script src="../../assets/js/destino-estoque.js?v=202612031413"></script>
-<script src="../../assets/js/cadastro.js?v=202612031413"></script>
+<script src="../../assets/js/supabase.js?v=202612031535"></script>
+<script src="../../assets/js/ui.js?v=202612031535"></script>
+<script src="../../assets/js/auth.js?v=202612031535"></script>
+<script src="../../assets/js/layout.js?v=202612031535"></script>
+<script src="../../assets/js/destino-estoque.js?v=202612031535"></script>
+<script src="../../assets/js/cadastro.js?v=202612031535"></script>
 <script>
 /* =====================================================================
    Pedidos de compra
@@ -769,7 +769,12 @@ async function executarAcao(r, a, m) {
   else if (a === 'pdf') { const d = await gerarPdf(r, true); if (d) aviso('PDF gerado'); }  else if (a === 'imprimir') imprimirPdf(r);
   else if (a === 'desenhos') await baixarDesenhos(r);
   else if (a === 'enviar_fornecedor') abrirEnvio(r, m);
-  else if (a === 'receber') abrirRecebimento(r, m);
+  else if (a === 'receber') {
+    // SQL 232: material que passa pelo almoxarifado entra pela tela Recebimento (conferência sem valores + NF vinculada)
+    const soServico = (ex.itens[r.id] || []).length > 0 && (ex.itens[r.id] || []).every(i => i.tipo_item === 'servico_usinagem' || i.servico_id);
+    if (!soServico && !SEM_ALMOX.has(Number(r.id)) && !CTX.admin) { location.href = RAIZ + 'pages/estoque/recebimento.html?aba=conferir'; return; }
+    abrirRecebimento(r, m);
+  }
 }
 
 /* ---------- PDF ---------- */
@@ -1580,6 +1585,9 @@ const cfg = {
     { id: 'pagamento_pix', label: 'Pix (chave ou copia e cola)', col: 2 },
     { id: 'pagamento_codigo_barras', label: 'Boleto: código de barras / linha digitável', col: 2 },
     { id: 'pagamento_link', label: 'Link de pagamento (ex.: Mercado Livre)', col: 2 },
+    { id: 'sem_nf_declarado', label: 'Nota fiscal', tipo: 'bool', textoBool: 'Fornecedor NÃO emite nota fiscal', col: 2, secao: 'Nota fiscal',
+      ajuda: 'Marque só se o fornecedor não emite NF (ex.: pessoa física). Quem aprova vê o aviso. Sem marcar, o almoxarifado vincula a NF; se ela não vier, o financeiro cobra o fornecedor.' },
+    { id: 'sem_nf_motivo', label: 'Por que não emite NF?', col: 2, ajuda: 'Obrigatório quando marcado (ex.: PESSOA FÍSICA, SERVIÇO INFORMAL).' },
     { id: 'contato_fornecedor', label: 'Contato no fornecedor', secao: 'Contato para envio', oculto: r => ehML(r) },
     { id: 'email_fornecedor', label: 'E-mail', tipo: 'email', oculto: r => ehML(r) },
     { id: 'whatsapp_fornecedor', label: 'WhatsApp', tipo: 'tel', oculto: r => ehML(r) },

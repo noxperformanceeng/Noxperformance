@@ -6,7 +6,7 @@
 <title>Notas fiscais · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612031413">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612031535">
 <style>
   .aviso-box { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 6px 0; }
   .nf-cnpjs { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 10px; margin: 0 0 12px; }
@@ -31,12 +31,12 @@
 <body data-modulo="notas" data-titulo="Notas fiscais" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612031413"></script>
-<script src="../../assets/js/ui.js?v=202612031413"></script>
-<script src="../../assets/js/auth.js?v=202612031413"></script>
-<script src="../../assets/js/layout.js?v=202612031413"></script>
-<script src="../../assets/js/destino-estoque.js?v=202612031413"></script>
-<script src="../../assets/js/cadastro.js?v=202612031413"></script>
+<script src="../../assets/js/supabase.js?v=202612031535"></script>
+<script src="../../assets/js/ui.js?v=202612031535"></script>
+<script src="../../assets/js/auth.js?v=202612031535"></script>
+<script src="../../assets/js/layout.js?v=202612031535"></script>
+<script src="../../assets/js/destino-estoque.js?v=202612031535"></script>
+<script src="../../assets/js/cadastro.js?v=202612031535"></script>
 <script>
 /* =====================================================================
    Notas fiscais de entrada (NF-e emitidas contra a NOX), separadas por CNPJ
@@ -236,6 +236,66 @@ function importarXml() {
 }
 
 /* ---------- Quadro por CNPJ ---------- */
+/* ---------- NF sem pedido (SQL 233) ----------
+   Notas emitidas contra a NOX que não batem com nenhum pedido de compra. Não recebem "ciente" automático.
+   Financeiro / master respondem: "Não reconheço" (avisa a SEFAZ), "É nossa" (confirma na SEFAZ) ou "Não é compra".
+   Prazo da SEFAZ: 90 dias da emissão; sem resposta, a operação é considerada realizada. */
+let SEMPED = [], abrirSemPedAoCarregar = new URLSearchParams(location.search).has('sempedido');
+function desenharSemPedido() {
+  let box = document.getElementById('nfSemPed');
+  const novas = SEMPED.filter(x => x.nova), perto = SEMPED.filter(x => !x.nova && dataCurta(x.prazo) && x.prazo <= new Date(Date.now() + 15 * 864e5).toISOString().slice(0, 10));
+  if (!SEMPED.length) { box?.remove(); document.getElementById('mSemPed')?.remove(); return; }
+  if (!box) { box = document.createElement('div'); box.id = 'nfSemPed'; box.className = 'aviso-box'; box.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px';
+    (document.getElementById('nfCnpjs') || document.querySelector('#conteudo .barra-ferr'))?.before(box); }
+  box.innerHTML = `<b>NF sem pedido:</b> ${novas.length ? `<span class="tg erro">${novas.length} nova(s) para revisar</span>` : 'nenhuma nova'}
+    · ${SEMPED.length - novas.length} anterior(es) a 03/12${perto.length ? ` · <span class="tg alerta">${perto.length} com prazo da SEFAZ em até 15 dias</span>` : ''}
+    <button type="button" class="btn fino${novas.length || perto.length ? ' primario' : ''}" id="btnSemPed">Revisar</button>`;
+  box.querySelector('#btnSemPed').onclick = abrirSemPedido;
+  if (document.getElementById('mSemPed')) abrirSemPedido();
+  if (abrirSemPedAoCarregar) { abrirSemPedAoCarregar = false; abrirSemPedido(); }
+}
+function abrirSemPedido() {
+  const reais = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const ENV = { desconhecimento: 'não reconheço', confirmacao: 'é nossa', nao_realizada: 'operação não realizada' };
+  const envio = x => { if (!x.envio) return ''; const [t, sit] = x.envio.split(':');
+    return `<br><span class="tg ${sit === 'erro' ? 'erro' : 'alerta'}" title="A nota sai da lista quando a SEFAZ registrar a resposta">${sit === 'erro' ? 'SEFAZ recusou' : 'aguardando envio à SEFAZ'}: ${ENV[t] || t}</span>`; };
+  const linha = x => `<tr><td>${x.envio && !x.envio.endsWith(':erro') ? '' : `<input type="checkbox" data-sp="${x.id}" style="width:18px;height:18px">`}</td>
+    <td>${dataCurta(x.emissao)}<br><small class="sub2">responder até ${dataCurta(x.prazo)}</small></td>
+    <td>NF ${esc(x.numero || '')}<br><small class="sub2">${etiquetaEmpresa(x.empresa_id, (EMPRESAS.find(e => e.id === x.empresa_id) || {}).nome || '')}</small></td>
+    <td>${esc(x.emitente || '')}${x.tem_cadastro ? '' : ' <span class="tg alerta" title="Este emitente não está no cadastro de fornecedores">sem cadastro</span>'}<br><small class="sub2">${fmtCnpj(x.cnpj)}${x.natureza ? ' · ' + esc(x.natureza) : ''}</small>
+      ${(x.itens || []).length ? `<br><small class="sub2">${x.itens.map(esc).join(' · ')}</small>` : x.documento === 'resumo' ? '<br><small class="sub2">só resumo (sem itens)</small>' : ''}</td>
+    <td class="num">${reais(x.valor)}${envio(x)}</td></tr>`;
+  const tabela = (ls, tit) => ls.length ? `<div class="secao" style="margin:8px 0 4px">${tit}</div><table class="lista-mini"><thead><tr><th></th><th>Emissão</th><th>NF</th><th>Emitente</th><th class="num">Valor</th></tr></thead><tbody>${ls.map(linha).join('')}</tbody></table>` : '';
+  const novas = SEMPED.filter(x => x.nova), antigas = SEMPED.filter(x => !x.nova);
+  const html = `<h2>NF sem pedido de compra</h2>
+    <p class="sub" style="margin:0 0 8px">Notas emitidas contra a NOX que não batem com nenhum pedido de compra. Pode ser compra feita fora do sistema, devolução, remessa — ou <b>nota fraudulenta</b>
+      (usada para descontar boleto). Marque as notas e responda. A SEFAZ dá 90 dias da emissão para responder; sem resposta, a compra é considerada feita.</p>
+    ${tabela(novas, 'Novas (desde 03/12)')}${tabela(antigas, 'Anteriores a 03/12 (compras da época do Tiny — confira e confirme as que são da NOX)')}
+    <div class="acoes" style="flex-wrap:wrap"><button class="btn" id="spX">Fechar</button><span style="flex:1"></span>
+      <button class="btn" id="spNc" title="Devolução de cliente, remessa para conserto etc. Só tira da lista, não avisa a SEFAZ">Não é compra…</button>
+      <button class="btn" id="spOk" title="Confirma na SEFAZ que a compra é da NOX">✓ É nossa</button>
+      <button class="btn primario" id="spNao" style="background:var(--erro);border-color:var(--erro)" title="Avisa a SEFAZ que a NOX não fez essa compra">✗ Não reconheço…</button></div>`;
+  let m = document.getElementById('mSemPed');
+  if (m) m.querySelector('.modal').innerHTML = html; else { m = abrirModal(html); m.id = 'mSemPed'; }
+  const marcadas = () => [...m.querySelectorAll('[data-sp]:checked')].map(x => Number(x.dataset.sp));
+  const responder = async (acao, texto, txtOk) => { const ids = marcadas(); if (!ids.length) return aviso('Marque as notas', true);
+    const { data, error } = await db.rpc('nfe_responder', { p_ids: ids, p_acao: acao, p_texto: texto });
+    if (error) return aviso('Não registrou: ' + error.message, true);
+    aviso(`${data} nota(s): ${txtOk}`); cfg.recarregar(); };
+  const pedir = (titulo, rotulo) => new Promise(res => { const p = abrirModal(`<h2>${esc(titulo)}</h2><div class="campo"><label>${esc(rotulo)}</label><textarea id="spT" rows="3"></textarea></div>
+      <div class="acoes"><button class="btn" id="spTN">Voltar</button><button class="btn primario" id="spTS">Confirmar</button></div>`);
+    p.querySelector('#spTN').onclick = () => { p.remove(); res(null); };
+    p.querySelector('#spTS').onclick = () => { const v = p.querySelector('#spT').value.trim(); if (!v) return aviso('Preencha o campo', true); p.remove(); res(v); }; });
+  m.querySelector('#spX').onclick = () => m.remove();
+  m.querySelector('#spOk').onclick = () => { const n = marcadas().length; if (!n) return aviso('Marque as notas', true);
+    if (confirm(`Confirmar na SEFAZ que ${n} nota(s) marcada(s) são compras da NOX?`)) responder('e_nossa', null, 'confirmação pedida (sai da lista quando a SEFAZ registrar)'); };
+  m.querySelector('#spNc').onclick = async () => { if (!marcadas().length) return aviso('Marque as notas', true);
+    const t = await pedir('Não é compra', 'O que é a nota? (ex.: devolução de cliente, remessa para conserto)'); if (t) responder('nao_compra', t, 'tiradas da lista'); };
+  m.querySelector('#spNao').onclick = async () => { const n = marcadas().length; if (!n) return aviso('Marque as notas', true);
+    const t = await pedir(`Não reconheço ${n} nota(s)`, 'Por que a NOX não reconhece? (fica registrado). A SEFAZ é avisada de que a NOX não fez essa compra — use só se tiver certeza.');
+    if (t && confirm(`Avisar a SEFAZ que a NOX NÃO reconhece ${n} nota(s)? Isso não pode ser desfeito.`)) responder('nao_reconheco', t, '"não reconheço" pedido (sai da lista quando a SEFAZ registrar)'); };
+}
+
 function desenharCnpjs(linhas) {
   let box = document.getElementById('nfCnpjs');
   if (!box) { const alvo = document.querySelector('#cAbas')?.closest('div')?.parentElement || document.querySelector('#conteudo'); box = document.createElement('div'); box.id = 'nfCnpjs'; box.className = 'nf-cnpjs'; alvo.parentElement.insertBefore(box, alvo); }
@@ -288,6 +348,8 @@ const cfg = {
     { id: 'documento', label: 'Documento', tipo: 'select', opcoes: [{ v: 'completa', n: 'XML completo' }, { v: 'resumo', n: 'Só resumo' }], somenteLeitura: true, filtro: true },
     { id: 'origem', label: 'Veio de', tipo: 'select', opcoes: [{ v: 'xml', n: 'XML importado' }, { v: 'sefaz', n: 'SEFAZ' }], somenteLeitura: true, filtro: true },
     { id: 'natureza', label: 'Natureza da operação', somenteLeitura: true, col: 2 },
+    { id: 'manifestacao', label: 'Resposta da NOX na SEFAZ', tipo: 'select', somenteLeitura: true, filtro: true,
+      opcoes: [{ v: 'ciencia', n: 'Ciente' }, { v: 'confirmacao', n: 'Confirmada' }, { v: 'desconhecimento', n: 'Não reconhecida' }, { v: 'nao_realizada', n: 'Operação não realizada' }] },
     { id: 'chave', label: 'Chave de acesso', somenteLeitura: true, col: 4 },
     { id: 'observacoes', label: 'Observações', tipo: 'textarea', col: 4 }
   ],
@@ -304,9 +366,10 @@ const cfg = {
     const nt = await db.rpc('nfe_no_tiny'); NO_TINY = Object.fromEntries((nt.data || []).map(x => [x.nfe_id, x]));
     FORN = f; PEDS = p; CATS = c; CONTAS = cb.filter(x => x.tipo !== 'historico'); EMPRESAS = em.data || []; CTRL = ct.data || [];
     USU = Object.fromEntries((us.data || []).map(u => [u.id, u.nome]));
+    SEMPED = ctx.pode('pagar', 'criar') || ctx.admin ? ((await db.rpc('nfe_sem_pedido_lista')).data || []) : [];
     return {};
   },
-  depoisCarregar: linhas => desenharCnpjs(linhas),
+  depoisCarregar: linhas => { desenharCnpjs(linhas); desenharSemPedido(); },
   colunasExtras: [
     { label: 'Pedido de compra', texto: r => nomePed(ped(r.pedido_compra_id)),
       html: r => r.pedido_compra_id ? `<a href="${RAIZ}pages/compras/pedidos.html?abrir=${r.pedido_compra_id}" onclick="event.stopPropagation()" style="color:var(--destaque)">${esc(nomePed(ped(r.pedido_compra_id)) || '#' + r.pedido_compra_id)}</a>` : '<span class="tg erro">sem pedido</span>' }

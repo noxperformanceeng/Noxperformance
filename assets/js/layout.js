@@ -7,7 +7,7 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202612031413';
+const VERSAO_TELAS = '202612031535';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
@@ -119,7 +119,7 @@ MENU.filter(g => !g.sistema).forEach(g => g.itens.push({ id: '', guia: true, nom
 // Telas que a pessoa pode abrir numa área (e as "em breve", só para o administrador)
 // Cartões do Dashboard → tela (módulo) a que se referem (para os contadores das áreas)
 const MODULO_CARTAO = { perg: 'perguntas_ml', shopee: 'chat_shopee', msgpv: 'mensagens_ml', recl: 'reclamacoes', devol: 'devolucoes', avisos: 'painel_ml', exped: 'separacao', sol: 'solicitacoes_compra', solap: 'solicitacoes_compra',
-  cot: 'cotacoes_compra', receb: 'compras', desp: 'despesas', pagar: 'pagar', conc: 'conciliacao', aprov: '' };
+  cot: 'cotacoes_compra', receb: 'compras', desp: 'despesas', pagar: 'pagar', conc: 'conciliacao', aprov: '', nfpend: 'pagar', nfvinc: 'almoxarifado', nfsp: 'notas' };
 function areaDoModulo(mod) { if (mod === undefined) return null; const g = MENU.find(g => g.itens.some(i => i.id === mod && i.arquivo && !i.guia)); return g ? g.slug : null; }
 function areaDoCaminho(c) {
   if (!c) return '';

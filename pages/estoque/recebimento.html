@@ -6,7 +6,7 @@
 <title>Recebimento · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612031413">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612031535">
 <style>
   /* Pensada para tablet: cartões grandes, botões grandes, pouca coisa por tela */
   .rc-abas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
@@ -50,25 +50,30 @@
   <div id="lista"><div class="rc-vazio">Carregando…</div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612031413"></script>
-<script src="../../assets/js/ui.js?v=202612031413"></script>
-<script src="../../assets/js/auth.js?v=202612031413"></script>
-<script src="../../assets/js/layout.js?v=202612031413"></script>
+<script src="../../assets/js/supabase.js?v=202612031535"></script>
+<script src="../../assets/js/ui.js?v=202612031535"></script>
+<script src="../../assets/js/auth.js?v=202612031535"></script>
+<script src="../../assets/js/layout.js?v=202612031535"></script>
+<script src="../../assets/js/destino-estoque.js?v=202612031535"></script>
+<script src="../../assets/js/nf-vinculo.js?v=202612031535"></script>
 <script>
 /* Recebimento no almoxarifado (pensado para tablet).
    1) A caminho: pedidos aprovados que ainda não chegaram → botão "Chegou".
-   2) Para conferir: o que chegou → "Conferir e dar entrada" abre a entrada da NF do pedido (atualiza o estoque).
+   2) Para conferir: o que chegou → "Conferir" (sem valores: quantidade e onde guardou). Se a NF já está na SEFAZ, escolhe e já dá a entrada.
+   2b) Aguardando NF (SQL 232): conferido, falta a NF → "Vincular NF" (da SEFAZ, XML ou PDF). O estoque só entra com a NF vinculada;
+       1 dia sem NF, o financeiro cobra o fornecedor e é quem decide se fica "sem NF".
    3) Para liberar: itens de solicitação já conferidos → "Liberar para retirada" (avisa quem pediu).
    4) Aguardando retirada: → "Registrar retirada" (quem retirou; baixa do estoque o que entrou no estoque).
    5) Concluídos: conferidos e retirados dos últimos 30 dias. */
 const ABAS = [
   { v: 'caminho',  n: 'A caminho',            ajuda: 'Pedidos aprovados que ainda não chegaram. Quando a mercadoria chegar, toque em "Chegou".' },
-  { v: 'conferir', n: 'Para conferir',        ajuda: 'Já chegou: confira item por item e dê a entrada. O estoque é atualizado na entrada.' },
+  { v: 'conferir', n: 'Para conferir',        ajuda: 'Já chegou: conte item por item e diga onde guardou. Se a NF já apareceu, marque a NF e o estoque entra na hora.' },
+  { v: 'nf',       n: 'Aguardando NF',        ajuda: 'Conferido, falta a NF. Quando ela aparecer (o sistema busca na SEFAZ a cada 2 horas) ou se veio na caixa, vincule. O estoque entra quando a NF é vinculada. Depois de 1 dia sem NF, o financeiro cobra o fornecedor.' },
   { v: 'liberar',  n: 'Para liberar',         ajuda: 'Conferido e pedido por alguém numa solicitação: separe e libere para retirada (a pessoa recebe um aviso).' },
   { v: 'retirada', n: 'Aguardando retirada',  ajuda: 'Liberado: quando a pessoa vier buscar, registre a retirada.' },
   { v: 'feitos',   n: 'Concluídos (30 dias)', ajuda: 'Conferências e retiradas dos últimos 30 dias.' }];
 const ABERTO = ['aprovado', 'enviado', 'recebido_parcial'];
-let CTX = null, aba = 'caminho', PEDS = [], ITENS = {}, FORN = {}, PROD = {}, CHEG = [], SOL = [], USU = [];
+let CTX = null, aba = new URLSearchParams(location.search).get('aba') || 'caminho', NFC = {}, PEDS = [], ITENS = {}, FORN = {}, PROD = {}, CHEG = [], SOL = [], USU = [];
 const dia = v => v ? String(v).slice(0, 10).split('-').reverse().join('/') : '';
 const hoje = () => new Date().toLocaleDateString('sv-SE');
 const qtd = v => Number(v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
@@ -82,7 +87,7 @@ const podeMexer = () => CTX.pode('almoxarifado', 'criar') || CTX.pode('estoque',
 
 async function carregar() {
   const [p, c, s, u] = await Promise.all([
-    db.from('pedidos_compra').select('id, numero, situacao, fornecedor_id, data_pedido, data_entrega_prevista, origem, instrucao_almox, atualizado_em')
+    db.from('pedidos_compra').select('id, numero, situacao, fornecedor_id, data_pedido, data_entrega_prevista, origem, instrucao_almox, sem_nf_declarado, sem_nf_motivo, atualizado_em')
       .neq('origem', 'tiny').in('situacao', [...ABERTO, 'recebido']),
     db.from('almox_chegadas').select('*').gte('chegou_em', new Date(Date.now() - 120 * 864e5).toISOString()),
     db.rpc('almox_itens_solicitacao'), db.rpc('usuarios_nomes')]);
@@ -102,6 +107,10 @@ async function carregar() {
   FORN = Object.fromEntries((fo.data || []).map(f => [f.id, f]));
   const pids = [...new Set((it.data || []).filter(i => i.produto_id && !i.descricao).map(i => i.produto_id))];
   if (pids.length) { const { data } = await db.from('produtos').select('id, codigo, descricao').in('id', pids); PROD = Object.fromEntries((data || []).map(x => [x.id, x])); }
+  // NFs da SEFAZ que podem ser dos pedidos conferidos (o "é esta?")
+  const pend = [...new Set(CHEG.filter(k => k.conferencia_em && !k.conferido_em).map(k => k.pedido_id))];
+  const cands = await Promise.all(pend.map(pid => db.rpc('almox_nf_candidatas', { p_pedido: pid })));
+  NFC = Object.fromEntries(pend.map((pid, k) => [pid, cands[k].data || []]));
   desenhar();
 }
 
@@ -111,7 +120,8 @@ function grupos() {
   const txtPed = x => `${x.numero} ${nomeForn(x.fornecedor_id)} ${(ITENS[x.id] || []).map(descItem).join(' ')} ${solDoPedido(x.id).map(s => s.solicitacao + ' ' + (s.solicitante || '')).join(' ')}`;
   const caminho = PEDS.filter(x => ABERTO.includes(x.situacao) && !chegadaAberta(x.id) && (ITENS[x.id] || []).some(i => falta(i) > 0))
     .sort((a, b) => String(a.data_entrega_prevista || '9').localeCompare(String(b.data_entrega_prevista || '9')));
-  const conferir = PEDS.filter(x => chegadaAberta(x.id)).sort((a, b) => String(chegadaAberta(a.id).chegou_em).localeCompare(String(chegadaAberta(b.id).chegou_em)));
+  const conferir = PEDS.filter(x => chegadaAberta(x.id) && !chegadaAberta(x.id).conferencia_em).sort((a, b) => String(chegadaAberta(a.id).chegou_em).localeCompare(String(chegadaAberta(b.id).chegou_em)));
+  const nf = PEDS.filter(x => chegadaAberta(x.id)?.conferencia_em).sort((a, b) => ((NFC[b.id] || []).length - (NFC[a.id] || []).length) || String(chegadaAberta(a.id).conferencia_em).localeCompare(String(chegadaAberta(b.id).conferencia_em)));
   const conferido = pid => ['recebido', 'recebido_parcial'].includes(PEDS.find(x => x.id === pid)?.situacao);
   const liberar = SOL.filter(s => !s.liberado_em && conferido(s.pedido_id));
   const retirada = SOL.filter(s => s.liberado_em && !s.retirado_em);
@@ -119,7 +129,7 @@ function grupos() {
     ...CHEG.filter(k => k.conferido_em && Date.parse(k.conferido_em) > Date.now() - 30 * 864e5).map(k => ({ tipo: 'conf', em: k.conferido_em, k })),
     ...SOL.filter(s => s.retirado_em).map(s => ({ tipo: 'ret', em: s.retirado_em, s }))].sort((a, b) => String(b.em).localeCompare(String(a.em)));
   return {
-    caminho: caminho.filter(x => ok(txtPed(x))), conferir: conferir.filter(x => ok(txtPed(x))),
+    caminho: caminho.filter(x => ok(txtPed(x))), conferir: conferir.filter(x => ok(txtPed(x))), nf: nf.filter(x => ok(txtPed(x))),
     liberar: liberar.filter(s => ok(`${s.solicitacao} ${s.solicitante} ${s.descricao}`)), retirada: retirada.filter(s => ok(`${s.solicitacao} ${s.solicitante} ${s.descricao}`)),
     feitos: feitos.filter(f => ok(f.tipo === 'conf' ? txtPed(PEDS.find(x => x.id === f.k.pedido_id) || {}) : `${f.s.solicitacao} ${f.s.solicitante} ${f.s.descricao} ${f.s.retirado_quem}`)) };
 }
@@ -135,11 +145,17 @@ function cardPedido(x, modo) {
     <div class="info">${modo === 'caminho' ? `Previsto: <b>${dia(x.data_entrega_prevista) || 'sem data'}</b> · pedido em ${dia(x.data_pedido)}`
       : `Chegou ${dataHoraBR(ch.chegou_em)}${ch.registrado_por ? ' · ' + esc(nomeUsu(ch.registrado_por)) : ''}${ch.nf_numero ? ' · NF ' + esc(ch.nf_numero) : ''}${ch.volumes ? ' · ' + ch.volumes + ' volume(s)' : ''}${ch.observacao ? '<br>' + esc(ch.observacao) : ''}`}</div>
     ${x.instrucao_almox ? `<div class="rc-instr">📌 ${esc(x.instrucao_almox)}</div>` : ''}
-    <ul class="rc-itens">${its.filter(i => falta(i) > 0).map(i => `<li><span class="q">${qtd(falta(i))} ${esc(i.unidade || '')}</span><span>${esc(descItem(i))}</span>${para(i)}</li>`).join('')}</ul>
+    ${x.sem_nf_declarado ? `<div class="rc-instr" style="background:#eef3ff;border-color:#b9c8f0">OC sem NF: o fornecedor não emite nota (${esc(x.sem_nf_motivo || '')}). Só conferir.</div>` : ''}
+    ${modo === 'nf' ? `<div class="info">Conferido ${dataHoraBR(ch.conferencia_em)}${ch.conferencia_por ? ' · ' + esc(nomeUsu(ch.conferencia_por)) : ''} · aguardando NF há <b>${Math.max(0, Math.floor((Date.now() - Date.parse(ch.conferencia_em)) / 864e5))} dia(s)</b>
+        ${ch.nf_prometida_ate ? `<br>Financeiro cobrou: fornecedor prometeu até <b>${dia(ch.nf_prometida_ate)}</b>` : ''}</div>
+      ${(NFC[x.id] || []).length ? `<div class="rc-instr" style="background:#e8f5ec;border-color:#9fd3ae">✓ ${(NFC[x.id] || []).length === 1 ? 'Chegou 1 NF' : 'Chegaram ' + NFC[x.id].length + ' NFs'} que pode${NFC[x.id].length === 1 ? '' : 'm'} ser deste pedido: vincule.</div>` : ''}
+      <ul class="rc-itens">${(ch.itens || []).map(r => { const i = its.find(y => y.id === r.item_id) || {}; return `<li><span class="q">${qtd(r.quantidade)} ${esc(i.unidade || '')}</span><span>${esc(descItem(i))}</span>${para(i)}</li>`; }).join('')}</ul>`
+    : `<ul class="rc-itens">${its.filter(i => falta(i) > 0).map(i => `<li><span class="q">${qtd(falta(i))} ${esc(i.unidade || '')}</span><span>${esc(descItem(i))}</span>${para(i)}</li>`).join('')}</ul>`}
     ${podeMexer() ? `<div class="rc-bts">${modo === 'caminho'
       ? `<button class="btn primario" data-chegou="${x.id}">📦 Chegou</button>`
-      : `<a class="btn primario" href="../compras/pedidos.html?abrir=${x.id}&receber=1">✔ Conferir e dar entrada</a><button class="btn" data-desfazer="${ch.id}" title="Registrou a chegada por engano">Desfazer</button>`}
-      <button class="btn" data-lista="${x.id}" title="Lista para conferir no papel (sem preços)">🖨 Lista</button></div>` : ''}
+      : modo === 'nf' ? `<button class="btn primario" data-vincular="${x.id}">🧾 Vincular NF</button><button class="btn" data-desconf="${ch.id}" title="Contou errado: volta para Para conferir">Desfazer conferência</button>`
+      : `<button class="btn primario" data-conferir="${x.id}">✔ Conferir</button><button class="btn" data-desfazer="${ch.id}" title="Registrou a chegada por engano">Desfazer</button>`}
+      ${modo === 'nf' ? '' : `<button class="btn" data-lista="${x.id}" title="Lista para conferir no papel (sem preços)">🖨 Lista</button>`}</div>` : ''}
   </div>`;
 }
 
@@ -159,7 +175,8 @@ function desenhar() {
   document.getElementById('ajuda').textContent = ABAS.find(a => a.v === aba).ajuda;
   const el = document.getElementById('lista');
   let html = '';
-  if (aba === 'caminho' || aba === 'conferir') html = g[aba].length ? `<div class="rc-lista">${g[aba].map(x => cardPedido(x, aba)).join('')}</div>` : '';
+  if (!ABAS.some(a => a.v === aba)) aba = 'caminho';
+  if (aba === 'caminho' || aba === 'conferir' || aba === 'nf') html = g[aba].length ? `<div class="rc-lista">${g[aba].map(x => cardPedido(x, aba)).join('')}</div>` : '';
   else if (aba === 'liberar') html = listaSel(g.liberar, '✔ Liberar para retirada', 'btLiberar');
   else if (aba === 'retirada') html = listaSel(g.retirada, '🤝 Registrar retirada…', 'btRetirar');
   else html = g.feitos.length ? `<div class="cartao"><table><thead><tr><th>Quando</th><th>O quê</th><th>Detalhe</th></tr></thead><tbody>${g.feitos.slice(0, 200).map(f => {
@@ -174,6 +191,14 @@ function ligar() {
   document.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { aba = b.dataset.aba; desenhar(); });
   document.querySelectorAll('[data-chegou]').forEach(b => b.onclick = () => abrirChegada(PEDS.find(x => x.id === Number(b.dataset.chegou))));
   document.querySelectorAll('[data-lista]').forEach(b => b.onclick = () => imprimirLista(PEDS.find(x => x.id === Number(b.dataset.lista))));
+  document.querySelectorAll('[data-conferir]').forEach(b => b.onclick = () => abrirConferencia(PEDS.find(x => x.id === Number(b.dataset.conferir))));
+  document.querySelectorAll('[data-vincular]').forEach(b => b.onclick = () => { const x = PEDS.find(y => y.id === Number(b.dataset.vincular));
+    abrirVinculoNF({ chegada_id: chegadaAberta(x.id).id, pedido_id: x.id, numero: x.numero, fornecedor: nomeForn(x.fornecedor_id), valores: false }, carregar); });
+  document.querySelectorAll('[data-desconf]').forEach(b => b.onclick = async () => {
+    if (!confirm('Desfazer a conferência? O pedido volta para "Para conferir" e você conta de novo.')) return;
+    const { error } = await db.rpc('almox_desfazer_conferencia', { p_chegada: Number(b.dataset.desconf) });
+    if (error) return aviso('Não desfez: ' + error.message, true);
+    aviso('Conferência desfeita'); carregar(); });
   document.querySelectorAll('[data-desfazer]').forEach(b => b.onclick = async () => {
     if (!confirm('Desfazer o registro de chegada? O pedido volta para "A caminho".')) return;
     const { error } = await db.rpc('almox_desfazer_chegada', { p_id: Number(b.dataset.desfazer) });
@@ -213,6 +238,41 @@ function abrirChegada(x) {
     const { error } = await db.rpc('almox_registrar_chegada', { p_pedido: x.id, p_nf: m.querySelector('#cNf').value, p_volumes: vol, p_obs: m.querySelector('#cObs').value });
     if (error) { m.querySelector('#cOk').disabled = false; return aviso('Não registrou: ' + error.message, true); }
     aviso(`${x.numero}: chegada registrada · agora está em "Para conferir"`); m.remove(); carregar();
+  };
+}
+
+/* Conferência sem valores (SQL 232): quantidade de cada item + onde ficou. Se a NF já apareceu na SEFAZ, marca e a entrada sai na hora. */
+async function abrirConferencia(x) {
+  const ch = chegadaAberta(x.id), its = (ITENS[x.id] || []).filter(i => falta(i) > 0);
+  const { data: cands } = await db.rpc('almox_nf_candidatas', { p_pedido: x.id });
+  const lista = cands || [];
+  const m = abrirModal(`<h2>Conferir · ${esc(x.numero)} · ${esc(nomeForn(x.fornecedor_id))}</h2>
+    <p class="sub" style="margin:0 0 8px">Conte o que chegou e diga onde guardou.${x.sem_nf_declarado ? ' Esta OC é <b>sem NF</b> (fornecedor não emite): o estoque entra ao confirmar.' : ' O estoque entra quando a NF for vinculada.'}</p>
+    <div class="sub-ed"><div class="secao">O que chegou</div><table><thead><tr><th>Item</th><th>Pedido</th><th>Faltava chegar</th><th>Chegou agora</th></tr></thead><tbody>
+      ${its.map(i => `<tr data-item="${i.id}"><td>${esc(descItem(i))}</td><td>${qtd(i.quantidade)} ${esc(i.unidade || '')}</td><td>${qtd(falta(i))}</td>
+        <td style="width:110px"><input data-q inputmode="decimal" value="${qtd(falta(i))}"></td></tr>`).join('')}</tbody></table></div>
+    <div id="cfDest"></div>
+    ${x.sem_nf_declarado ? '' : `<div class="sub-ed"><div class="secao">Nota fiscal</div>
+      ${lista.length ? `<p class="sub" style="margin:0 0 6px">Estas NFs chegaram da SEFAZ e podem ser deste pedido. Confira os itens e marque a que veio com o material:</p>${nfListaHtml(lista, { nome: 'cfNf' })}` : ''}
+      <label class="nf-cand" style="display:flex;gap:10px;align-items:center;padding:8px;border:1px dashed var(--linha);border-radius:10px;cursor:pointer">
+        <input type="radio" name="cfNf" value="" style="width:20px;height:20px"${lista.length ? '' : ' checked'}><span>${lista.length ? 'Nenhuma destas' : 'A NF ainda não apareceu'}: vou vincular depois (ou anexar o XML/PDF que veio na caixa)</span></label></div>`}
+    <div class="acoes"><button class="btn" id="cfX">Voltar</button><button class="btn primario" id="cfOk">✔ Confirmar conferência</button></div>`);
+  const q = s => m.querySelector(s);
+  let lerDestinos = () => [];
+  montarDestinos(q('#cfDest'), its.filter(i => i.produto_id && i.tipo_item !== 'servico_usinagem').map(i => ({ produto_id: i.produto_id, descricao: descItem(i) }))).then(f => lerDestinos = f);
+  q('#cfX').onclick = () => m.remove();
+  q('#cfOk').onclick = async () => {
+    const itens = [...m.querySelectorAll('[data-item]')].map(tr => ({ item_id: Number(tr.dataset.item), quantidade: lerNumero(tr.querySelector('[data-q]').value) || 0 })).filter(r => r.quantidade > 0);
+    if (!itens.length) return aviso('Informe a quantidade que chegou de pelo menos um item', true);
+    const marcada = m.querySelector('input[name="cfNf"]:checked');
+    if (!x.sem_nf_declarado && !marcada) return aviso('Marque a NF que veio com o material ou "vou vincular depois"', true);
+    const dest = lerDestinos(); if (!dest) return;
+    const recebidos = new Set(itens.map(r => its.find(i => i.id === r.item_id)?.produto_id));
+    q('#cfOk').disabled = true;
+    const { data, error } = await db.rpc('almox_conferir', { p_chegada: ch.id, p_itens: itens, p_destinos: dest.filter(d => recebidos.has(d.produto_id)), p_nfe: Number(marcada?.value) || null });
+    if (error) { q('#cfOk').disabled = false; return aviso('Não registrou: ' + error.message, true); }
+    aviso(data?.situacao === 'aguardando_nf' ? `${x.numero} conferido · está em "Aguardando NF" (vincule quando a NF aparecer)` : `${x.numero} conferido · estoque atualizado · foi para o financeiro lançar`);
+    m.remove(); carregar();
   };
 }
 
