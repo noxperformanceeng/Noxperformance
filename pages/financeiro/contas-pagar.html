@@ -737,7 +737,7 @@ const horaBR = d => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', mo
 function tagPixML(r) {
   if (!ABERTOS.includes(r.situacao) && r.situacao !== 'pago') return '';
   if (r.ml_pagamento === 'pago') return ABERTOS.includes(r.situacao) ? `<span class="tg ok" title="O Mercado Livre confirmou o pagamento em ${esc(horaBR(r.ml_pago_em))}: falta dar a baixa${r.ml_itens ? ' · ' + esc(r.ml_itens) : ''}">ML: pago ✓ dar baixa</span> ` : '';
-  if (r.ml_pagamento === 'vencido') return '<span class="tg erro" title="O Pix do Mercado Livre venceu sem pagamento. O comprador precisa gerar um novo Pix no ML (chega aqui sozinho). Não pague o código antigo.">Pix do ML vencido</span> ';
+  if (r.ml_pagamento === 'vencido') return '<span class="tg erro" title="O Pix do Mercado Livre venceu sem pagamento e o ML cancelou a compra. O comprador compra de novo e o Pix novo chega aqui sozinho. Não pague o código antigo.">Pix do ML vencido</span> ';
   if (r.pix_expira && ABERTOS.includes(r.situacao)) { const h = (Date.parse(r.pix_expira) - Date.now()) / 36e5;
     return `<span class="tg ${h < 3 ? 'erro pisca' : 'alerta'}" title="Pix do Mercado Livre: vale até ${esc(horaBR(r.pix_expira))} (24 h depois da compra). Depois disso o código não funciona.">Pix vence ${esc(horaBR(r.pix_expira))}</span> `; }
   if (r.origem_ref?.antecipado && !r.pix && ABERTOS.includes(r.situacao) && /^MERCADO LIVRE$/i.test((FORN.find(f => f.v === r.fornecedor_id)?.nome || '').trim()))
