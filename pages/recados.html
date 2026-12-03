@@ -12,12 +12,8 @@
 <main id="conteudo">
   <div class="cab-tela"><div><h1>Recados</h1><p class="sub">Pedidos e avisos entre a equipe. Viu o recado, aja: marque "Comecei", responda ou anexe o que precisar e, ao terminar, "Feito".</p></div>
     <button type="button" class="btn primario" id="btnRecado" style="margin-left:auto">✉ Mandar recado</button></div>
-  <section class="bloco mesa-rec" aria-labelledby="tRec"><div class="bloco-cab"><h2 id="tRec">Para você</h2></div><div id="rec"></div></section>
-  <section class="bloco" aria-labelledby="tEnv" style="margin-top:16px"><div class="bloco-cab"><h2 id="tEnv">Que eu mandei</h2>
-    <div class="seg" role="group" aria-label="Filtro"><button type="button" data-f="abertos" aria-pressed="true">Em aberto</button><button type="button" data-f="todos" aria-pressed="false">Todos (30 dias)</button></div></div>
-    <div id="env"></div></section>
-  <section class="bloco" aria-labelledby="tFei" style="margin-top:16px"><div class="bloco-cab"><h2 id="tFei">Que eu já fiz (30 dias)</h2></div><div id="fei"></div></section>
-  <section class="bloco" aria-labelledby="tHist" style="margin-top:16px" id="blHist">
+  <div class="abas" id="rcAbas" style="margin:-4px 0 14px"><button type="button" class="aba ativa" data-v="pend">Pendentes</button><button type="button" class="aba" data-v="hist">Histórico e busca (todos os recados)</button></div>
+  <section class="bloco" aria-labelledby="tHist" id="vHist" hidden>
     <div class="bloco-cab"><h2 id="tHist">Histórico e busca</h2><span class="bloco-sub" id="hContagem"></span><div id="hRel" style="margin-left:auto"></div></div>
     <div class="rc-hfiltros">
       <input type="search" id="hBusca" placeholder="Buscar no texto ou na resposta">
@@ -28,6 +24,13 @@
       <button type="button" class="btn discreto fino" id="hLimpar">Limpar</button>
     </div>
     <div id="hist"></div></section>
+  <div id="vPend">
+  <section class="bloco mesa-rec" aria-labelledby="tRec"><div class="bloco-cab"><h2 id="tRec">Para você</h2></div><div id="rec"></div></section>
+  <section class="bloco" aria-labelledby="tEnv" style="margin-top:16px"><div class="bloco-cab"><h2 id="tEnv">Que eu mandei</h2>
+    <div class="seg" role="group" aria-label="Filtro"><button type="button" data-f="abertos" aria-pressed="true">Em aberto</button><button type="button" data-f="todos" aria-pressed="false">Todos (30 dias)</button></div></div>
+    <div id="env"></div></section>
+  <section class="bloco" aria-labelledby="tFei" style="margin-top:16px"><div class="bloco-cab"><h2 id="tFei">Que eu já fiz (30 dias)</h2></div><div id="fei"></div></section>
+  </div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../assets/js/supabase.js?v=202611242100"></script>
@@ -94,7 +97,7 @@ async function carregar() {
   if (!PESSOAS) PESSOAS = (await db.rpc('recados_pessoas')).data || [];
   if ($('hPessoa').options.length === 1) $('hPessoa').innerHTML += PESSOAS.filter(p => p.id !== CTX.usuario.id)
     .sort((a, b) => nomePessoa(a.id).localeCompare(nomePessoa(b.id))).map(p => `<option value="${p.id}">${esc(nomePessoa(p.id))}</option>`).join('');
-  carregarHist();   // tempo real: o histórico também se atualiza sozinho
+  if (!$('vHist').hidden) carregarHist();   // tempo real: o histórico também se atualiza sozinho
   const eu = CTX.usuario.id, desde = new Date(Date.now() - 30 * 864e5).toISOString();
   const { data, error } = await db.from('recados').select('*').or(`feito_em.is.null,feito_em.gte.${desde}`).order('criado_em', { ascending: false }).limit(400);
   if (error) return aviso('Não carregou os recados: ' + error.message, true);
@@ -247,6 +250,9 @@ function desenharHist() {
     colunas: ['Enviado em', 'De', 'Para', 'Recado', 'Prazo', 'Situação', 'Visto em', 'Começou em', 'Feito em', 'Resposta'],
     linhas: filtrarHist().map(r => [dhm(r.criado_em), nomePessoa(r.de_id), nomePessoa(r.para_id), r.texto, r.prazo ? dm(r.prazo) : '',
       atrasado(r) ? 'atrasado' : ROT[estado(r)], dhm(r.visto_em), dhm(r.iniciado_em), dhm(r.feito_em), r.resposta || '']) }));
+  $('rcAbas').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return;
+    $('rcAbas').querySelectorAll('.aba').forEach(x => x.classList.toggle('ativa', x === b));
+    $('vHist').hidden = b.dataset.v !== 'hist'; $('vPend').hidden = b.dataset.v === 'hist'; if (b.dataset.v === 'hist') carregarHist(); };
   await carregar();   // carregar() global: o sistema já recarrega sozinho quando alguém mexe em recados
 })();
 </script>
