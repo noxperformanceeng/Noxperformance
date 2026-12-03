@@ -6,7 +6,7 @@
 <title>Contas a receber · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612031244">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612031314">
 <style>
   .pg-form { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 10px; margin-top: 8px; padding: 10px; border: 1px solid var(--linha); border-radius: 8px; }
   .pg-form label { font-size: 11px; margin-bottom: 2px; }
@@ -17,11 +17,11 @@
 <body data-modulo="receber" data-titulo="Contas a receber" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612031244"></script>
-<script src="../../assets/js/ui.js?v=202612031244"></script>
-<script src="../../assets/js/auth.js?v=202612031244"></script>
-<script src="../../assets/js/layout.js?v=202612031244"></script>
-<script src="../../assets/js/cadastro.js?v=202612031244"></script>
+<script src="../../assets/js/supabase.js?v=202612031314"></script>
+<script src="../../assets/js/ui.js?v=202612031314"></script>
+<script src="../../assets/js/auth.js?v=202612031314"></script>
+<script src="../../assets/js/layout.js?v=202612031314"></script>
+<script src="../../assets/js/cadastro.js?v=202612031314"></script>
 <script>
 /* =====================================================================
    Contas a receber — uma lista só, por empresa ou consolidado
@@ -101,7 +101,7 @@ function htmlReceb(r) {
       : '<p class="sub" style="margin:0 0 6px">Nenhum recebimento. Vendas de marketplace são baixadas pela conciliação do extrato.</p>'}
     ${ABERTOS.includes(r.situacao) ? `<div class="pg-form">
       <div><label>Data</label><input type="date" id="rcData" value="${hoje()}"></div>
-      <div><label>Valor abatido (R$)</label><input id="rcValor" inputmode="decimal" value="${String(r.saldo).replace('.', ',')}"></div>
+      <div><label>Valor recebido agora (R$) <small>· pode ser parcial</small></label><input id="rcValor" inputmode="decimal" value="${String(r.saldo).replace('.', ',')}"></div>
       <div><label>Ajuste (R$, − tarifa / + juros)</label><input id="rcAjuste" inputmode="decimal" placeholder="0,00"></div>
       <div><label>Categoria do ajuste</label><select data-categoria id="rcAjCat">${optCats(null)}</select></div>
       <div class="l2"><label>Conta</label><select id="rcConta">${contasEmp.map(c => `<option value="${c.id}"${c.id === r.conta_bancaria_id ? ' selected' : ''}>${esc(c.descricao)}</option>`).join('')}</select></div>
@@ -283,6 +283,26 @@ const cfg = {
     return data;
   },
   acoesLote: [
+    { nome: 'Receber valor parcial (entrada, sinal…)', executar: (sel, pronto) => {
+        const ab = sel.filter(r => ABERTOS.includes(r.situacao));
+        if (ab.length !== 1) return aviso('Selecione um título em aberto só', true);
+        const r = ab[0];
+        janela(`Receber parte do título · saldo ${reais(r.saldo)}`, `<div class="grade">
+            <div><label>Data em que o dinheiro entrou</label><input type="date" id="jData" value="${hoje()}"></div>
+            <div><label>Valor recebido (R$)</label><input id="jValor" inputmode="decimal" placeholder="ex.: 1.000,00"></div>
+            <div><label>Conta</label><select id="jConta">${CONTAS.filter(c => c.empresa_id === r.empresa_id && c.situacao === 'ativo' && c.tipo !== 'historico').map(c => `<option value="${c.id}"${c.id === r.conta_bancaria_id ? ' selected' : ''}>${esc(c.descricao)}</option>`).join('')}</select></div>
+            <div><label>Forma</label><select id="jForma"><option value="">—</option>${FORMAS.map(f => `<option value="${f.id}"${f.id === r.forma_pagamento_id ? ' selected' : ''}>${esc(f.nome)}</option>`).join('')}</select></div>
+            <div style="grid-column: span 2"><label>Identificador (opcional)</label><input id="jIdent" placeholder="ex.: PIX ENTRADA DO CLIENTE"></div></div>
+            <p class="sub" style="margin:0">O título fica como "Recebido parcial" e o saldo continua em aberto até o restante entrar.</p>`, 'Registrar', async m => {
+          const q = s => m.querySelector(s), valor = lerNumero(q('#jValor').value);
+          if (!q('#jData').value || !(valor > 0)) { aviso('Informe a data e o valor', true); return false; }
+          if (valor > Number(r.saldo) + 0.005) { aviso(`Valor maior que o saldo (${reais(r.saldo)})`, true); return false; }
+          const { error } = await db.from('recebimentos').insert({ titulo_id: r.id, data_recebimento: q('#jData').value, valor, conta_bancaria_id: Number(q('#jConta').value) || null,
+            forma_pagamento_id: Number(q('#jForma').value) || null, identificador: q('#jIdent').value.trim() || null });
+          if (error) { aviso('Não salvou: ' + error.message, true); return false; }
+          aviso(valor >= Number(r.saldo) - 0.005 ? 'Título recebido' : `Recebimento parcial registrado · falta ${reais(Number(r.saldo) - valor)}`); pronto();
+        });
+      } },
     { nome: 'Receber (baixa total)', executar: (sel, pronto) => {
         const ab = sel.filter(r => ABERTOS.includes(r.situacao));
         if (!ab.length) return aviso('Selecione títulos em aberto', true);
