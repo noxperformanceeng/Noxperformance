@@ -235,3 +235,13 @@ select public.ligar_tempo_real('nfe_manifestacoes');
 -- da lista quando registrada; nfe_sem_pedido_lista mostra "aguardando envio à SEFAZ"; o cartão do Dashboard conta só as sem resposta.
 -- Endereço de eventos: www.nfe.fazenda.gov.br usa certificado ICP-Brasil, que o servidor do banco não reconhece
 -- (a função sefaz-manifestar fica pronta, mas os agendamentos só ligam quando a conexão estiver resolvida).
+
+-- ---------- 233c (aplicado em 03/12): chave para ligar o envio ----------
+alter table public.compras_config add column if not exists sefaz_eventos_ativo boolean not null default false;
+create or replace function public.nfe_manifestar_disparar()
+returns void language sql security definer set search_path = public as $$
+  select public.integracao_disparar('sefaz-manifestar', '{}'::jsonb)
+   where coalesce((select sefaz_eventos_ativo from public.compras_config where id = 1), false)
+     and exists (select 1 from public.nfe_manifestacoes where situacao = 'pendente');
+$$;
+revoke execute on function public.nfe_manifestar_disparar() from public, anon, authenticated;
