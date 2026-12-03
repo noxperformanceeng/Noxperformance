@@ -6,7 +6,7 @@
 <title>Produtos · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612031309">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612031514">
 <style>
   td.foto { width: 64px; padding: 4px 8px; }
   td.foto img { display: block; width: 52px; height: 52px; object-fit: contain; background: #fff; border: 1px solid var(--linha); border-radius: 6px; cursor: zoom-in; }
@@ -101,12 +101,12 @@
 <datalist id="dlForn"></datalist>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612031309"></script>
-<script src="../../assets/js/ui.js?v=202612031309"></script>
-<script src="../../assets/js/fundo-branco.js?v=202612031309"></script>
-<script src="../../assets/js/padrao-descricao.js?v=202612031309"></script>
-<script src="../../assets/js/auth.js?v=202612031309"></script>
-<script src="../../assets/js/layout.js?v=202612031309"></script>
+<script src="../../assets/js/supabase.js?v=202612031514"></script>
+<script src="../../assets/js/ui.js?v=202612031514"></script>
+<script src="../../assets/js/fundo-branco.js?v=202612031514"></script>
+<script src="../../assets/js/padrao-descricao.js?v=202612031514"></script>
+<script src="../../assets/js/auth.js?v=202612031514"></script>
+<script src="../../assets/js/layout.js?v=202612031514"></script>
 <script>
 /* ===================== CONFIGURAÇÃO ===================== */
 /* "Origem" = como a peça chega na NOX (quem cadastra sabe olhando a peça, o desenho ou a nota de compra).
@@ -964,13 +964,28 @@ function abrirProduto(p) {
 
   // Aviso ao digitar uma descrição parecida com outra já cadastrada
   let ultimo = '';
-  const checarParecidos = async () => {
+  let identico = null;   // produto com a MESMA descrição (ativo ou inativo): não deixa salvar
+  const checarParecidos = async (forcar = false) => {
     const d = $('#pDesc').value.trim();
-    if (!podeEditar || d.length < 6 || d + tipoSel() === ultimo) return;
+    if (!podeEditar || d.length < 6 || (!forcar && d + tipoSel() === ultimo)) return;
     ultimo = d + tipoSel();
-    const { data } = await db.rpc('produtos_parecidos', { p_descricao: d, p_tipo: tipoSel(), p_ignorar: p.id || null });
-    $('#avisoDup').innerHTML = data?.length ? `<div class="aviso-dup"><b>Atenção:</b> já existe produto parecido — confira antes de salvar:<br>${data.map(x =>
-      `${esc(x.codigo || '(sem código)')} · ${esc(x.descricao)}${x.situacao === 'inativo' ? ' (inativo)' : ''}`).join('<br>')}</div>` : '';
+    const { data } = await db.rpc('produtos_parecidos', { p_descricao: padronizarDescricao(d).texto, p_tipo: tipoSel(), p_ignorar: p.id || null });
+    identico = (data || []).find(x => x.nivel === 'identico') || null;
+    const outros = (data || []).filter(x => x !== identico);
+    const reativar = identico?.situacao === 'inativo' && ctx.pode('produtos', 'total');
+    $('#avisoDup').innerHTML = (identico ? `<div class="aviso-dup" style="background:#fdeceb;border-color:#f3b4ae;color:var(--erro)"><b>Este produto já está cadastrado:</b>
+        ${esc(identico.codigo || '(sem código)')} · ${esc(identico.descricao)}${identico.situacao === 'inativo' ? ' <b>(inativo)</b>' : ''}<br>
+        Não crie outro. ${identico.situacao === 'inativo' ? (reativar ? 'Reative o cadastro existente:' : 'Peça ao Paulo ou à Leila para reativar o cadastro existente.') : 'Use o cadastro existente:'}
+        <div style="margin-top:6px;display:flex;gap:8px">${reativar ? '<button type="button" class="btn fino primario" id="dupReativar">Reativar e abrir este cadastro</button>' : ''}<button type="button" class="btn fino" id="dupAbrir">Abrir o cadastro existente</button></div></div>` : '')
+      + (outros.length ? `<div class="aviso-dup"><b>Atenção:</b> já existe produto parecido — confira antes de salvar:<br>${outros.map(x =>
+        `${esc(x.codigo || '(sem código)')} · ${esc(x.descricao)}${x.situacao === 'inativo' ? ' (inativo)' : ''}`).join('<br>')}</div>` : '');
+    const existente = () => produtos.find(x => x.id === identico.id);
+    $('#dupAbrir')?.addEventListener('click', () => { const e = existente(); if (e) { m.remove(); abrirProduto(e); } });
+    $('#dupReativar')?.addEventListener('click', async () => {
+      const { error } = await db.from('produtos').update({ situacao: 'ativo' }).eq('id', identico.id);
+      if (error) return aviso('Não reativou: ' + error.message, true);
+      aviso(`${identico.codigo} reativado`); const e = existente(); m.remove(); await carregar(); const r = produtos.find(x => x.id === e?.id); if (r) abrirProduto(r);
+    });
   };
   // Padrão de descrição: corrige na hora (ao sair do campo) e mostra o que mudou
   const corrigirDesc = (aoAbrir = false) => {
@@ -1036,6 +1051,8 @@ function abrirProduto(p) {
     });
     if (categorias.length) dados.categoria_financeira_id = Number($('#pCat').value) || null;   // só depois do SQL 020
     if (!dados.descricao) return aviso('Informe a descrição', true);
+    if (novo || dados.descricao !== p.descricao) { await checarParecidos(true);
+      if (identico) { $('#avisoDup').scrollIntoView({ block: 'center' }); return aviso(`Já existe o produto ${identico.codigo || ''} com esta descrição${identico.situacao === 'inativo' ? ' (inativo): reative em vez de cadastrar outro' : ''}`, true); } }
     if (novo && !fotosNovas().length) { $('#blFotoNova')?.scrollIntoView({ block: 'center' }); return aviso('Anexe a foto do produto: sem foto o cadastro não é salvo', true); }
     // produto ativo sem foto não salva (nem para alterar); só dá para inativar sem foto
     if (!novo && dados.situacao === 'ativo' && !(temFotoAtual() || fotosProd[p.id])) {
