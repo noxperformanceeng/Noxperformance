@@ -28,20 +28,20 @@ language sql immutable set search_path = public, extensions as $f$
 $f$;
 create index if not exists produtos_chave_idx on public.produtos (public.produto_chave(descricao));
 
--- Parecidos: qualquer origem; idêntico primeiro, depois ativos (p_tipo fica só para a ordem)
+-- Parecidos: qualquer origem; idêntico primeiro, depois ativos (p_tipo fica só para a ordem); cadastro recusado não conta
 create or replace function public.produtos_parecidos(p_descricao text, p_tipo text, p_ignorar bigint default null)
 returns table (id bigint, codigo text, descricao text, situacao text, nivel text)
 language sql stable set search_path = public, extensions as $function$
   select p.id, p.codigo, p.descricao, p.situacao,
          case when public.produto_chave(p.descricao) = public.produto_chave(p_descricao) then 'identico' else public.produto_nivel_duplicado(p_descricao, p.descricao) end
   from public.produtos p
-  where p.id is distinct from p_ignorar and p.tipo <> 'despesa'
+  where p.id is distinct from p_ignorar and p.tipo <> 'despesa' and p.aprovacao <> 'recusado'   -- recusado (ex.: duplicado já resolvido) não conta
     and (public.produto_chave(p.descricao) = public.produto_chave(p_descricao)
          or (p.descricao_norm operator(extensions.%) public.texto_norm(p_descricao)
              and extensions.similarity(p.descricao_norm, public.texto_norm(p_descricao)) >= 0.55
              and public.produto_numeros(p.descricao) = public.produto_numeros(p_descricao)
              and public.produto_nivel_duplicado(p_descricao, p.descricao) is not null))
-  order by (public.produto_chave(p.descricao) = public.produto_chave(p_descricao)) desc, (p.tipo = p_tipo) desc, (p.situacao = 'ativo') desc
+  order by (public.produto_chave(p.descricao) = public.produto_chave(p_descricao)) desc, (p.situacao = 'ativo') desc, (p.tipo = p_tipo) desc
   limit 5
 $function$;
 
@@ -53,7 +53,7 @@ begin
   if auth.uid() is null then return new; end if;                          -- importações e rotinas do sistema
   if tg_op = 'UPDATE' and public.produto_chave(new.descricao) is not distinct from public.produto_chave(old.descricao) then return new; end if;
   select p.codigo, p.situacao into o from public.produtos p
-   where public.produto_chave(p.descricao) = public.produto_chave(new.descricao) and p.id is distinct from new.id and p.tipo <> 'despesa'
+   where public.produto_chave(p.descricao) = public.produto_chave(new.descricao) and p.id is distinct from new.id and p.tipo <> 'despesa' and p.aprovacao <> 'recusado'
    order by (p.situacao = 'ativo') desc limit 1;
   if found then
     raise exception 'Já existe o produto % com esta mesma descrição (mesmo com as palavras em outra ordem)%. %', coalesce(o.codigo, '(sem código)'),
