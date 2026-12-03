@@ -6,7 +6,7 @@
 <title>Contas a pagar · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612031441">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612031249">
 <style>
   .aviso-box { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 6px 0; }
   .sub-ed table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -58,12 +58,13 @@
 <body data-modulo="pagar" data-titulo="Contas a pagar" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612031441"></script>
-<script src="../../assets/js/ui.js?v=202612031441"></script>
-<script src="../../assets/js/auth.js?v=202612031441"></script>
-<script src="../../assets/js/layout.js?v=202612031441"></script>
-<script src="../../assets/js/cadastro.js?v=202612031441"></script>
-<script src="../../assets/js/comprovante.js?v=202612031441"></script>
+<script src="../../assets/js/supabase.js?v=202612031249"></script>
+<script src="../../assets/js/ui.js?v=202612031249"></script>
+<script src="../../assets/js/auth.js?v=202612031249"></script>
+<script src="../../assets/js/layout.js?v=202612031249"></script>
+<script src="../../assets/js/cadastro.js?v=202612031249"></script>
+<script src="../../assets/js/comprovante.js?v=202612031249"></script>
+<script src="../../assets/js/nf-vinculo.js?v=202612031249"></script>
 <script>
 /* =====================================================================
    Contas a pagar
@@ -542,6 +543,70 @@ function ligarImposto(m) {
   dica();
 }
 let FILA = [], PC_ABERTOS = [], abrirFilaAoCarregar = new URLSearchParams(location.search).has('fila');
+/* ---------- NF pendentes (SQL 232) ----------
+   Material conferido pelo almoxarifado e a NF não apareceu. Depois de 1 dia, o financeiro cobra o fornecedor (ou pede ao comprador),
+   registra a data prometida, vincula a NF quando chegar (XML/PDF) ou fecha "sem NF" com o motivo — só o financeiro fecha sem NF. */
+let NFP = [], abrirNfpAoCarregar = new URLSearchParams(location.search).get('nfpend');
+function desenharNfPendentes() {
+  let box = document.getElementById('filaNfp');
+  const vencidas = NFP.filter(x => x.vencida);
+  if (!window.__ctxNox?.pode('pagar', 'criar') || !NFP.length) { box?.remove(); document.getElementById('mNfp')?.remove(); return; }
+  if (!box) { box = document.createElement('div'); box.id = 'filaNfp'; box.className = 'aviso-box'; box.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px';
+    document.querySelector('#conteudo .barra-ferr')?.before(box); }
+  box.style.borderColor = vencidas.length ? 'var(--erro)' : '';
+  box.innerHTML = `<b>NF pendentes:</b> ${NFP.length} material(is) conferido(s) sem NF${vencidas.length ? ` · <span class="tg erro">${vencidas.length} para cobrar agora</span>` : ' · dentro do prazo'}
+    <button type="button" class="btn fino${vencidas.length ? ' primario' : ''}" id="btnNfp">Abrir NF pendentes</button>`;
+  box.querySelector('#btnNfp').onclick = abrirNfPendentes;
+  if (document.getElementById('mNfp')) abrirNfPendentes();
+}
+function abrirNfPendentes() {
+  const dias = v => Math.max(0, Math.floor((Date.now() - Date.parse(v)) / 864e5));
+  const sit = x => x.vencida ? '<span class="tg erro">cobrar</span>' : x.prometida_ate ? `<span class="tg alerta">prometida até ${dataCurta(x.prometida_ate)}</span>` : '<span class="tg neutro">no prazo (1 dia)</span>';
+  const contato = x => x.ml ? (x.ml_link ? `<a href="${esc(x.ml_link)}" target="_blank" style="color:var(--destaque)">compra no Mercado Livre ›</a>` : 'compra no Mercado Livre')
+    : [x.contato, x.whatsapp || x.telefone, x.email].filter(Boolean).map(esc).join(' · ');
+  const linha = x => `<tr><td>${sit(x)}${x.candidatas ? `<br><span class="tg ok">${x.candidatas} NF para vincular</span>` : ''}</td>
+    <td><a href="${RAIZ}pages/compras/pedidos.html?abrir=${x.pedido_id}" style="color:var(--destaque)">${esc(x.pedido)}</a><br><small class="sub2">${esc(x.fornecedor || '')}</small><br><small class="sub2">${contato(x)}</small></td>
+    <td><small>${(x.itens || []).map(i => `${num2(i.quantidade)} ${esc(i.unidade || '')} ${esc(i.descricao || '')}`).join('<br>')}</small></td>
+    <td>${dataCurta(x.conferido_em)}<br><small class="sub2">${esc(x.conferido_por || '')} · há ${dias(x.conferido_em)} dia(s)</small>${x.comprador ? `<br><small class="sub2">comprador: ${esc(x.comprador)}</small>` : ''}</td>
+    <td class="num">${reais(x.valor)}</td>
+    <td style="min-width:190px">${x.obs ? `<small style="white-space:pre-line;display:block;margin-bottom:4px">${esc(x.obs)}</small>` : ''}
+      <div style="display:flex;gap:4px;flex-wrap:wrap"><button type="button" class="btn fino primario" data-nfp="vincular:${x.id}">Vincular NF…</button>
+      <button type="button" class="btn fino" data-nfp="cobrado:${x.id}">Cobrei…</button>
+      ${x.comprador_id ? `<button type="button" class="btn fino" data-nfp="comprador:${x.id}">Pedir ao comprador…</button>` : ''}
+      <button type="button" class="btn fino" data-nfp="sem_nf:${x.id}">Fechar sem NF…</button></div></td></tr>`;
+  const html = `<h2>NF pendentes · material conferido sem nota</h2>
+    <p class="sub" style="margin:0 0 8px">O almoxarifado conferiu e a NF não apareceu na SEFAZ. Depois de 1 dia, cobre o fornecedor (ou peça ao comprador) e registre a data prometida.
+      Chegou a NF? Vincule (lista da SEFAZ, XML ou PDF). Não tem NF mesmo? Feche sem NF com o motivo. O estoque só entra com a NF vinculada ou fechada sem NF.</p>
+    ${NFP.length ? `<table class="lista-mini"><thead><tr><th></th><th>Pedido</th><th>O que chegou</th><th>Conferido</th><th class="num">Valor</th><th>Cobrança</th></tr></thead><tbody>${NFP.map(linha).join('')}</tbody></table>`
+      : '<p class="sub">Nada pendente. ✓</p>'}
+    <div class="acoes"><button class="btn" id="nfpX">Fechar</button></div>`;
+  let m = document.getElementById('mNfp');
+  if (m) m.querySelector('.modal').innerHTML = html;
+  else { m = abrirModal(html); m.id = 'mNfp'; }
+  m.querySelector('#nfpX').onclick = () => m.remove();
+  m.querySelectorAll('[data-nfp]').forEach(b => b.onclick = () => { const [a, id] = b.dataset.nfp.split(':'); acaoNfPendente(a, NFP.find(x => String(x.id) === id)); });
+}
+async function acaoNfPendente(a, x) {
+  if (!x) return;
+  const feito = txt => { aviso(txt); cfg.recarregar(); };
+  const rpc = async (acao, data, texto) => { const { error } = await db.rpc('almox_nf_cobranca', { p_chegada: x.id, p_acao: acao, p_data: data, p_texto: texto });
+    if (error) { aviso('Não registrou: ' + error.message, true); return false; } return true; };
+  if (a === 'vincular') return abrirVinculoNF({ chegada_id: x.id, pedido_id: x.pedido_id, numero: x.pedido, fornecedor: x.fornecedor, valores: true }, () => cfg.recarregar());
+  if (a === 'cobrado') {
+    const m = abrirModal(`<div class="mini-modal"><h2>Cobrei a NF · ${esc(x.pedido)}</h2>
+      <div class="campo"><label>Até quando o fornecedor prometeu mandar a NF? <span class="obrig">*</span></label><input type="date" id="cbD" value="${new Date(Date.now() + 2 * 864e5).toLocaleDateString('sv-SE')}"></div>
+      <div class="campo"><label>Com quem falou e o que disse <span class="obrig">*</span></label><textarea id="cbT" rows="3" placeholder="ex.: falei com a Ana no WhatsApp, vai emitir amanhã"></textarea></div>
+      <p class="sub">Se a NF não aparecer até essa data, o recado volta para você.</p>
+      <div class="acoes"><button class="btn" id="cbN">Voltar</button><button class="btn primario" id="cbS">Registrar</button></div></div>`);
+    m.querySelector('#cbN').onclick = () => m.remove();
+    m.querySelector('#cbS').onclick = async () => { if (await rpc('cobrado', m.querySelector('#cbD').value || null, m.querySelector('#cbT').value)) { m.remove(); feito('Cobrança registrada'); } };
+    return;
+  }
+  if (a === 'comprador') { const t = await pedirTextoCP('Pedir ao comprador · ' + x.pedido, `O que ${x.comprador || 'o comprador'} deve fazer (vai como recado para ele)`);
+    if (t && await rpc('pedir_comprador', null, t)) feito('Recado enviado ao comprador'); return; }
+  if (a === 'sem_nf') { const t = await pedirTextoCP('Fechar SEM NF · ' + x.pedido, 'Por que fica sem NF? (ex.: fornecedor confirmou por WhatsApp que não emite; compra de pessoa física). O estoque entra e a compra vai para a fila de lançamento como SEM NF.');
+    if (t && await rpc('sem_nf', null, t)) feito('Fechado sem NF · estoque atualizado · está na fila de lançamento'); }
+}
 function desenharFila() {
   let box = document.getElementById('filaNF');
   const podeLancar = window.__ctxNox?.pode('pagar', 'criar'), ag = FILA.filter(x => x.situacao === 'aguardando'), dev = FILA.filter(x => x.situacao === 'devolvido');
@@ -559,11 +624,21 @@ function jaNoTiny(x) {
   return LINHAS.filter(t => t.origem_ref?.sistema === 'tiny' && t.situacao !== 'cancelado' && t.fornecedor_id === x.fornecedor_id && t.empresa_id === x.empresa_id
     && parc.some(p => dia(p.vencimento) === dia(t.data_vencimento) && Math.abs(Number(p.valor) - Number(t.valor)) <= 0.05));
 }
+/* Semáforo (SQL 232): a NF veio da SEFAZ (XML) e o valor bate com a entrada? */
+function sinalNF(x) {
+  if (x.nf === 'SEM NF') return { cor: 'alerta', txt: '⚠ Entrada <b>SEM NF</b>: confira o motivo no pedido antes de lançar.' };
+  if (x.nfe_valor == null) return { cor: 'alerta', txt: '⚠ NF sem XML da SEFAZ (número digitado / PDF anexado no pedido): confira o PDF antes de lançar.' };
+  const dif = Number(x.nfe_valor) - Number(x.valor);
+  if (x.nfe_pedidos) return { cor: 'alerta', txt: `⚠ Esta NF (${reais(x.nfe_valor)} na SEFAZ) também foi usada em ${esc(x.nfe_pedidos)}: confira se a soma dos pedidos bate com a NF.` };
+  if (Math.abs(dif) > 0.05) return { cor: 'alerta', txt: `⚠ Valor da NF na SEFAZ: <b>${reais(x.nfe_valor)}</b> · valor desta entrada: <b>${reais(x.valor)}</b> (diferença ${reais(dif)}). Confira antes de lançar.` };
+  return { cor: 'ok', txt: `✓ NF da SEFAZ (XML) · valor ${reais(x.nfe_valor)} confere com a entrada.` };
+}
+const semaforoNF = x => { if (x.tipo !== 'pedido') return ''; const k = sinalNF(x); return `<br><span class="tg ${k.cor === 'ok' ? 'ok' : 'alerta'}">${k.cor === 'ok' ? 'NF confere' : x.nf === 'SEM NF' ? 'SEM NF' : x.nfe_valor == null ? 'sem XML' : 'conferir valor'}</span>`; };
 function abrirFila() {
   const linha = x => `<tr><td>${x.situacao === 'devolvido' ? '<span class="tg erro">devolvida</span>' : '<span class="tg alerta">aguardando</span>'}</td>
     <td>NF ${esc(x.nf)}${x.serie ? '-' + esc(x.serie) : ''}<br><small class="sub2">emissão ${dataCurta(x.emissao)}</small></td><td>${esc(x.fornecedor || '')}</td>
     <td>${x.pedido_id ? `<a href="${RAIZ}pages/compras/pedidos.html?abrir=${x.pedido_id}" style="color:var(--destaque)">${esc(x.pedido)}</a>` : '<span class="tg neutro">sem pedido (master)</span>'}</td>
-    <td>${esc(x.quem || '')}<br><small class="sub2">${dataCurta(x.recebida_em)}</small></td><td class="num">${reais(x.valor)}${jaNoTiny(x).length ? '<br><span class="tg alerta" title="Já existe título vindo do Tiny com o mesmo vencimento e valor">já veio do Tiny</span>' : ''}</td>
+    <td>${esc(x.quem || '')}<br><small class="sub2">${dataCurta(x.recebida_em)}</small></td><td class="num">${reais(x.valor)}${semaforoNF(x)}${jaNoTiny(x).length ? '<br><span class="tg alerta" title="Já existe título vindo do Tiny com o mesmo vencimento e valor">já veio do Tiny</span>' : ''}</td>
     <td>${x.situacao === 'devolvido' ? `<small>${esc(x.devolvido_motivo || '')}</small>` : `<button type="button" class="btn fino primario" data-lancar="${x.tipo}:${x.id}">Conferir e lançar…</button>`}</td></tr>`;
   const html = `<h2>NF recebidas para lançar no contas a pagar</h2>
     <p class="sub" style="margin:0 0 8px">O almoxarifado já deu entrada (estoque atualizado). Confira valor, vencimentos e categoria e lance; se algo não bater, devolva com o motivo.</p>
@@ -591,6 +666,7 @@ async function abrirConferencia(x) {
     <p class="sub" style="margin:0 0 8px">${sp ? `Sem pedido, aprovada pelo master${x.motivo_sem_pedido ? ' (' + esc(x.motivo_sem_pedido) + ')' : ''}.` : `Pedido <b>${esc(x.pedido)}</b> · valor do pedido ${reais(x.valor_pedido)} · já recebido ${reais(x.valor_recebido_pedido)}.`}
       Entrada dada por ${esc(x.quem || '—')} em ${dataCurta(x.recebida_em)}.</p>
     ${(t => t.length ? `<div class="aviso-box">Atenção: a conta desta NF já veio do Tiny — ${t.map(y => `título nº ${y.id}, venc. ${dataCurta(y.data_vencimento)}, ${reais(y.valor)}${y.situacao === 'pago' ? ' (pago)' : ''}`).join('; ')}. Lançar aqui duplica a conta: ${sp ? 'devolva a NF ou peça para marcá-la como já lançada no Tiny' : 'devolva com o motivo "já lançada no Tiny"'}.</div>` : '')(jaNoTiny(x))}
+    ${sp ? '' : (() => { const k = sinalNF(x); return `<div class="aviso-box" style="${k.cor === 'ok' ? 'background:#e8f5ec;color:var(--ok)' : ''}">${k.txt}</div>`; })()}
     <div class="sub-ed"><div class="secao">O que chegou</div><table><thead><tr><th>Item</th>${sp ? '' : '<th>Pedido</th>'}<th>Nesta NF</th><th class="num">Valor</th></tr></thead><tbody>
       ${recebidos.map(i => `<tr><td>${esc(i.descricao || '')}</td>${sp ? '' : `<td>${num2(i.pedido)} ${esc(i.unidade || '')}</td>`}<td>${num2(i.nesta)} ${esc(i.unidade || '')}</td><td class="num">${reais(i.valor)}</td></tr>`).join('')}</tbody></table>
       <p class="sub" style="margin:4px 0 0">Itens ${reais(somaItens)} · valor da NF <b>${reais(x.valor)}</b>${Math.abs(somaItens - Number(x.valor)) > 0.05 ? ' <span class="tg alerta">diferença de ' + reais(Number(x.valor) - somaItens) + ' (frete, impostos ou desconto?)</span>' : ' <span class="tg ok">confere</span>'}</p></div>
@@ -756,9 +832,10 @@ const cfg = {
       carregarApelidos()
     ]);
     APELIDOS = ap;
-    const [fl, pa] = await Promise.all([ctx.pode('pagar', 'criar') ? db.rpc('cp_fila_nf_recebidas') : { data: [] },
-      ctx.pode('compras') ? db.from('pedidos_compra').select('id, numero, fornecedor_id').in('situacao', ['aprovado', 'enviado', 'recebido_parcial']) : { data: [] }]);
-    FILA = fl.data || []; PC_ABERTOS = pa.data || [];
+    const [fl, pa, nfp] = await Promise.all([ctx.pode('pagar', 'criar') ? db.rpc('cp_fila_nf_recebidas') : { data: [] },
+      ctx.pode('compras') ? db.from('pedidos_compra').select('id, numero, fornecedor_id').in('situacao', ['aprovado', 'enviado', 'recebido_parcial']) : { data: [] },
+      ctx.pode('pagar', 'criar') ? db.rpc('cp_fila_nf_pendentes') : { data: [] }]);
+    FILA = fl.data || []; PC_ABERTOS = pa.data || []; NFP = nfp.data || [];
     const ac = await db.rpc('minhas_acoes'); ACOES = new Set(ac.data || []);
     // Para a busca por OC / PC / NF dos títulos criados no ERP: número do pedido, OC do Tiny e NFs ligadas
     const ids = k => [...new Set(linhas.map(r => r[k]).filter(Boolean))];
@@ -806,7 +883,8 @@ const cfg = {
   ],
   apagado: r => r.situacao === 'cancelado' || r.situacao === 'pago',
   depoisDesenhar: (v, api) => desenharBarras(api),
-  depoisCarregar: () => { desenharFila(); if (abrirFilaAoCarregar && FILA.length) { abrirFilaAoCarregar = false; abrirFila(); } },
+  depoisCarregar: () => { desenharFila(); if (abrirFilaAoCarregar && FILA.length) { abrirFilaAoCarregar = false; abrirFila(); }
+    desenharNfPendentes(); if (abrirNfpAoCarregar && NFP.length) { abrirNfpAoCarregar = null; abrirNfPendentes(); } },
   aoAbrir(m, r, ctx) {
     window.__ctxNox = ctx;
     modalAtual = m;
