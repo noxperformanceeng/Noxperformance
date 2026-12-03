@@ -229,3 +229,9 @@ end $$;
 
 select public.ligar_auditoria('nfe_manifestacoes');
 select public.ligar_tempo_real('nfe_manifestacoes');
+
+-- ---------- 233b (aplicado em 03/12): a nota só sai da lista quando a SEFAZ REGISTRA a resposta ----------
+-- nfe_responder não muda mais a situação da nota em "não reconheço"/"é nossa"; nfe_manifestacao_resultado tira a nota
+-- da lista quando registrada; nfe_sem_pedido_lista mostra "aguardando envio à SEFAZ"; o cartão do Dashboard conta só as sem resposta.
+-- Endereço de eventos: www.nfe.fazenda.gov.br usa certificado ICP-Brasil, que o servidor do banco não reconhece
+-- (a função sefaz-manifestar fica pronta, mas os agendamentos só ligam quando a conexão estiver resolvida).

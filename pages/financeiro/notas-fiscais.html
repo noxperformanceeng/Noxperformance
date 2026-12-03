@@ -6,7 +6,7 @@
 <title>Notas fiscais · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612031514">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612031332">
 <style>
   .aviso-box { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 6px 0; }
   .nf-cnpjs { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 10px; margin: 0 0 12px; }
@@ -31,12 +31,12 @@
 <body data-modulo="notas" data-titulo="Notas fiscais" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612031514"></script>
-<script src="../../assets/js/ui.js?v=202612031514"></script>
-<script src="../../assets/js/auth.js?v=202612031514"></script>
-<script src="../../assets/js/layout.js?v=202612031514"></script>
-<script src="../../assets/js/destino-estoque.js?v=202612031514"></script>
-<script src="../../assets/js/cadastro.js?v=202612031514"></script>
+<script src="../../assets/js/supabase.js?v=202612031332"></script>
+<script src="../../assets/js/ui.js?v=202612031332"></script>
+<script src="../../assets/js/auth.js?v=202612031332"></script>
+<script src="../../assets/js/layout.js?v=202612031332"></script>
+<script src="../../assets/js/destino-estoque.js?v=202612031332"></script>
+<script src="../../assets/js/cadastro.js?v=202612031332"></script>
 <script>
 /* =====================================================================
    Notas fiscais de entrada (NF-e emitidas contra a NOX), separadas por CNPJ
@@ -256,12 +256,15 @@ function desenharSemPedido() {
 }
 function abrirSemPedido() {
   const reais = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-  const linha = x => `<tr><td><input type="checkbox" data-sp="${x.id}" style="width:18px;height:18px"></td>
+  const ENV = { desconhecimento: 'não reconheço', confirmacao: 'é nossa', nao_realizada: 'operação não realizada' };
+  const envio = x => { if (!x.envio) return ''; const [t, sit] = x.envio.split(':');
+    return `<br><span class="tg ${sit === 'erro' ? 'erro' : 'alerta'}" title="A nota sai da lista quando a SEFAZ registrar a resposta">${sit === 'erro' ? 'SEFAZ recusou' : 'aguardando envio à SEFAZ'}: ${ENV[t] || t}</span>`; };
+  const linha = x => `<tr><td>${x.envio && !x.envio.endsWith(':erro') ? '' : `<input type="checkbox" data-sp="${x.id}" style="width:18px;height:18px">`}</td>
     <td>${dataCurta(x.emissao)}<br><small class="sub2">responder até ${dataCurta(x.prazo)}</small></td>
     <td>NF ${esc(x.numero || '')}<br><small class="sub2">${etiquetaEmpresa(x.empresa_id, (EMPRESAS.find(e => e.id === x.empresa_id) || {}).nome || '')}</small></td>
     <td>${esc(x.emitente || '')}${x.tem_cadastro ? '' : ' <span class="tg alerta" title="Este emitente não está no cadastro de fornecedores">sem cadastro</span>'}<br><small class="sub2">${fmtCnpj(x.cnpj)}${x.natureza ? ' · ' + esc(x.natureza) : ''}</small>
       ${(x.itens || []).length ? `<br><small class="sub2">${x.itens.map(esc).join(' · ')}</small>` : x.documento === 'resumo' ? '<br><small class="sub2">só resumo (sem itens)</small>' : ''}</td>
-    <td class="num">${reais(x.valor)}</td></tr>`;
+    <td class="num">${reais(x.valor)}${envio(x)}</td></tr>`;
   const tabela = (ls, tit) => ls.length ? `<div class="secao" style="margin:8px 0 4px">${tit}</div><table class="lista-mini"><thead><tr><th></th><th>Emissão</th><th>NF</th><th>Emitente</th><th class="num">Valor</th></tr></thead><tbody>${ls.map(linha).join('')}</tbody></table>` : '';
   const novas = SEMPED.filter(x => x.nova), antigas = SEMPED.filter(x => !x.nova);
   const html = `<h2>NF sem pedido de compra</h2>
@@ -285,12 +288,12 @@ function abrirSemPedido() {
     p.querySelector('#spTS').onclick = () => { const v = p.querySelector('#spT').value.trim(); if (!v) return aviso('Preencha o campo', true); p.remove(); res(v); }; });
   m.querySelector('#spX').onclick = () => m.remove();
   m.querySelector('#spOk').onclick = () => { const n = marcadas().length; if (!n) return aviso('Marque as notas', true);
-    if (confirm(`Confirmar na SEFAZ que ${n} nota(s) marcada(s) são compras da NOX?`)) responder('e_nossa', null, 'confirmadas na SEFAZ'); };
+    if (confirm(`Confirmar na SEFAZ que ${n} nota(s) marcada(s) são compras da NOX?`)) responder('e_nossa', null, 'confirmação pedida (sai da lista quando a SEFAZ registrar)'); };
   m.querySelector('#spNc').onclick = async () => { if (!marcadas().length) return aviso('Marque as notas', true);
     const t = await pedir('Não é compra', 'O que é a nota? (ex.: devolução de cliente, remessa para conserto)'); if (t) responder('nao_compra', t, 'tiradas da lista'); };
   m.querySelector('#spNao').onclick = async () => { const n = marcadas().length; if (!n) return aviso('Marque as notas', true);
     const t = await pedir(`Não reconheço ${n} nota(s)`, 'Por que a NOX não reconhece? (fica registrado). A SEFAZ é avisada de que a NOX não fez essa compra — use só se tiver certeza.');
-    if (t && confirm(`Avisar a SEFAZ que a NOX NÃO reconhece ${n} nota(s)? Isso não pode ser desfeito.`)) responder('nao_reconheco', t, 'SEFAZ avisada: não reconhecida'); };
+    if (t && confirm(`Avisar a SEFAZ que a NOX NÃO reconhece ${n} nota(s)? Isso não pode ser desfeito.`)) responder('nao_reconheco', t, '"não reconheço" pedido (sai da lista quando a SEFAZ registrar)'); };
 }
 
 function desenharCnpjs(linhas) {
