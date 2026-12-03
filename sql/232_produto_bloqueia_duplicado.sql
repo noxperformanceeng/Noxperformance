@@ -24,7 +24,7 @@ language sql immutable set search_path = public, extensions as $f$
   b as (select case when w in ('CHAPA','SAIDA','ENTRADA','CORPO','SEM','COM') and prox is not null and prox !~ '\d' then w || '_' || prox else w end w, o
           from tk where not (ant in ('CHAPA','SAIDA','ENTRADA','CORPO','SEM','COM') and w !~ '\d'))
   select coalesce(string_agg(w, ' ' order by w) filter (where w !~ '\d'), '') || ' | '
-      || coalesce(string_agg(regexp_replace(w, '^(\d+(?:[.,]\d+)?)MM$', '\1'), ' ' order by o) filter (where w ~ '\d'), '') from b
+      || coalesce(string_agg(replace(regexp_replace(w, '^(\d+(?:[.,]\d+)?)MM$', '\1'), ',', '.'), ' ' order by o) filter (where w ~ '\d'), '') from b   -- 1,20 = 1.20
 $f$;
 create index if not exists produtos_chave_idx on public.produtos (public.produto_chave(descricao));
 
