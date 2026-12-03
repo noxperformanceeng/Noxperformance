@@ -6,7 +6,7 @@
 <title>Lançamentos · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612031336">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612031406">
 <style>
   .cab-tela .acoes-cab { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .cab-tela input[type=month] { width: 150px; padding: 6px 8px; }
@@ -24,12 +24,12 @@
 <body data-modulo="lancamentos" data-titulo="Lançamentos" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612031336"></script>
-<script src="../../assets/js/ui.js?v=202612031336"></script>
-<script src="../../assets/js/auth.js?v=202612031336"></script>
-<script src="../../assets/js/layout.js?v=202612031336"></script>
-<script src="../../assets/js/cadastro.js?v=202612031336"></script>
-<script src="../../assets/js/rh.js?v=202612031336"></script>
+<script src="../../assets/js/supabase.js?v=202612031406"></script>
+<script src="../../assets/js/ui.js?v=202612031406"></script>
+<script src="../../assets/js/auth.js?v=202612031406"></script>
+<script src="../../assets/js/layout.js?v=202612031406"></script>
+<script src="../../assets/js/cadastro.js?v=202612031406"></script>
+<script src="../../assets/js/rh.js?v=202612031406"></script>
 <script>
 /* =====================================================================
    Lançamentos do mês (competência)
@@ -43,6 +43,9 @@
      Lançados à mão (valor da contabilidade), valem os manuais. Hora extra = (salário + insalubridade) ÷ horas do mês.
    - Competência fechada: tudo travado (fechar/reabrir é ação liberada em Usuários e acessos).
    ===================================================================== */
+let CANC = [];   // lançamentos cancelados pelo RH no mês (SQL 230)
+let PESSOAS_RH = [];
+const nomeUsuario = id => (PESSOAS_RH.find(p => p.id === id) || {}).nome || '';
 let CTX, LANC = [], COMP = lerCompetencia(), FECHADAS = [], ACOES = new Set(), visao = 'func', PODE = false, ordemF = { campo: 'nome', asc: true }, ordemE = { campo: '', asc: true };
 const MULT_HORA = { '150': 1.5, '9161': 2, '8069': 1, 'N002': 1.5 };   // horas → valor (hora × fator); extras: hora com insalubridade
 
@@ -87,11 +90,13 @@ const MULT_HORA = { '150': 1.5, '9161': 2, '8069': 1, 'N002': 1.5 };   // horas 
 
 async function carregar() {
   document.getElementById('bHol').href = 'holerites.html?c=' + COMP;
-  const [l, c] = await Promise.all([
+  const [l, c, cc] = await Promise.all([
     buscarTodos(() => db.from('rh_lancamentos').select('*').eq('competencia', COMP + '-01').order('id')),
-    db.from('rh_competencias').select('*').eq('competencia', COMP + '-01')
+    db.from('rh_competencias').select('*').eq('competencia', COMP + '-01'),
+    db.from('rh_lancamentos_cancelados').select('*').eq('competencia', COMP + '-01').order('cancelado_em')
   ]);
-  LANC = l; FECHADAS = (c.data || []).filter(x => x.situacao === 'fechada').map(x => x.empresa_id);
+  LANC = l; CANC = cc.data || [];
+  if (!PESSOAS_RH.length) PESSOAS_RH = (await db.rpc('recados_pessoas')).data || []; FECHADAS = (c.data || []).filter(x => x.situacao === 'fechada').map(x => x.empresa_id);
   desenhar();
 }
 
@@ -199,8 +204,12 @@ function abrirFuncionario(fid) {
       return sep + `<tr${aConf ? ' style="background:color-mix(in srgb,#f5a623 16%,transparent)"' : ''}><td>${esc(ev.codigo)}</td><td>${esc(ev.descricao)}${aConf ? ' <span class="tg alerta">a conferir</span>' : ''}${l.observacao ? `<small class="sub2">${esc(l.observacao)}</small>` : ''}</td><td class="num">${refBR(ev, l.referencia)}</td>
         <td class="num">${ev.tipo === 'provento' ? num2(l.valor) : ''}</td><td class="num">${ev.tipo === 'desconto' ? num2(l.valor) : ev.tipo === 'informativo' ? '(' + num2(l.valor) + ')' : ''}</td>
         <td>${manual ? '<small>Lançamentos</small>' : l.origem === 'calculo' ? `<small class="tg neutro" title="${esc(l.observacao || '')}">🔒 Cálculo automático</small>` : `<a class="tg neutro" href="${TELAS_URL[l.origem] || '#'}${l.origem_id && CADASTRO_RH.includes(l.origem) ? '?abrir=' + l.origem_id : ''}" title="Abrir o registro de origem">🔒 ${esc(TELAS_RH[l.origem] || l.origem)} ↗</a>`}</td>
-        <td style="white-space:nowrap">${manual && pode ? `${aConf ? `<button class="acao-linha" data-conf="${l.id}" title="Valor conferido" style="color:var(--ok,#2e9e5b);font-weight:700">✓</button>` : ''}<button class="acao-linha" data-ed="${l.id}" title="Alterar">✎</button>${CTX.admin ? `<button class="acao-linha" data-rm="${l.id}" title="Excluir (só o master)">✕</button>` : ''}` : ''}</td></tr>`; }).join('')
+        <td style="white-space:nowrap">${manual && pode ? `${aConf ? `<button class="acao-linha" data-conf="${l.id}" title="Valor conferido" style="color:var(--ok,#2e9e5b);font-weight:700">✓</button>` : ''}<button class="acao-linha" data-ed="${l.id}" title="Alterar">✎</button><button class="acao-linha" data-canc="${l.id}" title="Cancelar este lançamento (feito por engano)">⊘</button>${CTX.admin ? `<button class="acao-linha" data-rm="${l.id}" title="Excluir (só o master)">✕</button>` : ''}` : ''}</td></tr>`; }).join('')
       : '<tr><td colspan="7" class="vazio">Nenhum lançamento neste mês.</td></tr>';
+    const cs = CANC.filter(c => c.funcionario_id === fid);
+    if (cs.length) m.querySelector('#lLista').insertAdjacentHTML('beforeend', `<tr><td colspan="7" class="secao" style="padding-top:10px">Cancelados (não entram na folha)</td></tr>` +
+      cs.map(c => { const ev = evento(c.evento_id); return `<tr style="color:var(--texto-suave)"><td><s>${esc(ev.codigo)}</s></td><td><s>${esc(ev.descricao)}</s><small class="sub2">Motivo: ${esc(c.motivo)} · ${esc(nomeUsuario(c.cancelado_por))} · ${new Date(c.cancelado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small></td>
+        <td class="num"><s>${refBR(ev, c.referencia)}</s></td><td class="num">${ev.tipo === 'provento' ? '<s>' + num2(c.valor) + '</s>' : ''}</td><td class="num">${ev.tipo !== 'provento' ? '<s>' + num2(c.valor) + '</s>' : ''}</td><td><small>cancelado</small></td><td></td></tr>`; }).join(''));
     const t = totais(ls);
     m.querySelector('#lTot').innerHTML = `<span>Contábil: vencimentos <b>${num2(t.pc)}</b> · descontos <b>${num2(t.dc)}</b> · líquido <b>${reais(t.pc - t.dc)}</b></span>` +
       (t.pn || t.dn ? `<span>Não contábil: líquido <b>${reais(t.pn - t.dn)}</b></span>` : '');
@@ -212,6 +221,25 @@ function abrirFuncionario(fid) {
       const { error } = await db.from('rh_lancamentos').delete().eq('id', +b.dataset.rm);
       if (error) return aviso('Não excluiu: ' + error.message, true);
       LANC = LANC.filter(x => x.id !== +b.dataset.rm); await pegarCalculo(fid); desenharLista(); desenhar();
+    });
+    m.querySelectorAll('[data-canc]').forEach(b => b.onclick = () => {
+      const l = LANC.find(x => x.id === +b.dataset.canc), ev = evento(l.evento_id);
+      const j = abrirModal(`<h2>Cancelar lançamento</h2>
+        <p class="sub" style="margin:0 0 8px">${esc(ev.codigo)} · ${esc(ev.descricao)} · ${reais(l.valor)}. Ele sai da folha, mas fica registrado com o motivo.</p>
+        <div class="campo"><label>Por que está cancelando? (obrigatório)</label><textarea id="cMot" rows="3" maxlength="1000" placeholder="Ex.: a falta já entrou pela tela Faltas; lancei em dobro"></textarea></div>
+        <div class="acoes"><button class="btn" id="cN">Voltar</button><button class="btn primario" id="cOk">Cancelar lançamento</button></div>`);
+      j.querySelector('#cMot').focus(); j.querySelector('#cN').onclick = () => j.remove();
+      j.querySelector('#cOk').onclick = async () => {
+        const motivo = j.querySelector('#cMot').value.trim();
+        if (motivo.length < 10) return aviso('Explique o motivo (pelo menos 10 letras)', true);
+        j.querySelector('#cOk').disabled = true;
+        const { error } = await db.rpc('rh_cancelar_lancamento', { p_id: l.id, p_motivo: motivo });
+        if (error) { j.querySelector('#cOk').disabled = false; return aviso('Não cancelou: ' + error.message, true); }
+        j.remove(); aviso('Lançamento cancelado');
+        LANC = LANC.filter(x => x.id !== l.id);
+        CANC = (await db.from('rh_lancamentos_cancelados').select('*').eq('competencia', COMP + '-01').order('cancelado_em')).data || [];
+        await pegarCalculo(fid); desenharLista(); desenhar();
+      };
     });
     m.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => {
       const l = LANC.find(x => x.id === +b.dataset.ed); editando = l.id;
