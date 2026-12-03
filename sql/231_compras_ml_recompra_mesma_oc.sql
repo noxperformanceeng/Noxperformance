@@ -4,8 +4,8 @@
 -- O que muda (linguagem de negócio):
 -- 1) Quando o ML cancela a compra (falta de estoque, Pix que venceu sem pagamento, ou outro motivo) e ela
 --    ainda não foi paga nem recebida, a OC NÃO é cancelada: ela volta sozinha para "aprovada" (falta comprar),
---    o Pix vencido sai da OC e da conta a pagar (a conta fica em aberto, sem Pix, com o aviso "não pagar"),
---    e a compra cancelada fica registrada na linha do tempo da OC.
+--    o Pix vencido sai da OC, a conta a pagar (não paga) sai do Contas a pagar e a compra cancelada fica
+--    registrada na linha do tempo da OC.
 --    O comprador recebe recado: "compre de novo no ML; o sistema liga a nova compra nesta mesma OC, não crie OC nova".
 --    Quem pediu (solicitação) recebe recado avisando que a compra foi refeita e a entrega vai atrasar.
 --    A nova compra se liga sozinha à mesma OC (pelo anúncio ou pelo valor) e o Pix novo vai para a conta a pagar.
@@ -13,7 +13,11 @@
 -- 2) Se a compra cancelada já tinha sido paga ou recebida: não mexe na OC, só avisa o comprador para conferir o reembolso.
 -- 3) O aviso de "Pix vencido" na linha do tempo deixa de dizer "gere um novo Pix" (o ML não deixa: a compra morre).
 -- 4) Toda OC cancelada (por alguém, quando não precisa mais) que atende uma solicitação avisa quem pediu.
--- Sem drop. Para desfazer: reaplicar ml_compra_cancelada e ml_compra_alertas do 214 e ml_compra_sincronizar do 198.
+-- 5) OC do pedido de aprovação do ML: a conta a pagar só nasce quando a compra é feita no ML (já com o Pix),
+--    e não mais na aprovação (antes ia sem Pix e sem nada). As OCs aprovadas que ainda não foram compradas
+--    perdem a conta (sem pagamento) e ela volta sozinha quando a compra for feita.
+-- Sem drop. Para desfazer: reaplicar ml_compra_cancelada e ml_compra_alertas do 214, ml_compra_sincronizar e ml_compra_ligar do 198
+-- e tirar o trecho do ML do pc_projetar.
 -- =====================================================================
 
 -- Compra do ML que já foi de uma OC e foi cancelada (histórico; a OC atual fica em pedido_compra_id)
@@ -60,11 +64,8 @@ begin
   exception when others then
     null;   -- OC antiga com alguma trava (ex.: item sem categoria): fica "em andamento", a nova compra liga do mesmo jeito
   end;
-  -- conta a pagar fica em aberto, sem o Pix morto, até a nova compra trazer o Pix novo
-  -- (no Contas a pagar aparece a etiqueta "Compra do ML cancelada · não pagar")
-  update public.titulos_pagar set pix = null, link_pagamento = null, pix_expira = null, ml_pagamento = 'recomprar', ml_pago_em = null, urgente = false,
-         situacao = case when situacao = 'programado' then 'aberto' else situacao end, data_programada = null
-   where pedido_compra_id = p.id and coalesce(valor_pago, 0) = 0 and situacao not in ('cancelado', 'pago');
+  -- a conta a pagar (não paga) sai do Contas a pagar: volta sozinha quando a nova compra for feita no ML
+  perform public.pc_projetar(p.id);
 
   perform public.pc_evento(p.id, 'recompra_ml', 'Compra ' || p_ml || ' cancelada: ' || v_motivo || ' · a OC voltou para "aprovada" para comprar de novo no ML (a nova compra se liga sozinha aqui)',
     jsonb_build_object('ml_order_id', p_ml, 'motivo', case when c.status = 'cancelled' then 'cancelada_ml' else 'pix_vencido' end));
@@ -247,3 +248,39 @@ revoke execute on function public.pc_cancelada_avisa() from public, anon, authen
 
 create or replace trigger pc_cancelada_avisa after update of situacao on public.pedidos_compra
   for each row execute function public.pc_cancelada_avisa();
+
+-- 5) Conta a pagar da OC do ML só depois da compra feita no ML
+do $$ declare d text; n text; begin
+  d := pg_get_functiondef('public.pc_projetar(bigint)'::regprocedure);
+  if position('OC do pedido de aprovação do Mercado Livre' in d) > 0 then return; end if;   -- já aplicado
+  n := replace(d,
+$x$    if exists (select 1 from public.titulos_pagar where pedido_compra_id = p_id and origem_ref->>'antecipado' = 'true' and situacao <> 'cancelado') then return 0; end if;$x$,
+$x$    -- OC do pedido de aprovação do Mercado Livre: a conta só nasce quando a compra é feita no ML (e some se o ML cancelar a compra)
+    if p.ml_item_id is not null and not exists (select 1 from public.ml_compras m where m.pedido_compra_id = p_id)
+       and exists (select 1 from public.fornecedores f where f.id = p.fornecedor_id and upper(trim(f.nome)) = 'MERCADO LIVRE') then
+      delete from public.titulos_pagar where pedido_compra_id = p_id and origem = 'pedido_compra' and origem_ref->>'antecipado' = 'true'
+         and coalesce(valor_pago, 0) = 0 and situacao in ('aberto', 'programado');
+      return 0;
+    end if;
+    if exists (select 1 from public.titulos_pagar where pedido_compra_id = p_id and origem_ref->>'antecipado' = 'true' and situacao <> 'cancelado') then return 0; end if;$x$);
+  if n = d then raise exception 'pc_projetar: ponto de troca não encontrado'; end if;
+  execute n;
+end $$;
+
+-- a compra do ML foi ligada à OC: a conta a pagar nasce agora (e o Pix entra logo em seguida)
+do $$ declare d text; n text; begin
+  d := pg_get_functiondef('public.ml_compra_ligar(bigint, bigint, text)'::regprocedure);
+  if position('perform pc_projetar(p_pedido)' in d) > 0 then return; end if;   -- já aplicado
+  n := replace(d, $x$  perform ml_compra_sincronizar(p_ml);
+end $x$, $x$  perform pc_projetar(p_pedido);
+  perform ml_compra_sincronizar(p_ml);
+end $x$);
+  if n = d then raise exception 'ml_compra_ligar: ponto de troca não encontrado'; end if;
+  execute n;
+end $$;
+
+-- OCs do ML aprovadas e ainda não compradas: tira a conta sem Pix (volta sozinha com a compra)
+select public.pc_projetar(p.id)
+  from public.pedidos_compra p
+ where p.ml_item_id is not null and p.situacao in ('aprovado', 'enviado') and coalesce(p.origem, 'sistema') <> 'tiny'
+   and not exists (select 1 from public.ml_compras m where m.pedido_compra_id = p.id);
