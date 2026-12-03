@@ -17,12 +17,36 @@
     <div class="seg" role="group" aria-label="Filtro"><button type="button" data-f="abertos" aria-pressed="true">Em aberto</button><button type="button" data-f="todos" aria-pressed="false">Todos (30 dias)</button></div></div>
     <div id="env"></div></section>
   <section class="bloco" aria-labelledby="tFei" style="margin-top:16px"><div class="bloco-cab"><h2 id="tFei">Que eu já fiz (30 dias)</h2></div><div id="fei"></div></section>
+  <section class="bloco" aria-labelledby="tHist" style="margin-top:16px" id="blHist">
+    <div class="bloco-cab"><h2 id="tHist">Histórico e busca</h2><span class="bloco-sub" id="hContagem"></span><div id="hRel" style="margin-left:auto"></div></div>
+    <div class="rc-hfiltros">
+      <input type="search" id="hBusca" placeholder="Buscar no texto ou na resposta">
+      <select id="hDir"><option value="">Mandados e recebidos</option><option value="para">Recebidos (para mim)</option><option value="de">Que eu mandei</option></select>
+      <select id="hPessoa"><option value="">Qualquer pessoa</option></select>
+      <select id="hSit"><option value="">Qualquer situação</option><option value="aberto">Em aberto</option><option value="novo">Ainda não viu</option><option value="visto">Visto</option><option value="andamento">Em andamento</option><option value="feito">Feito</option><option value="atrasado">Atrasado</option></select>
+      <label>De <input type="date" id="hDe"></label><label>até <input type="date" id="hAte"></label>
+      <button type="button" class="btn discreto fino" id="hLimpar">Limpar</button>
+    </div>
+    <div id="hist"></div></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../assets/js/supabase.js?v=202611242100"></script>
 <script src="../assets/js/ui.js?v=202611242100"></script>
 <script src="../assets/js/auth.js?v=202611242100"></script>
 <script src="../assets/js/layout.js?v=202611242100"></script>
+<style>
+  .rc-hfiltros { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 2px 0 10px; font-size: 13px; }
+  .rc-hfiltros input[type=search] { flex: 1 1 220px; max-width: 320px; }
+  .rc-hfiltros select, .rc-hfiltros input { width: auto; padding: 5px 8px; font-size: 13px; }
+  .rc-hfiltros label { display: flex; gap: 4px; align-items: center; font-weight: 400; margin: 0; color: var(--texto-suave); }
+  .rc-htab { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .rc-htab th { text-align: left; font-weight: 600; color: var(--texto-suave); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--linha); white-space: nowrap; }
+  .rc-htab td { padding: 7px 8px; border-bottom: 1px solid var(--linha); vertical-align: top; }
+  .rc-htab td.txt { max-width: 520px; cursor: pointer; }
+  .rc-htab td.txt .rc-corpo { margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
+  .rc-htab tr.aberto td.txt .rc-corpo { -webkit-line-clamp: unset; display: block; }
+  .rc-htab td.nw { white-space: nowrap; }
+</style>
 <script>
 /* Recados (tabela recados: cada um vê só os que mandou e os que recebeu).
    Vários destinatários: uma linha por pessoa com o mesmo "grupo". Situação: não viu → visto → em andamento → feito.
@@ -31,7 +55,7 @@ const $ = id => document.getElementById(id);
 const hojeISO = () => new Date().toLocaleDateString('sv-SE');
 const dm = d => d ? String(d).slice(0, 10).split('-').reverse().slice(0, 2).join('/') : '';
 const dhm = d => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-let CTX, PESSOAS = null, FILTRO = 'abertos', ANEXOS = {};
+let CTX, PESSOAS = null, FILTRO = 'abertos', ANEXOS = {}, HIST = [];
 const ABERTOS = new Set();   // recados abertos por clique (continuam abertos quando a tela se atualiza sozinha)
 const nomePessoa = id => ((PESSOAS || []).find(p => p.id === id)?.nome || 'alguém').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
 const prazoTxt = d => { if (!d) return ''; const h = hojeISO();
@@ -68,6 +92,9 @@ async function abrirAnexo(caminho) {
 
 async function carregar() {
   if (!PESSOAS) PESSOAS = (await db.rpc('recados_pessoas')).data || [];
+  if ($('hPessoa').options.length === 1) $('hPessoa').innerHTML += PESSOAS.filter(p => p.id !== CTX.usuario.id)
+    .sort((a, b) => nomePessoa(a.id).localeCompare(nomePessoa(b.id))).map(p => `<option value="${p.id}">${esc(nomePessoa(p.id))}</option>`).join('');
+  carregarHist();   // tempo real: o histórico também se atualiza sozinho
   const eu = CTX.usuario.id, desde = new Date(Date.now() - 30 * 864e5).toISOString();
   const { data, error } = await db.from('recados').select('*').or(`feito_em.is.null,feito_em.gte.${desde}`).order('criado_em', { ascending: false }).limit(400);
   if (error) return aviso('Não carregou os recados: ' + error.message, true);
@@ -151,6 +178,46 @@ async function novoRecado() {
   };
 }
 
+// Histórico e busca: todos os recados que a pessoa mandou ou recebeu, sem limite de 30 dias (um por destinatário)
+const atrasado = r => !r.feito_em && r.prazo && r.prazo < hojeISO();
+async function carregarHist() {
+  const de = $('hDe').value, ate = $('hAte').value, dir = $('hDir').value, eu = CTX.usuario.id;
+  try {
+    HIST = await buscarTodos(() => { let q = db.from('recados').select('*').order('criado_em', { ascending: false });
+      if (de) q = q.gte('criado_em', new Date(de + 'T00:00:00').toISOString());
+      if (ate) q = q.lte('criado_em', new Date(ate + 'T23:59:59').toISOString());
+      if (dir === 'para') q = q.eq('para_id', eu); else if (dir === 'de') q = q.eq('de_id', eu);
+      return q; });
+  } catch (e) { return aviso('Não carregou o histórico: ' + e.message, true); }
+  desenharHist();
+}
+function filtrarHist() {
+  const b = semAcento($('hBusca').value.trim()), pes = $('hPessoa').value, st = $('hSit').value, eu = CTX.usuario.id;
+  return HIST.filter(r => {
+    if (pes && r.de_id !== pes && r.para_id !== pes) return false;
+    if (st === 'aberto' && r.feito_em) return false;
+    if (st === 'atrasado' && !atrasado(r)) return false;
+    if (st && !['aberto', 'atrasado'].includes(st) && estado(r) !== st) return false;
+    if (b && !semAcento([r.texto, r.resposta, nomePessoa(r.de_id), nomePessoa(r.para_id)].join(' ')).includes(b)) return false;
+    return true;
+  });
+}
+function desenharHist() {
+  const l = filtrarHist(), eu = CTX.usuario.id;
+  $('hContagem').textContent = `${l.length} recado${l.length === 1 ? '' : 's'}`;
+  $('hist').innerHTML = l.length ? `<div style="overflow:auto"><table class="rc-htab"><thead><tr><th>Enviado</th><th>De</th><th>Para</th><th>Recado</th><th>Prazo</th><th>Situação</th></tr></thead><tbody>${l.slice(0, 500).map(r => `
+      <tr class="${ABERTOS.has('h' + r.id) ? 'aberto' : ''}" data-h="${r.id}"><td class="nw">${dhm(r.criado_em)}</td>
+        <td class="nw">${r.de_id === eu ? '<b>Eu</b>' : esc(nomePessoa(r.de_id))}</td><td class="nw">${r.para_id === eu ? '<b>Eu</b>' : esc(nomePessoa(r.para_id))}</td>
+        <td class="txt" title="Clique para ver o recado inteiro"><p class="rc-corpo">${esc(r.texto)}</p>${r.resposta ? `<small class="rc-resp rc-corpo">↳ ${esc(r.resposta)}</small>` : ''}${anexosHtml([r.id])}</td>
+        <td class="nw">${r.prazo ? (atrasado(r) ? `<span class="rc-prazo atrasado">${dm(r.prazo)} · atrasado</span>` : dm(r.prazo)) : ''}</td><td class="nw">${sit(r)}</td></tr>`).join('')}</tbody></table></div>
+      ${l.length > 500 ? '<p class="bloco-sub">Mostrando os 500 mais recentes. Use os filtros ou exporte para ver todos.</p>' : ''}`
+    : vazio('Nenhum recado com esses filtros.');
+  // anexos dos recados que só aparecem aqui (mais antigos que 30 dias)
+  const falta = l.slice(0, 500).map(r => r.id).filter(id => !(id in ANEXOS));
+  if (falta.length) { falta.forEach(id => ANEXOS[id] = ANEXOS[id] || []);
+    db.from('recados_anexos').select('*').in('recado_id', falta.slice(0, 300)).then(({ data }) => { if (data?.length) { data.forEach(a => ANEXOS[a.recado_id].push(a)); desenharHist(); } }); }
+}
+
 (async () => {
   CTX = await iniciarTela();
   if (!CTX) return;
@@ -167,6 +234,19 @@ async function novoRecado() {
   document.querySelector('.seg').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b) return;
     FILTRO = b.dataset.f; document.querySelectorAll('.seg [data-f]').forEach(x => x.setAttribute('aria-pressed', x === b)); carregar(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') carregar(); });
+  // histórico: começa nos últimos 90 dias; período e direção buscam de novo no banco, o resto filtra na tela
+  const ini = () => { $('hDe').value = new Date(Date.now() - 90 * 864e5).toLocaleDateString('sv-SE'); $('hAte').value = ''; };
+  ini();
+  ['hDe', 'hAte', 'hDir'].forEach(id => $(id).addEventListener('change', carregarHist));
+  ['hPessoa', 'hSit'].forEach(id => $(id).addEventListener('change', desenharHist));
+  ligarBusca($('hBusca'), desenharHist);
+  $('hLimpar').onclick = () => { ini(); ['hBusca', 'hDir', 'hPessoa', 'hSit'].forEach(id => $(id).value = ''); carregarHist(); };
+  $('hist').addEventListener('click', e => { const tr = e.target.closest('[data-h]'); if (!tr || !e.target.closest('td.txt') || getSelection().toString()) return;
+    const k = 'h' + tr.dataset.h; ABERTOS.has(k) ? ABERTOS.delete(k) : ABERTOS.add(k); tr.classList.toggle('aberto'); });
+  botoesRelatorio('hRel', () => ({ arquivo: 'recados_historico', titulo: 'Histórico de recados',
+    colunas: ['Enviado em', 'De', 'Para', 'Recado', 'Prazo', 'Situação', 'Visto em', 'Começou em', 'Feito em', 'Resposta'],
+    linhas: filtrarHist().map(r => [dhm(r.criado_em), nomePessoa(r.de_id), nomePessoa(r.para_id), r.texto, r.prazo ? dm(r.prazo) : '',
+      atrasado(r) ? 'atrasado' : ROT[estado(r)], dhm(r.visto_em), dhm(r.iniciado_em), dhm(r.feito_em), r.resposta || '']) }));
   await carregar();   // carregar() global: o sistema já recarrega sozinho quando alguém mexe em recados
 })();
 </script>
