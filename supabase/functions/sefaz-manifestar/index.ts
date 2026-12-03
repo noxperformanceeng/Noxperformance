@@ -1,16 +1,13 @@
 // ERP NOX · sefaz-manifestar — Manifestação do destinatário da NF-e (SQL 233).
 // Envia à SEFAZ (Ambiente Nacional, NFeRecepcaoEvento4) os eventos pedidos na fila nfe_manifestacoes:
 //   ciencia (210210) · confirmacao (210200) · desconhecimento (210220) · nao_realizada (210240, com justificativa).
-// O XML do evento é assinado com o certificado A1 da empresa (cofre) e enviado pelo banco (sefaz_post).
+// O XML do evento é assinado com o certificado A1 da empresa (cofre) e enviado pelo banco (sefaz_post_evento).
 // Chamada: pelo agendamento ou logo depois de um pedido (cabeçalho x-nox-chave), ou por quem pode lançar no contas a pagar.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import forge from 'npm:node-forge@1.3.1';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-nox-chave', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const resp = (c: unknown, s = 200) => new Response(JSON.stringify(c), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
-// www1: mesmo servidor do Ambiente Nacional da busca de notas (o "www" usa certificado ICP-Brasil, que o banco não reconhece)
-const URL_EVENTO = 'https://www1.nfe.fazenda.gov.br/NFeRecepcaoEvento4/NFeRecepcaoEvento4.asmx';
-const ACTION = 'http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4/nfeRecepcaoEvento';
 const NS = 'http://www.portalfiscal.inf.br/nfe', DS = 'http://www.w3.org/2000/09/xmldsig#', C14N = 'http://www.w3.org/TR/2001/REC-xml-c14n-20010315';
 const TIPOS: Record<string, { cod: string, desc: string }> = {
   ciencia: { cod: '210210', desc: 'Ciencia da Operacao' },
@@ -72,10 +69,11 @@ async function eventoAssinado(empresa: number, cnpj: string, chave: string, tipo
     + `<soap12:Body><nfeDadosMsg xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4">${env}</nfeDadosMsg></soap12:Body></soap12:Envelope>`;
 }
 
-// A conexão sai do banco (sefaz_post, com o certificado A1), como na sefaz-dfe: a SEFAZ pede o certificado no meio da
-// conexão (renegociação TLS), o que o runtime das funções não suporta.
+// A conexão sai do banco (sefaz_post_evento, SQL 234), presa ao endereço de eventos do Ambiente Nacional
+// (www.nfe.fazenda.gov.br/NFeRecepcaoEvento4), com o certificado A1. A SEFAZ pede o certificado no meio da conexão
+// (renegociação TLS), o que o runtime das funções não suporta.
 async function postSefaz(empresa: number, corpo: string) {
-  const { data, error } = await db.rpc('sefaz_post', { p_empresa: empresa, p_url: URL_EVENTO, p_action: ACTION, p_corpo: corpo });
+  const { data, error } = await db.rpc('sefaz_post_evento', { p_empresa: empresa, p_corpo: corpo });
   if (error) throw new Error(error.message);
   const r = Array.isArray(data) ? data[0] : data;
   return String(r?.conteudo ?? '');
