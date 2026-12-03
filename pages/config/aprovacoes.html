@@ -6,7 +6,7 @@
 <title>Aprovações pendentes · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612031413">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612031441">
 <style>
   .apv-topo { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 0 0 12px; }
   .apv-topo .campo { margin: 0; } .apv-topo label { font-size: 11px; color: var(--texto-suave); display: block; }
@@ -59,11 +59,11 @@
   <div id="lista"><div class="apv-vazio">Carregando…</div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612031413"></script>
-<script src="../../assets/js/ui.js?v=202612031413"></script>
-<script src="../../assets/js/auth.js?v=202612031413"></script>
-<script src="../../assets/js/layout.js?v=202612031413"></script>
-<script src="../../assets/js/comprovante.js?v=202612031413"></script>
+<script src="../../assets/js/supabase.js?v=202612031441"></script>
+<script src="../../assets/js/ui.js?v=202612031441"></script>
+<script src="../../assets/js/auth.js?v=202612031441"></script>
+<script src="../../assets/js/layout.js?v=202612031441"></script>
+<script src="../../assets/js/comprovante.js?v=202612031441"></script>
 <script>
 /* Central de aprovações do master (e de quem tem algo a decidir):
    - Para decidir: agrupado por área (Compras, Financeiro, Cadastros, RH), com aprovação em lote ou individual.
@@ -132,7 +132,7 @@ function htmlGrupo(g) {
       ${decide ? `<td style="width:28px"><input type="checkbox" data-k="${k}" ${marcados.has(k) ? 'checked' : ''}></td>` : ''}
       <td>${esc(i.texto)}</td><td class="col-quem sub2">${esc(i.quem || '')}</td><td class="col-data sub2">${dia(i.data)}</td><td class="num">${reais(i.valor)}</td>
       <td class="bts">${g.ciente ? `<button class="btn fino primario" data-um="ciente" data-tipo="${g.tipo}" data-id="${i.id}">Ciente</button>`
-        : decide ? `<button class="btn fino primario" data-um="aprovar" data-tipo="${g.tipo}" data-id="${i.id}">Aprovar</button><button class="btn fino" data-um="recusar" data-tipo="${g.tipo}" data-id="${i.id}">Recusar…</button>` : ''}
+        : decide ? `<button class="btn fino primario" data-um="aprovar" data-tipo="${g.tipo}" data-id="${i.id}">Aprovar</button>${g.tipo === 'produto_novo' ? `<button class="btn fino" data-um="devolver" data-tipo="${g.tipo}" data-id="${i.id}" title="O cadastro continua salvo; quem cadastrou recebe recado com o que corrigir">Devolver…</button>` : ''}<button class="btn fino" data-um="recusar" data-tipo="${g.tipo}" data-id="${i.id}">Recusar…</button>` : ''}
         ${i.link ? `<button class="btn fino discreto" data-abrir="${esc(i.link)}">Abrir ›</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>`;
 }
 function linhasGerais() {
@@ -162,7 +162,8 @@ function ligar() {
   L.querySelectorAll('[data-k]').forEach(c => c.onchange = () => { c.checked ? marcados.add(c.dataset.k) : marcados.delete(c.dataset.k); desenhar(); });
   L.querySelectorAll('[data-todos]').forEach(c => c.onchange = () => { const g = GRUPOS.find(x => x.tipo === c.dataset.todos);
     filtrados(g).forEach(i => c.checked ? marcados.add(g.tipo + ':' + i.id) : marcados.delete(g.tipo + ':' + i.id)); desenhar(); });
-  L.querySelectorAll('[data-um]').forEach(b => b.onclick = () => b.dataset.um === 'ciente' ? ciente([Number(b.dataset.id)]) : decidir(b.dataset.tipo, [Number(b.dataset.id)], b.dataset.um === 'aprovar'));
+  L.querySelectorAll('[data-um]').forEach(b => b.onclick = () => b.dataset.um === 'ciente' ? ciente([Number(b.dataset.id)])
+    : b.dataset.um === 'devolver' ? devolverProduto(Number(b.dataset.id)) : decidir(b.dataset.tipo, [Number(b.dataset.id)], b.dataset.um === 'aprovar'));
   L.querySelectorAll('[data-lote]').forEach(b => b.onclick = () => {
     const ids = [...marcados].filter(k => k.startsWith(b.dataset.tipo + ':')).map(k => Number(k.split(':')[1]));
     if (!ids.length) return aviso('Marque pelo menos um item deste grupo', true);
@@ -192,6 +193,24 @@ async function reconferir() {
     aviso(`${r.total} reconferido(s): ${r.liberados} conferem agora e saíram da lista` + (r.falhas ? ` · ${r.falhas} não foi possível ler` : ''), !!r.falhas);
   } catch (e) { m.remove(); aviso('Não reconferiu: ' + (e.message || e), true); }
   carregar();
+}
+// Produto novo: devolver para correção (SQL 231) — fica salvo, quem cadastrou recebe recado
+function devolverProduto(id) {
+  const i = GRUPOS.find(g => g.tipo === 'produto_novo')?.itens.find(x => x.id === id);
+  const m = abrirModal(`<h2>Devolver para correção</h2><p style="margin:0 0 6px">${esc(i?.texto || '')}</p>
+    <p class="sub" style="margin:0 0 8px">O cadastro continua salvo. ${esc(i?.quem || 'Quem cadastrou')} recebe um recado com o seu texto; quando corrigir e salvar, volta para cá.</p>
+    <div class="campo"><label>O que precisa corrigir *</label><textarea id="dvMsg" rows="3" placeholder="Ex.: INFORMAR A MEDIDA DA PINÇA — 3/4 PARA TUBO DE 3/4"></textarea></div>
+    <div class="acoes"><button class="btn" id="dvN">Voltar</button><button class="btn primario" id="dvS">Devolver</button></div>`);
+  m.querySelector('#dvMsg').focus();
+  m.querySelector('#dvN').onclick = () => m.remove();
+  m.querySelector('#dvS').onclick = async () => {
+    const msg = m.querySelector('#dvMsg').value.trim();
+    if (!msg) return aviso('Escreva o que precisa ser corrigido', true);
+    m.querySelector('#dvS').disabled = true;
+    const { error } = await db.rpc('produto_devolver', { p_ids: [id], p_mensagem: msg });
+    if (error) { m.querySelector('#dvS').disabled = false; return aviso('Não devolveu: ' + error.message, true); }
+    aviso('Devolvido · recado enviado para quem cadastrou'); marcados.delete('produto_novo:' + id); m.remove(); carregar();
+  };
 }
 function decidir(tipo, ids, aprovar) {
   const g = GRUPOS.find(x => x.tipo === tipo), itens = g.itens.filter(i => ids.includes(i.id)), soma = itens.reduce((s, i) => s + Number(i.valor || 0), 0);
