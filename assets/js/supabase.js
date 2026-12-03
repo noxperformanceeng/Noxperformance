@@ -70,7 +70,7 @@ const tempoReal = (() => {
     almox_nf_candidatas: ['nfe_entrada', 'almox_chegadas', 'pedidos_compra_recebimentos'],
     nfe_sem_pedido_lista: ['nfe_entrada', 'nfe_manifestacoes', 'pedidos_compra'],
     nfe_no_tiny: ['nfe_entrada', 'tiny_brutos', 'titulos_pagar'],
-    minhas_aprovacoes: ['categorias_financeiras', 'fornecedores', 'funcionarios', 'nfe_entrada', 'pagamentos', 'pedidos_compra', 'pedidos_compra_recebimentos', 'produtos', 'rh_vale_transporte', 'solicitacoes_compra', 'solicitacoes_compra_itens', 'titulos_anexos', 'titulos_pagar', 'aprovacoes_historico', 'despesas_diretas'],
+    minhas_aprovacoes: ['categorias_financeiras', 'fornecedores', 'funcionarios', 'nfe_entrada', 'pagamentos', 'pedidos_compra', 'pedidos_compra_recebimentos', 'produtos', 'rh_vale_transporte', 'solicitacoes_compra', 'solicitacoes_compra_itens', 'titulos_anexos', 'titulos_pagar', 'aprovacoes_historico', 'despesas_diretas', 'pedidos_compra_itens', 'pedidos_compra_anexos', 'cotacoes_compra_fornecedores', 'cotacoes_compra_precos'],
     ml_status: ['canais_venda', 'ml_contas'],
     painel_financeiro: ['canais_venda', 'categorias_financeiras', 'contas_bancarias', 'extrato_lancamentos', 'pedidos_venda', 'pedidos_venda_encargos', 'titulos_pagar', 'titulos_pagar_rateio', 'titulos_receber'],
     painel_vendas_periodo: ['pedidos_venda', 'canais_venda'],

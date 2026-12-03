@@ -6,7 +6,7 @@
 <title>Aprovações pendentes · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612031514">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612031332">
 <style>
   .apv-topo { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 0 0 12px; }
   .apv-topo .campo { margin: 0; } .apv-topo label { font-size: 11px; color: var(--texto-suave); display: block; }
@@ -39,6 +39,19 @@
   .apv-tab td { overflow: hidden; text-overflow: ellipsis; }
   .apv-tab tr.marcado td { background: #f3f7ff; }
   .apv-vazio { padding: 26px; text-align: center; color: var(--texto-suave); }
+  /* avisos de preço/divergência do pedido (SQL 234) */
+  .apv-alertas { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  .apv-al { font: inherit; font-size: 11.5px; line-height: 1.35; padding: 2px 8px; border-radius: 999px; border: 1px solid transparent; background: none; cursor: default; text-align: left; white-space: normal; }
+  .apv-al[data-det] { cursor: pointer; } .apv-al[data-det]::after { content: ' ▾'; opacity: .6; }
+  .apv-al.erro { background: #fdeceb; color: #b42318; border-color: #f5c2bd; font-weight: 600; }
+  .apv-al.alerta { background: #fff4e5; color: #b45309; border-color: #fcd9a8; }
+  .apv-al.ok { background: #e8f5ec; color: var(--ok); }
+  .apv-al.info { background: #f1f3f5; color: var(--texto-suave); }
+  .apv-det { margin: 5px 0 0; padding: 6px 10px 6px 22px; font-size: 12px; background: #fafafa; border-radius: 8px; border: 1px solid var(--linha); }
+  .apv-det li { margin: 2px 0; }
+  .apv-tab tr.al-erro > td:first-child { box-shadow: inset 3px 0 0 var(--erro); }
+  .apv-tab tr.al-alerta > td:first-child { box-shadow: inset 3px 0 0 #f59e0b; }
+  .apv-tab td.desc { white-space: normal; }
   .tg.aprovado { background: #e8f5ec; color: var(--ok); } .tg.recusado { background: #fdeceb; color: var(--erro); }
   @media (max-width: 760px) { .apv-tab .col-quem, .apv-tab .col-data { display: none; } }
 </style>
@@ -59,11 +72,11 @@
   <div id="lista"><div class="apv-vazio">Carregando…</div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612031514"></script>
-<script src="../../assets/js/ui.js?v=202612031514"></script>
-<script src="../../assets/js/auth.js?v=202612031514"></script>
-<script src="../../assets/js/layout.js?v=202612031514"></script>
-<script src="../../assets/js/comprovante.js?v=202612031514"></script>
+<script src="../../assets/js/supabase.js?v=202612031332"></script>
+<script src="../../assets/js/ui.js?v=202612031332"></script>
+<script src="../../assets/js/auth.js?v=202612031332"></script>
+<script src="../../assets/js/layout.js?v=202612031332"></script>
+<script src="../../assets/js/comprovante.js?v=202612031332"></script>
 <script>
 /* Central de aprovações do master (e de quem tem algo a decidir):
    - Para decidir: agrupado por área (Compras, Financeiro, Cadastros, RH), com aprovação em lote ou individual.
@@ -75,7 +88,17 @@ const dia = v => v ? String(v).slice(0, 10).split('-').reverse().join('/') : '';
 const NOME_TIPO = { solicitacao_compra: 'Solicitação de compra', pedido_compra: 'Pedido de compra', item_avulso: 'Item sem cadastro', nf_sem_pedido: 'NF sem pedido', produto_novo: 'Produto novo',
   categoria_nova: 'Categoria nova', despesa_direta: 'Despesa sem pedido', comprovante_divergente: 'Comprovante divergente', comprovante: 'Comprovante divergente', vt: 'RH · Vale-transporte', devolvido: 'Devolvido', aviso: 'Aviso' };
 const AREAS = ['Compras', 'Financeiro', 'Cadastros', 'RH'];   // comprovante divergente aparece em Financeiro
-let CTX = null, GRUPOS = [], HIST = [], aba = 'decidir', marcados = new Set();
+let CTX = null, GRUPOS = [], HIST = [], aba = 'decidir', marcados = new Set(), abertos = new Set();
+// Avisos do pedido de compra (SQL 234): etiquetas coloridas embaixo da descrição; clique abre o detalhe item a item
+const ORDEM_AL = { erro: 0, alerta: 1, ok: 2, info: 3 }, ICONE_AL = { erro: '⚠ ', alerta: '⚠ ', ok: '✓ ', info: '' };
+const alertasDe = i => (i.alertas || []).slice().sort((a, b) => ORDEM_AL[a.nivel] - ORDEM_AL[b.nivel]);
+const nivelPior = i => alertasDe(i).find(a => a.nivel === 'erro' || a.nivel === 'alerta')?.nivel || '';
+function htmlAlertas(i, k) {
+  const al = alertasDe(i); if (!al.length) return '';
+  return `<div class="apv-alertas">${al.map((a, n) => { const kk = k + '#' + n, d = a.detalhes?.length;
+      return `<button type="button" class="apv-al ${a.nivel}"${d ? ` data-det="${esc(kk)}" title="Ver item a item"` : ''}>${ICONE_AL[a.nivel] || ''}${esc(a.texto)}</button>`; }).join('')}</div>`
+    + al.map((a, n) => abertos.has(k + '#' + n) && a.detalhes?.length ? `<ul class="apv-det">${a.detalhes.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '').join('');
+}
 const hoje = () => new Date().toLocaleDateString('sv-SE');
 
 function noPeriodo(d) {
@@ -126,11 +149,12 @@ function htmlGrupo(g) {
   return `<div class="apv-grupo ${g.aviso ? 'avs' : g.devolvido ? 'devolvido' : ''}" data-g="${g.tipo}"><header>
       ${decide ? `<input type="checkbox" data-todos="${g.tipo}" ${todos ? 'checked' : ''} title="Marcar todos">` : ''}
       <h3>${esc(g.titulo)} <span class="tg ${g.aviso ? 'alerta' : 'erro'}">${ls.length}</span></h3>${soma ? `<span class="soma">${reais(soma)}</span>` : ''}
+      ${ls.some(i => nivelPior(i) === 'erro') ? `<span class="tg erro" title="Pedidos com aumento de preço, preço acima do cotado ou pendência que trava">⚠ ${ls.filter(i => nivelPior(i) === 'erro').length} com aviso importante</span>` : ''}
       ${g.ciente ? `<span class="bts">${g.tipo === 'comprovante_divergente' && CTX?.admin ? '<button class="btn fino" id="btnReconf" title="Lê de novo os comprovantes com a leitura atual (datas com mês por extenso, nomes já confirmados). O que bater sai da lista.">Reconferir comprovantes</button>' : ''}<button class="btn fino primario" data-lote="ciente" data-tipo="${g.tipo}">Ciente dos marcados</button></span>`
         : decide ? `<span class="bts"><button class="btn fino primario" data-lote="aprovar" data-tipo="${g.tipo}">Aprovar marcados</button><button class="btn fino" data-lote="recusar" data-tipo="${g.tipo}">Recusar marcados…</button></span>` : ''}</header>
-    <table class="apv-tab"><tbody>${ls.map(i => { const k = g.tipo + ':' + i.id; return `<tr class="${marcados.has(k) ? 'marcado' : ''}">
+    <table class="apv-tab"><tbody>${ls.map(i => { const k = g.tipo + ':' + i.id; return `<tr class="${marcados.has(k) ? 'marcado' : ''}${nivelPior(i) ? ' al-' + nivelPior(i) : ''}">
       ${decide ? `<td style="width:28px"><input type="checkbox" data-k="${k}" ${marcados.has(k) ? 'checked' : ''}></td>` : ''}
-      <td>${esc(i.texto)}</td><td class="col-quem sub2">${esc(i.quem || '')}</td><td class="col-data sub2">${dia(i.data)}</td><td class="num">${reais(i.valor)}</td>
+      <td class="desc">${esc(i.texto)}${htmlAlertas(i, k)}</td><td class="col-quem sub2">${esc(i.quem || '')}</td><td class="col-data sub2">${dia(i.data)}</td><td class="num">${reais(i.valor)}</td>
       <td class="bts">${g.ciente ? `<button class="btn fino primario" data-um="ciente" data-tipo="${g.tipo}" data-id="${i.id}">Ciente</button>`
         : decide ? `<button class="btn fino primario" data-um="aprovar" data-tipo="${g.tipo}" data-id="${i.id}">Aprovar</button>${g.tipo === 'produto_novo' ? `<button class="btn fino" data-um="devolver" data-tipo="${g.tipo}" data-id="${i.id}" title="O cadastro continua salvo; quem cadastrou recebe recado com o que corrigir">Devolver…</button>` : ''}<button class="btn fino" data-um="recusar" data-tipo="${g.tipo}" data-id="${i.id}">Recusar…</button>` : ''}
         ${i.link ? `<button class="btn fino discreto" data-abrir="${esc(i.link)}">Abrir ›</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>`;
@@ -145,7 +169,7 @@ function htmlGeral() {
       <span class="bts"><button class="btn fino" id="btnExp">Exportar Excel</button></span></header>
     <table class="apv-tab"><thead><tr><th>Situação</th><th>Área</th><th>Tipo</th><th>Descrição</th><th class="col-quem">Quem</th><th class="col-data">Data</th><th class="num">Valor</th><th></th></tr></thead><tbody>
     ${ls.map(i => `<tr><td><span class="tg ${i.sit === 'Decidir' ? 'erro' : 'alerta'}">${i.sit}</span></td><td class="sub2">${esc(i.g.area || '')}</td><td class="sub2">${esc(NOME_TIPO[i.g.tipo] || i.g.titulo)}</td>
-      <td>${esc(i.texto)}</td><td class="col-quem sub2">${esc(i.quem || '')}</td><td class="col-data sub2">${dia(i.data)}</td><td class="num">${reais(i.valor)}</td>
+      <td class="desc">${esc(i.texto)}${htmlAlertas(i, 'geral:' + i.g.tipo + ':' + i.id)}</td><td class="col-quem sub2">${esc(i.quem || '')}</td><td class="col-data sub2">${dia(i.data)}</td><td class="num">${reais(i.valor)}</td>
       <td class="bts">${i.link ? `<button class="btn fino discreto" data-abrir="${esc(i.link)}">Abrir ›</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function htmlHistorico() {
@@ -159,6 +183,7 @@ function htmlHistorico() {
 }
 function ligar() {
   const L = document.getElementById('lista');
+  L.querySelectorAll('[data-det]').forEach(b => b.onclick = () => { abertos.has(b.dataset.det) ? abertos.delete(b.dataset.det) : abertos.add(b.dataset.det); desenhar(); });
   L.querySelectorAll('[data-k]').forEach(c => c.onchange = () => { c.checked ? marcados.add(c.dataset.k) : marcados.delete(c.dataset.k); desenhar(); });
   L.querySelectorAll('[data-todos]').forEach(c => c.onchange = () => { const g = GRUPOS.find(x => x.tipo === c.dataset.todos);
     filtrados(g).forEach(i => c.checked ? marcados.add(g.tipo + ':' + i.id) : marcados.delete(g.tipo + ':' + i.id)); desenhar(); });
@@ -216,7 +241,8 @@ function decidir(tipo, ids, aprovar) {
   const g = GRUPOS.find(x => x.tipo === tipo), itens = g.itens.filter(i => ids.includes(i.id)), soma = itens.reduce((s, i) => s + Number(i.valor || 0), 0);
   const pedeMotivo = !aprovar || tipo === 'item_avulso';
   const m = abrirModal(`<h2>${aprovar ? 'Aprovar' : 'Recusar'} ${ids.length} · ${esc(NOME_TIPO[tipo] || g.titulo)}</h2>
-    <div style="max-height:40vh;overflow:auto;margin:0 0 8px"><table class="apv-tab"><tbody>${itens.map(i => `<tr><td>${esc(i.texto)}</td><td class="num">${reais(i.valor)}</td></tr>`).join('')}</tbody></table></div>
+    <div style="max-height:40vh;overflow:auto;margin:0 0 8px"><table class="apv-tab"><tbody>${itens.map(i => `<tr class="${nivelPior(i) ? 'al-' + nivelPior(i) : ''}"><td class="desc">${esc(i.texto)}${alertasDe(i).filter(a => a.nivel !== 'info').map(a => `<div class="apv-al ${a.nivel}" style="display:inline-block;margin:4px 4px 0 0">${ICONE_AL[a.nivel] || ''}${esc(a.texto)}</div>`).join('')}</td><td class="num">${reais(i.valor)}</td></tr>`).join('')}</tbody></table></div>
+    ${aprovar && itens.some(i => nivelPior(i) === 'erro') ? `<p style="margin:0 0 8px;color:var(--erro);font-weight:600">⚠ ${itens.filter(i => nivelPior(i) === 'erro').length} pedido(s) com aviso importante (aumento de preço, preço acima do cotado ou pendência). Confira antes de aprovar.</p>` : ''}
     ${soma ? `<p style="margin:0 0 8px">Total: <b>${reais(soma)}</b></p>` : ''}
     ${tipo === 'vt' && aprovar ? '<p class="sub" style="margin:0 0 8px">Cada VT aprovado vira um título no contas a pagar da empresa do funcionário; o desconto vai para os Lançamentos.</p>' : ''}
     ${!aprovar ? '<p class="sub" style="margin:0 0 6px">Volta para quem criou ajustar e reenviar; fica no histórico.</p>' : ''}
