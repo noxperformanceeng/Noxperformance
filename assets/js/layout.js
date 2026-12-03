@@ -7,7 +7,7 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202612031314';
+const VERSAO_TELAS = '202612031327';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
@@ -295,13 +295,24 @@ async function iniciarTela() {
   if (ctx.pode('perguntas_ml', 'alterar')) alertaPerguntasML(ctx.usuario?.perfil_id === 'comercial');
   // Avisos do analista do ML: contador no menu para quem vê o painel; faixa amarela + som para o analista (quem não é administrador)
   if (ctx.pode('painel_ml')) alertaAnalistaML(!ctx.admin);
-  // Melhorias do sistema: o administrador vê no menu quantos pedidos novos (ainda não analisados) há
-  if (ctx.admin) {
+  // Melhorias e ajuste ERP: número no menu — administrador: pedidos novos da equipe + respostas de quem pediu;
+  // demais: pedidos seus com resposta nova (SQL 229)
+  {
+    const eu = ctx.usuario?.id;
     const contarMelhorias = async () => {
-      const { count } = await db.from('melhorias').select('id', { count: 'exact', head: true }).eq('situacao', 'nova').eq('origem', 'equipe');
-      const a = document.getElementById('itemMelhorias'); if (!a) return;
+      const a = document.getElementById('itemMelhorias'); if (!a || !eu) return;
+      let n = 0, tit = '';
+      if (ctx.admin) {
+        const [nv, rp] = await Promise.all([
+          db.from('melhorias').select('id', { count: 'exact', head: true }).eq('situacao', 'nova').eq('origem', 'equipe'),
+          db.from('melhorias').select('id', { count: 'exact', head: true }).eq('nova_msg_admin', true)]);
+        n = (nv.count || 0) + (rp.count || 0); tit = `${nv.count || 0} pedido(s) novo(s)${rp.count ? ` · ${rp.count} com resposta de quem pediu` : ''}`;
+      } else {
+        const { count } = await db.from('melhorias').select('id', { count: 'exact', head: true }).eq('autor_id', eu).eq('nova_msg_autor', true);
+        n = count || 0; tit = `${n} pedido(s) seu(s) com resposta nova`;
+      }
       a.querySelector('.cont-perg')?.remove();
-      if (count) a.insertAdjacentHTML('beforeend', `<span class="cont-perg n-aprov" title="${count} pedido(s) novo(s) de melhoria">${count > 99 ? '99+' : count}</span>`);
+      if (n) a.insertAdjacentHTML('beforeend', `<span class="cont-perg n-aprov" title="${tit}">${n > 99 ? '99+' : n}</span>`);
     };
     contarMelhorias();
     if (typeof ouvirMudancas === 'function') ouvirMudancas(['melhorias'], contarMelhorias, { auxiliar: true, mesmoOculto: true });

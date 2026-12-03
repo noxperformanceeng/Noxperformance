@@ -29,6 +29,12 @@
   .ml-resp { margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: #eef1fb; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
   .ml-resp small { display: block; font-size: 11px; color: var(--texto-suave); }
   .ml-resp.ml-cancel { background: #f4f4f5; }
+  .ml-conv { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+  .ml-msg { padding: 6px 10px; border-radius: 10px; background: #f2f3f5; max-width: 92%; align-self: flex-start; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+  .ml-msg.adm { background: #eef1fb; }
+  .ml-msg.eu { align-self: flex-end; }
+  .ml-msg small { display: block; font-size: 11px; color: var(--texto-suave); }
+  .ml-nova { font-size: 11px; font-weight: 700; color: #fff; background: var(--erro); border-radius: 20px; padding: 1px 8px; }
   .ml-pe { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 6px; font-size: 12px; color: var(--texto-suave); }
   .ml-lado { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
   .ml-lado select { width: auto; padding: 3px 6px; font-size: 12px; }
@@ -122,24 +128,36 @@ const temValorSensivel = t => { const x = semAcento(t || ''); return RX_VALOR.te
 const TELAS_SENSIVEIS = ['Dashboard', 'Painel do Mercado Livre', 'Painel da Shopee'];
 const areaSensivel = (area, tela) => ['financeiro', 'rh'].includes(area) || TELAS_SENSIVEIS.includes(tela);
 const dhm = d => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-let CTX, PESSOAS = [], DADOS = [], APOIOS = [], ANEXOS = [], ABA = 'abertas', FILTRO_SIT = '';
+let CTX, PESSOAS = [], DADOS = [], APOIOS = [], ANEXOS = [], MSGS = [], ABA = 'abertas', FILTRO_SIT = '';
+const NOVAS = new Set();   // pedidos com mensagem nova nesta visita (o selo fica até sair da tela)
 const MINI = {};   // miniaturas das imagens (endereço temporário) já pedidas
 const ABERTOS = new Set();
 const nomePessoa = id => ((PESSOAS.find(p => p.id === id) || {}).nome || 'alguém').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
 // Pedido cancelado por quem pediu (SQL 223): motivo obrigatório, aparece no lugar da situação
 const canceladoHtml = m => m.cancelamento_motivo ? `<div class="ml-resp ml-cancel"><small>Cancelado por quem pediu${m.cancelado_em ? ' · ' + dhm(m.cancelado_em) : ''}</small>${esc(m.cancelamento_motivo)}</div>` : '';
 const sitTxt = m => m.situacao === 'descartada' && m.cancelamento_motivo ? 'Cancelado por quem pediu' : SIT[m.situacao];
+// Conversa do pedido (SQL 229): quem pediu e o administrador trocam mensagens até resolver
+const msgsDe = id => MSGS.filter(x => x.melhoria_id === id);
+const conversaHtml = m => { const l = msgsDe(m.id);
+  if (!l.length) return m.resposta ? `<div class="ml-resp"><small>Resposta</small>${esc(m.resposta)}</div>` : '';
+  return `<div class="ml-conv">${l.map(x => `<div class="ml-msg${x.autor_id !== m.autor_id ? ' adm' : ''}${x.autor_id === CTX.usuario.id ? ' eu' : ''}"><small>${x.autor_id === CTX.usuario.id ? 'Você' : esc(nomePessoa(x.autor_id))} · ${dhm(x.criado_em)}</small>${esc(x.texto)}</div>`).join('')}</div>`; };
+const seloNova = m => NOVAS.has(m.id) ? `<span class="ml-nova">💬 ${m.autor_id === CTX.usuario.id ? 'resposta nova' : 'quem pediu respondeu'}</span>` : '';
 const autorTxt = m => m.origem === 'pendencias' ? 'Pendências (Paulo + Claude)' : nomePessoa(m.autor_id);
 
 async function carregar() {
-  const [r, a, x] = await Promise.all([
+  const [r, a, x, ms] = await Promise.all([
     buscarTodos(() => db.from('melhorias').select('*').order('id')),
     buscarTodos(() => db.from('melhorias_apoios').select('melhoria_id, usuario_id')),
-    buscarTodos(() => db.from('melhorias_anexos').select('*').order('id'))
-  ]).catch(e => [null, null, null, aviso('Não carregou as melhorias: ' + e.message, true)]);
+    buscarTodos(() => db.from('melhorias_anexos').select('*').order('id')),
+    buscarTodos(() => db.from('melhorias_mensagens').select('*').order('criado_em'))
+  ]).catch(e => [null, null, null, null, aviso('Não carregou as melhorias: ' + e.message, true)]);
   if (!r) return;
-  DADOS = r; APOIOS = a || []; ANEXOS = x || [];
+  DADOS = r; APOIOS = a || []; ANEXOS = x || []; MSGS = ms || [];
+  const eu = CTX.usuario.id;
+  const lidas = r.filter(m => (m.autor_id === eu && m.nova_msg_autor) || (CTX.admin && m.nova_msg_admin)).map(m => m.id);
+  lidas.forEach(id => NOVAS.add(id));
   desenhar();
+  if (lidas.length && document.visibilityState === 'visible') db.rpc('melhorias_marcar_lidas', { p_ids: lidas }).then(() => {});
 }
 
 function apoiosDe(id) { return APOIOS.filter(x => x.melhoria_id === id); }
@@ -205,14 +223,14 @@ function filtrados() {
     const dia = new Date(m.criado_em).toLocaleDateString('sv-SE');
     if (de && dia < de) return false;
     if (ate && dia > ate) return false;
-    if (b && !semAcento([m.texto, m.tela, nomeArea(m.area), autorTxt(m), m.resposta, m.cancelamento_motivo, TIPOS[m.tipo], '#' + m.id, ...anexosDe(m.id).map(a => a.nome)].join(' ').toLowerCase()).includes(b)) return false;
+    if (b && !semAcento([m.texto, m.tela, nomeArea(m.area), autorTxt(m), m.resposta, m.cancelamento_motivo, ...msgsDe(m.id).map(x => x.texto), TIPOS[m.tipo], '#' + m.id, ...anexosDe(m.id).map(a => a.nome)].join(' ').toLowerCase()).includes(b)) return false;
     return true;
   }).sort((x, y) => {
     const o = $('ordem').value;
     if (o === 'recentes') return y.id - x.id;
     if (o === 'antigas') return x.id - y.id;
     if (o === 'apoios') return apoiosDe(y.id).length - apoiosDe(x.id).length || y.id - x.id;
-    return ORD_SIT[x.situacao] - ORD_SIT[y.situacao] || (x.prioridade || 9) - (y.prioridade || 9)
+    return (NOVAS.has(y.id) - NOVAS.has(x.id)) || ORD_SIT[x.situacao] - ORD_SIT[y.situacao] || (x.prioridade || 9) - (y.prioridade || 9)
       || apoiosDe(y.id).length - apoiosDe(x.id).length || y.id - x.id;
   });
 }
@@ -234,13 +252,13 @@ function desenhar() {
     return `<div class="ml-item ${m.situacao}${ABERTOS.has(m.id) ? ' aberto' : ''}" data-id="${m.id}">
       <input type="checkbox" class="ml-tick" ${m.situacao === 'feita' ? 'checked' : ''} ${adm ? '' : 'disabled'} title="${adm ? (m.situacao === 'feita' ? 'Desmarcar (volta para em análise)' : 'Marcar como feita') : SIT[m.situacao]}" aria-label="Feita">
       <div>
-        <div class="ml-cab"><span class="tp ${m.tipo}">${TIPOS[m.tipo]}</span>${onde ? `<b>${onde}</b>` : ''}
+        <div class="ml-cab"><span class="tp ${m.tipo}">${TIPOS[m.tipo]}</span>${onde ? `<b>${onde}</b>` : ''}${seloNova(m)}
           ${m.prioridade ? `<span class="pr p${m.prioridade}">● prioridade ${PRIO[m.prioridade].toLowerCase()}</span>` : ''}${m.interna ? '<span class="interno" title="Só administradores veem">🔒 interno</span>'
             : m.restrita ? '<span class="restrito" title="Tem valores da empresa: só o Paulo, a Leila e quem pediu veem">🔒 valores · restrito</span>' : ''}</div>
         <p class="ml-texto" title="Clique para ver o pedido inteiro">${esc(m.texto)}</p>
         ${anexosHtml(m)}
         ${canceladoHtml(m)}
-        ${m.resposta ? `<div class="ml-resp"><small>Resposta</small>${esc(m.resposta)}</div>` : ''}
+        ${conversaHtml(m)}
         <div class="ml-pe"><span>#${m.id} · ${esc(autorTxt(m))} · ${dhm(m.criado_em)}</span>
           ${m.situacao === 'feita' && m.concluida_em ? `<span>· feita em ${dhm(m.concluida_em)}</span>` : ''}
           ${m.interna || m.restrita ? '' : `<button type="button" class="apoio${meu ? ' meu' : ''}" data-apoio title="${quem ? 'Também precisam: ' + esc(quem) : 'Marque se você também precisa disso'}">👍 ${meu ? 'Você também precisa' : 'Eu também preciso'}${ap.length ? ' · ' + ap.length : ''}</button>`}</div>
@@ -249,7 +267,7 @@ function desenhar() {
         ${adm ? `<select data-sit title="Situação">${Object.entries(SIT).map(([k, v]) => `<option value="${k}"${k === m.situacao ? ' selected' : ''}>${v}</option>`).join('')}</select>
           <select data-prio title="Prioridade"><option value="">Prioridade…</option>${Object.entries(PRIO).map(([k, v]) => `<option value="${k}"${Number(k) === m.prioridade ? ' selected' : ''}>${v}</option>`).join('')}</select>`
           : `<span class="st ${m.situacao}">${sitTxt(m)}</span>`}
-        <div class="ml-acoes">${adm ? '<button class="btn fino" data-resp>Responder</button>' : ''}
+        <div class="ml-acoes">${adm || dono ? '<button class="btn fino" data-resp>Responder</button>' : ''}
           ${adm || dono ? '<button class="btn fino" data-anexar title="Anexar print, PDF, planilha ou vídeo">📎 Anexar</button>' : ''}
           ${adm || (dono && m.situacao === 'nova') ? '<button class="btn fino" data-editar>Editar</button>' : ''}
           ${dono && ['nova', 'analise'].includes(m.situacao) ? '<button class="btn fino" data-cancelar title="Desistiu do pedido? Cancele explicando o motivo">Cancelar pedido</button>' : ''}
@@ -282,11 +300,11 @@ function verPedido(m) {
     <div class="ml-inteiro">${esc(m.texto)}</div>
     ${anexosHtml(m)}
     ${canceladoHtml(m)}
-    ${m.resposta ? `<div class="ml-resp"><small>Resposta</small>${esc(m.resposta)}</div>` : ''}
-    <div class="acoes" style="margin-top:14px"><button class="btn" id="vpF">Fechar</button>${CTX.admin ? '<button class="btn primario" id="vpR">Responder</button>' : ''}</div>`);
+    ${conversaHtml(m)}
+    <div class="acoes" style="margin-top:14px"><button class="btn" id="vpF">Fechar</button>${podeResponder(m) ? '<button class="btn primario" id="vpR">Responder</button>' : ''}</div>`);
   f.querySelector('.modal')?.classList.add('largo');
   f.querySelector('#vpF').onclick = () => f.remove();
-  if (CTX.admin) f.querySelector('#vpR').onclick = () => { f.remove(); responder(m); };
+  if (podeResponder(m)) f.querySelector('#vpR').onclick = () => { f.remove(); responder(m); };
   f.addEventListener('click', e => {
     const a = e.target.closest('[data-arq]'), t = e.target.closest('[data-tirar]');
     if (a) abrirAnexo(a.dataset.arq); else if (t) { f.remove(); tirarAnexo(Number(t.dataset.tirar)); }
@@ -310,19 +328,27 @@ function cancelarPedido(m) {
     f.remove(); aviso(`Pedido #${m.id} cancelado`); carregar();
   };
 }
+const podeResponder = m => CTX.admin || (m.autor_id === CTX.usuario.id && m.origem === 'equipe');
 function responder(m) {
+  const adm = CTX.admin;
   const f = abrirModal(`<h2>Responder pedido #${m.id}</h2>
-    <div class="ml-inteiro sub" style="max-height:30vh;margin-bottom:8px">${esc(m.texto)}</div>
-    <div class="campo"><label>Resposta (aparece para todos que veem o pedido)</label><textarea id="mlR" rows="4" maxlength="3000">${esc(m.resposta || '')}</textarea></div>
-    ${inputArquivos('mlA', 'Anexar junto com a resposta (opcional)')}
-    <div class="campo"><label>Situação</label><select id="mlS">${Object.entries(SIT).map(([k, v]) => `<option value="${k}"${k === m.situacao ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
-    <div class="acoes"><button class="btn" id="mlN">Voltar</button><button class="btn primario" id="mlOk">Salvar</button></div>`);
+    <div class="ml-inteiro sub" style="max-height:22vh;margin-bottom:8px">${esc(m.texto)}</div>
+    ${conversaHtml(m)}
+    <div class="campo" style="margin-top:10px"><label>Sua mensagem ${adm ? '(aparece para todos que veem o pedido)' : 'para o Paulo e a Leila'}</label><textarea id="mlR" rows="4" maxlength="3000"></textarea></div>
+    ${inputArquivos('mlA', 'Anexar junto (opcional)')}
+    ${adm ? `<div class="campo"><label>Situação</label><select id="mlS">${Object.entries(SIT).map(([k, v]) => `<option value="${k}"${k === m.situacao ? ' selected' : ''}>${v}</option>`).join('')}</select></div>` : ''}
+    <div class="acoes"><button class="btn" id="mlN">Voltar</button><button class="btn primario" id="mlOk">Enviar</button></div>`);
+  f.querySelector('.modal')?.classList.add('largo');
   f.querySelector('#mlR').focus(); f.querySelector('#mlN').onclick = () => f.remove();
   f.querySelector('#mlOk').onclick = async () => {
+    const t = f.querySelector('#mlR').value.trim(), arqs = [...f.querySelector('#mlA').files], sit = adm ? f.querySelector('#mlS').value : m.situacao;
+    if (!t && !arqs.length && sit === m.situacao) return aviso('Escreva a mensagem ou anexe um arquivo', true);
     f.querySelector('#mlOk').disabled = true;
-    await anexar([...f.querySelector('#mlA').files], m.id);
-    await salvar(m.id, { resposta: f.querySelector('#mlR').value.trim() || null, situacao: f.querySelector('#mlS').value }, 'Resposta salva');
-    f.remove();
+    if (t) { const { error } = await db.from('melhorias_mensagens').insert({ melhoria_id: m.id, texto: t });
+      if (error) { f.querySelector('#mlOk').disabled = false; return aviso('Não enviou: ' + error.message, true); } }
+    if (arqs.length) await anexar(arqs, m.id);
+    if (adm && sit !== m.situacao) await salvar(m.id, { situacao: sit });
+    aviso(t ? 'Mensagem enviada' : 'Salvo'); f.remove(); carregar();
   };
 }
 
