@@ -6,7 +6,7 @@
 <title>Perguntas do Mercado Livre · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612031535">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612032155">
 <style>
   .pq { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; padding: 12px 14px; margin-bottom: 10px; }
   /* nada pode alargar o cartão: texto longo, link e respostas parecidas quebram a linha dentro dele */
@@ -40,6 +40,11 @@
   .pq .ia { font-size: 12.5px; margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--texto-suave); }
   .pq .ia .tg { font-weight: 600; } .pq .ia button { font-size: 12px; padding: 2px 9px; }
   .pq .ia-alerta { margin-top: 6px; padding: 7px 10px; border-radius: 6px; background: #fff3cd; border: 1px solid #f0c36d; color: #6b4d00; font-size: 13px; font-weight: 600; }
+  /* selo FULL no estilo do Mercado Livre: raio + FULL em verde, itálico e negrito */
+  .selo-full { display: inline-flex; align-items: center; gap: 1px; color: #00a650; font-weight: 800; font-style: italic; font-size: 11.5px;
+    letter-spacing: .2px; line-height: 1; white-space: nowrap; vertical-align: middle; }
+  .selo-full svg { width: 9px; height: 12px; fill: currentColor; }
+  .pq .ind .res .selo-full { margin-left: 6px; }
   .resp-ml { white-space: pre-wrap; }
   td .mini { width: 34px; height: 34px; object-fit: contain; vertical-align: middle; margin-right: 6px; }
 </style>
@@ -72,10 +77,10 @@
   <div id="lista"><div class="cartao vazio">Carregando…</div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612031535"></script>
-<script src="../../assets/js/ui.js?v=202612031535"></script>
-<script src="../../assets/js/auth.js?v=202612031535"></script>
-<script src="../../assets/js/layout.js?v=202612031535"></script>
+<script src="../../assets/js/supabase.js?v=202612032155"></script>
+<script src="../../assets/js/ui.js?v=202612032155"></script>
+<script src="../../assets/js/auth.js?v=202612032155"></script>
+<script src="../../assets/js/layout.js?v=202612032155"></script>
 <script>
 /* =====================================================================
    Perguntas do Mercado Livre
@@ -90,7 +95,9 @@ const ABAS = [{ v: 'aberta', n: 'Sem resposta' }, { v: 'resp', n: 'Respondidas' 
 const ORIG = { sistema: 'Pelo sistema', automatica: 'Automática', ml: 'No próprio ML' };
 const SIT = { ANSWERED: 'Respondida', UNANSWERED: 'Sem resposta', CLOSED_UNANSWERED: 'Encerrada sem resposta', DELETED: 'Apagada pelo cliente',
   BANNED: 'Bloqueada pelo ML', DISABLED: 'Desativada', UNDER_REVIEW: 'Em análise no ML' };
-let CTX = null, PERG = [], ITENS = new Map(), CANAIS = [], USU = new Map(), aba = 'aberta';
+let CTX = null, PERG = [], ITENS = new Map(), CANAIS = [], USU = new Map(), FULL = new Map(), aba = 'aberta';
+// selo FULL: só para anúncio com estoque disponível no Full agora (lido a cada 2 h pela Reposição Full)
+const seloFull = id => FULL.get(id) ? `<span class="selo-full" title="No Full: ${FULL.get(id)} un. disponíveis"><svg viewBox="0 0 9 12"><path d="M6 0 0 7h3.5L2.5 12 9 4.6H5.4z"/></svg>FULL</span>` : '';
 const PEDIU = new Set();                 // perguntas em que se pediu nova sugestão à IA (aguardando)
 const RASC = {}, IND = {};               // rascunho e anúncio indicado de cada pergunta (sobrevivem à atualização da lista)
 const quando = v => v ? new Date(v).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
@@ -111,8 +118,9 @@ async function carregar() {
     buscarTodos(() => db.from('ml_itens').select('item_id, canal_id, titulo, link, foto, preco, situacao')),
     db.from('canais_venda').select('id, nome, plataforma').order('nome'),
     db.from('usuarios').select('id, nome'),
-    db.rpc('ml_status').then(r => r, () => ({ data: [] }))
-  ]).then(([p, it, c, u, st]) => { APELIDO = new Map((st?.data || []).filter(x => x.nickname).map(x => [x.canal_id, x.nickname])); return [p, it, c, u]; });
+    db.rpc('ml_status').then(r => r, () => ({ data: [] })),
+    db.rpc('ml_full_selos').then(r => r, () => ({ data: [] }))
+  ]).then(([p, it, c, u, st, fu]) => { FULL = new Map((fu?.data || []).map(x => [x.item_id, x.disponivel])); APELIDO = new Map((st?.data || []).filter(x => x.nickname).map(x => [x.canal_id, x.nickname])); return [p, it, c, u]; });
   PERG = p; ITENS = new Map(it.map(x => [x.item_id, x])); CANAIS = c.data || []; USU = new Map((u.data || []).map(x => [x.id, x.nome]));
   const sel = $('#fConta'), v = CONTA_URL ?? sel.value; CONTA_URL = null;   // ?conta=ID: veio da faixa de alerta
   sel.innerHTML = '<option value="">Todas</option>' + CANAIS.filter(x => PERG.some(q => q.canal_id === x.id)).map(x => `<option value="${x.id}">${esc(contaNome(x.id))}</option>`).join('');
@@ -149,7 +157,7 @@ function parecidas(q) {
 function anuncioHtml(q) {
   const it = ITENS.get(q.item_id);
   return `<div class="anun">${contaTag(q.canal_id)} ${it?.link ? `<a href="${esc(it.link)}" target="_blank" rel="noopener">${esc(it.titulo || q.item_id)}</a>` : esc(it?.titulo || q.item_id)}
-    <span>${esc(q.item_id)}</span>${it?.preco ? `<span>${Number(it.preco).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>` : ''}</div>`;
+    ${seloFull(q.item_id)}<span>${esc(q.item_id)}</span>${it?.preco ? `<span>${Number(it.preco).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>` : ''}</div>`;
 }
 
 function cartaoAberta(q) {
@@ -314,8 +322,8 @@ function ligarCartoes() {
     inp.oninput = () => {
       const w = [...palavras(inp.value)]; if (!w.length) { res.hidden = true; return; }
       const achados = [...ITENS.values()].filter(i => i.situacao === 'active' && i.link && w.every(p => semAc(`${i.titulo} ${i.item_id}`).includes(p)))
-        .sort((a, b) => (b.canal_id === q.canal_id) - (a.canal_id === q.canal_id)).slice(0, 10);
-      res.innerHTML = achados.length ? achados.map(i => `<div data-it="${esc(i.item_id)}">${i.foto ? `<img src="${esc(i.foto)}" alt="">` : ''}<span>${esc(i.titulo)}<small>${esc(i.item_id)} · ${esc(canalNome(i.canal_id))}${i.preco ? ' · ' + Number(i.preco).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : ''}</small></span></div>`).join('')
+        .sort((a, b) => (!!FULL.get(b.item_id) - !!FULL.get(a.item_id)) || ((b.canal_id === q.canal_id) - (a.canal_id === q.canal_id))).slice(0, 10);
+      res.innerHTML = achados.length ? achados.map(i => `<div data-it="${esc(i.item_id)}">${i.foto ? `<img src="${esc(i.foto)}" alt="">` : ''}<span>${esc(i.titulo)}${seloFull(i.item_id)}<small>${esc(i.item_id)} · ${esc(canalNome(i.canal_id))}${i.preco ? ' · ' + Number(i.preco).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : ''}</small></span></div>`).join('')
         : '<div><span>Nenhum anúncio ativo com essas palavras</span></div>';
       res.hidden = false;
       res.querySelectorAll('[data-it]').forEach(d => d.onmousedown = e => {

@@ -44,6 +44,7 @@ const tempoReal = (() => {
     intake_familias: ['produtos'],
     painel_ml_curva_abc: ['pedidos_venda', 'pedidos_venda_itens', 'produtos'],
     reposicao_full_lista: ['ml_full_estoque', 'ml_full_envios'],
+    ml_full_selos: ['ml_full_estoque'],
     painel_shopee: ['pedidos_venda', 'pedidos_venda_itens', 'shopee_item_dia', 'shopee_ads_dia'],
     impostos_painel: ['impostos_mes', 'pedidos_venda'],
     entregas_a_faturar: ['clientes', 'pedidos_venda', 'pedidos_venda_entregas', 'pedidos_venda_entregas_itens', 'pedidos_venda_itens'],
