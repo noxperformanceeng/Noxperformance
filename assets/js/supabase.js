@@ -67,6 +67,7 @@ const tempoReal = (() => {
     fluxo_caixa: ['categorias_financeiras', 'contas_bancarias', 'extrato_lancamentos', 'pagamentos', 'recebimentos', 'titulos_pagar', 'titulos_pagar_rateio', 'titulos_receber', 'titulos_receber_rateio', 'transferencias_contas'],
     integracao_status: ['integracao_jobs'],
     cp_fila_nf_recebidas: ['pedidos_compra_recebimentos', 'nfe_entrada', 'pedidos_compra', 'fornecedores'],
+    pc_recebimento_duplicados: ['titulos_pagar', 'pedidos_compra_recebimentos', 'pedidos_compra'],
     cp_fila_nf_pendentes: ['almox_chegadas', 'pedidos_compra', 'pedidos_compra_itens', 'nfe_entrada', 'fornecedores'],
     almox_nf_candidatas: ['nfe_entrada', 'almox_chegadas', 'pedidos_compra_recebimentos'],
     nfe_sem_pedido_lista: ['nfe_entrada', 'nfe_manifestacoes', 'pedidos_compra'],

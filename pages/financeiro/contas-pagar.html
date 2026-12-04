@@ -6,7 +6,7 @@
 <title>Contas a pagar · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612032234">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612041633">
 <style>
   .aviso-box { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 6px 0; }
   .sub-ed table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -58,13 +58,13 @@
 <body data-modulo="pagar" data-titulo="Contas a pagar" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612032234"></script>
-<script src="../../assets/js/ui.js?v=202612032234"></script>
-<script src="../../assets/js/auth.js?v=202612032234"></script>
-<script src="../../assets/js/layout.js?v=202612032234"></script>
-<script src="../../assets/js/cadastro.js?v=202612032234"></script>
-<script src="../../assets/js/comprovante.js?v=202612032234"></script>
-<script src="../../assets/js/nf-vinculo.js?v=202612032234"></script>
+<script src="../../assets/js/supabase.js?v=202612041633"></script>
+<script src="../../assets/js/ui.js?v=202612041633"></script>
+<script src="../../assets/js/auth.js?v=202612041633"></script>
+<script src="../../assets/js/layout.js?v=202612041633"></script>
+<script src="../../assets/js/cadastro.js?v=202612041633"></script>
+<script src="../../assets/js/comprovante.js?v=202612041633"></script>
+<script src="../../assets/js/nf-vinculo.js?v=202612041633"></script>
 <script>
 /* =====================================================================
    Contas a pagar
@@ -655,7 +655,14 @@ async function abrirConferencia(x) {
   if (!x) return;
   const sp = x.tipo === 'nf_sem_pedido';
   let itens = [];
-  if (!sp) { const { data } = await db.from('pedidos_compra_itens').select('id, descricao, unidade, quantidade, quantidade_recebida, valor_total').eq('pedido_id', x.pedido_id); itens = data || []; }
+  let dups = [];
+  if (!sp) {
+    const [it, du] = await Promise.all([db.from('pedidos_compra_itens').select('id, descricao, unidade, quantidade, quantidade_recebida, valor_total').eq('pedido_id', x.pedido_id),
+      db.rpc('pc_recebimento_duplicados', { p_rec: x.id })]);
+    itens = it.data || []; dups = du.data || [];
+  }
+  const mesmaNF = dups.filter(d => d.motivo === 'mesma_nf'), regul = dups.filter(d => d.motivo === 'regularizacao' && !mesmaNF.some(y => y.titulo_id === d.titulo_id));
+  const listaDup = l => l.map(y => `nº ${y.titulo_id} · venc. ${dataCurta(y.vencimento)} · ${reais(y.valor)}${y.situacao === 'pago' ? ' (pago)' : ''}<br><small class="sub2">${esc(y.descricao || '')}</small>`).join('<br>');
   const recebidos = sp ? (x.itens || []).map(i => ({ descricao: i.descricao, unidade: i.unidade, nesta: i.quantidade, valor: i.valor }))
     : (x.itens || []).filter(q => Number(q.quantidade) > 0).map(q => { const i = itens.find(y => y.id === q.item_id) || {};
         return { descricao: i.descricao, unidade: i.unidade, pedido: i.quantidade, nesta: q.quantidade, valor: Math.round(Number(i.valor_total || 0) * Number(q.quantidade) / Number(i.quantidade || 1) * 100) / 100 }; });
@@ -665,7 +672,9 @@ async function abrirConferencia(x) {
   const m = abrirModal(`<h2>Conferir e lançar · NF ${esc(x.nf)} · ${esc(x.fornecedor || '')}</h2>
     <p class="sub" style="margin:0 0 8px">${sp ? `Sem pedido, aprovada pelo master${x.motivo_sem_pedido ? ' (' + esc(x.motivo_sem_pedido) + ')' : ''}.` : `Pedido <b>${esc(x.pedido)}</b> · valor do pedido ${reais(x.valor_pedido)} · já recebido ${reais(x.valor_recebido_pedido)}.`}
       Entrada dada por ${esc(x.quem || '—')} em ${dataCurta(x.recebida_em)}.</p>
-    ${(t => t.length ? `<div class="aviso-box">Atenção: a conta desta NF já veio do Tiny — ${t.map(y => `título nº ${y.id}, venc. ${dataCurta(y.data_vencimento)}, ${reais(y.valor)}${y.situacao === 'pago' ? ' (pago)' : ''}`).join('; ')}. Lançar aqui duplica a conta: ${sp ? 'devolva a NF ou peça para marcá-la como já lançada no Tiny' : 'devolva com o motivo "já lançada no Tiny"'}.</div>` : '')(jaNoTiny(x))}
+    ${mesmaNF.length ? `<div class="aviso-box" style="background:#fdecea;color:var(--erro)"><b>Esta NF já está no contas a pagar</b> (mesmo fornecedor e número). Lançar de novo duplica a cobrança — o sistema não deixa. Se for regularização, use <b>“Já lançada no financeiro”</b>.<br>${listaDup(mesmaNF)}</div>` : ''}
+    ${regul.length ? `<div class="aviso-box"><b>Pedido de regularização:</b> confira se a NF já não está entre as contas do Tiny deste fornecedor (últimos 120 dias). Se estiver, use <b>“Já lançada no financeiro”</b> em vez de lançar.<br>${listaDup(regul)}</div>` : ''}
+    ${mesmaNF.length ? '' : (t => t.length ? `<div class="aviso-box">Atenção: a conta desta NF já veio do Tiny — ${t.map(y => `título nº ${y.id}, venc. ${dataCurta(y.data_vencimento)}, ${reais(y.valor)}${y.situacao === 'pago' ? ' (pago)' : ''}`).join('; ')}. Lançar aqui duplica a conta: ${sp ? 'devolva a NF ou peça para marcá-la como já lançada no Tiny' : 'use “Já lançada no financeiro”'}.</div>` : '')(jaNoTiny(x))}
     ${sp ? '' : (() => { const k = sinalNF(x); return `<div class="aviso-box" style="${k.cor === 'ok' ? 'background:#e8f5ec;color:var(--ok)' : ''}">${k.txt}</div>`; })()}
     <div class="sub-ed"><div class="secao">O que chegou</div><table><thead><tr><th>Item</th>${sp ? '' : '<th>Pedido</th>'}<th>Nesta NF</th><th class="num">Valor</th></tr></thead><tbody>
       ${recebidos.map(i => `<tr><td>${esc(i.descricao || '')}</td>${sp ? '' : `<td>${num2(i.pedido)} ${esc(i.unidade || '')}</td>`}<td>${num2(i.nesta)} ${esc(i.unidade || '')}</td><td class="num">${reais(i.valor)}</td></tr>`).join('')}</tbody></table>
@@ -677,7 +686,7 @@ async function abrirConferencia(x) {
     <div class="sub-ed" id="qParc"><div class="secao">Parcelas (duplicatas da NF ou condição do pedido)</div><table><thead><tr><th>#</th><th>Vencimento</th><th>Valor (R$)</th><th>Código de barras (opcional)</th><th></th></tr></thead>
       <tbody>${parc.map((p, k) => linhaParc(k + 1, p)).join('')}</tbody></table>
       <button type="button" class="btn fino" id="qAdd" style="margin-top:4px">+ Parcela</button><div class="sub" id="qSoma" style="margin-top:4px"></div></div>
-    <div class="acoes">${sp ? '' : '<button class="btn" id="qDev">Devolver…</button>'}<span style="flex:1"></span><button class="btn" id="qN">Voltar</button><button class="btn primario" id="qS">Lançar no contas a pagar</button></div>`);
+    <div class="acoes">${sp ? '' : '<button class="btn" id="qDev">Devolver…</button><button class="btn" id="qJa" title="Fecha a entrada sem criar parcelas: a conta já está lançada (ex.: Tiny)">Já lançada no financeiro…</button>'}<span style="flex:1"></span><button class="btn" id="qN">Voltar</button><button class="btn primario" id="qS">Lançar no contas a pagar</button></div>`);
   const q = s => m.querySelector(s);
   const conferir = () => { const s = [...m.querySelectorAll('[data-val]')].reduce((a, i) => a + (lerNumero(i.value) || 0), 0);
     q('#qSoma').innerHTML = `Soma das parcelas <b>${reais(s)}</b>${Math.abs(s - Number(x.valor)) > 0.009 ? ` <span class="tg erro">diferente da NF (${reais(x.valor)})</span>` : ' <span class="tg ok">confere</span>'}`; };
@@ -693,6 +702,14 @@ async function abrirConferencia(x) {
     if (error) return aviso('Não devolveu: ' + error.message, true);
     aviso('NF devolvida para compras/almoxarifado'); m.remove(); cfg.recarregar();
   };
+  if (q('#qJa')) q('#qJa').onclick = async () => {
+    const t = await pedirTextoCP('Já lançada no financeiro · NF ' + x.nf, 'Onde a conta já está lançada? (ex.: Tiny, NF 1809, 3 parcelas). A entrada fecha sem criar parcelas; o estoque não muda.');
+    if (!t) return;
+    const { error } = await db.rpc('pc_recebimento_acao', { p_rec: x.id, p_acao: 'ja_lancado', p_motivo: t });
+    if (error) return aviso('Não fechou: ' + error.message, true);
+    aviso('Entrada fechada sem parcelas (já lançada no financeiro)'); m.remove(); cfg.recarregar();
+  };
+  if (mesmaNF.length) { q('#qS').disabled = true; q('#qS').title = 'Esta NF já está no contas a pagar'; }
   q('#qS').onclick = async () => {
     const parcelas = [...m.querySelectorAll('#qParc tbody tr')].map(tr => ({ vencimento: tr.querySelector('[data-venc]').value, valor: lerNumero(tr.querySelector('[data-val]').value) || 0,
       codigo_barras: tr.querySelector('[data-cb]').value.replace(/\s/g, '') || null })).filter(p => p.valor);
