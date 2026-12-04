@@ -178,6 +178,13 @@ async function recusarComprador(r) {
   if (error) return aviso('Não recusou: ' + error.message, true);
   aviso(`${r.numero} recusada · voltou para quem pediu`); document.querySelector('.modal-fundo')?.remove(); cfg.recarregar();
 }
+// "Visto pelo comprador" só por ação de quem compra (abrir a ficha para consultar não marca nada)
+async function marcarVisto(r, b) {
+  b.disabled = true;
+  const { error } = await db.rpc('sc_marcar_vista', { p_id: r.id });
+  if (error) { b.disabled = false; return aviso('Não marcou: ' + error.message, true); }
+  aviso(`${r.numero} marcada como vista pelo comprador`); b.remove(); cfg.recarregar();
+}
 async function cancelar(r) {
   const mot = prompt(`Cancelar a solicitação ${r.numero}? Informe o motivo:`); if (!mot?.trim()) return;
   const { error } = await db.rpc('solicitacao_compra_cancelar', { p_id: r.id, p_motivo: mot });
@@ -273,7 +280,7 @@ const cfg = {
         return `<span class="texto-curto" style="max-width:240px" title="${esc(t)}">${esc(t)}</span>`; } },
     { label: 'Urgência', texto: r => URG[pesoUrg(urgDe(r))]?.n || '', html: r => tgUrg(urgDe(r)) },
     { label: 'Solicitante', texto: r => usu(r.solicitante_id) },
-    { label: 'Pedido de compra', texto: (r, e) => [...new Set((e.itens[r.id] || []).filter(i => i.pedido_id && PEDS[i.pedido_id]).map(i => PEDS[i.pedido_id].numero))].join(', ') }
+    { label: 'Pedido de compra', texto: (r, e) => [...new Set((e.itens[r.id] || []).filter(i => !semPedido(i) && PEDS[i.pedido_id]).map(i => PEDS[i.pedido_id].numero))].join(', ') }
   ],
   textoBuscaExtra: (r, e) => [usu(r.solicitante_id), ...(e.itens[r.id] || []).flatMap(i => [i.descricao, i.observacao, itemCat('produto', i.produto_id)?.codigo, PEDS[i.pedido_id]?.numero])].filter(Boolean).join(' '),
   apagado: r => r.situacao === 'cancelado',
@@ -284,12 +291,13 @@ const cfg = {
     const st = k => r.situacao !== 'aprovado' ? '' : kmin >= k ? 'ok' : kmax >= k ? 'agora' : (kmin === k - 1 ? 'agora' : '');
     const fluxo = [passo('Solicitada', 'ok'),
       ...(r.situacao === 'recusado' ? [passo('Recusada', 'erro')] : r.situacao === 'em_aprovacao' ? [passo('Aprovação', 'agora')] : []),
-      passo('Visto pelo comprador' + (r.vista_comprador_em ? ' ' + dataCurta(r.vista_comprador_em) : ''), st(1)), passo('Cotação', st(2)), passo('Comprado', st(4)),
+      passo('Visto pelo comprador' + (r.vista_comprador_em ? ' ' + dataCurta(r.vista_comprador_em) + (usu(r.vista_comprador_por) ? ' · ' + esc(usu(r.vista_comprador_por)) : '') : ''), st(1)), passo('Cotação', st(2)), passo('Comprado', st(4)),
       passo('Chegou', st(5)), passo('Conferido', st(6)), passo('Liberado para retirada', st(7)), passo('Retirado', st(8))].join('<i>›</i>');
     const peds = [...new Set(itensDe(r).filter(i => i.pedido_id).map(i => i.pedido_id))].map(id => PEDS[id]).filter(Boolean);
     const cots = [...new Set(itensDe(r).filter(i => i.cotacao_id).map(i => i.cotacao_id))].map(id => COTS[id]).filter(Boolean);
     const bts = [
       r.situacao === 'em_aprovacao' && possoAprovar() && (!minha(r) || CTX.admin) ? '<button type="button" class="btn primario" data-sc="aprovar">Aprovar</button><button type="button" class="btn" data-sc="recusar">Recusar…</button>' : '',
+      r.situacao === 'aprovado' && souComprador() && !r.vista_comprador_em && !minha(r) && itensDe(r).some(pendente) ? '<button type="button" class="btn" data-sc="visto" title="Avisa quem pediu que o comprador já viu a solicitação">Marcar como visto</button>' : '',
       r.situacao === 'aprovado' && souComprador() && itensDe(r).some(pendente) ? '<button type="button" class="btn primario" data-sc="pedido">Gerar cotação</button>' : '',
       r.situacao === 'aprovado' && (souComprador() || possoAprovar()) && itensDe(r).length && itensDe(r).every(pendente) ? '<button type="button" class="btn" data-sc="recusar_comprador" title="Ex.: já tem em estoque, pedido repetido, item errado">Recusar…</button>' : '',
       r.situacao !== 'cancelado' && (minha(r) || CTX.pode('solicitacoes_compra', 'total')) && !itensDe(r).some(i => !semPedido(i) || emCotacao(i)) ? '<button type="button" class="btn discreto" data-sc="cancelar">Cancelar solicitação</button>' : ''].join('');
@@ -302,7 +310,6 @@ const cfg = {
   },
   aoAbrir(m, r, ctx) {
     SC_ATUAL = r;
-    if (r.id && r.situacao === 'aprovado' && !r.vista_comprador_em && souComprador() && !minha(r)) db.rpc('sc_marcar_vista', { p_id: r.id }).then(() => {});
     const novo = !r.id, editavel = novo || (EDITAVEL.includes(r.situacao) && (r.situacao !== 'aprovado' || (itensDe(r).length && itensDe(r).every(pendente)))
       && (minha(r) || ctx.pode('solicitacoes_compra', 'total')));
     const ped = r.situacao === 'aprovado';
@@ -314,7 +321,7 @@ const cfg = {
     const antes = [...m.querySelectorAll('.secao')].find(s => s.textContent === 'Andamento' || s.textContent === 'Histórico');
     antes ? antes.parentNode.insertBefore(box, antes) : m.querySelector('.acoes').before(box);
     m.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => ({ aprovar: () => decidir(r, true), recusar: () => decidir(r, false), cancelar: () => cancelar(r), recusar_comprador: () => recusarComprador(r),
-      pedido: () => { m.remove(); abrirFila([r.id]); } })[b.dataset.sc]());
+      visto: () => marcarVisto(r, b), pedido: () => { m.remove(); abrirFila([r.id]); } })[b.dataset.sc]());
     if (!editavel) {
       box.querySelectorAll('input, select, button.rm').forEach(i => i.disabled = true);
       m.querySelectorAll('.campo input, .campo select, .campo textarea').forEach(i => i.disabled = true);
