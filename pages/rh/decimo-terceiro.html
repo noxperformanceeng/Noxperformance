@@ -32,6 +32,8 @@
    - 2ª parcela (até 20/12): 13º integral (base × avos/12) e desconto do que já foi adiantado no ano
      (9131 e 9132; INSS e IRRF do 13º vêm da contabilidade, lançados na tela Lançamentos).
    - Avos: meses do ano com 15 dias ou mais de contrato (até o mês da folha na 1ª; até dezembro na 2ª).
+   - "Entra na folha do mês": só com "sim" a parcela vai para os Lançamentos da competência (paga junto com
+     o salário). Com "não" (padrão) é paga à parte: só o título no Contas a pagar, na data de pagamento.
    ===================================================================== */
 let CTX = null;
 const SIT = [{ v: 'previsto', n: 'Previsto (só no RH)' }, { v: 'confirmado', n: 'Confirmado (no financeiro)' }, { v: 'pago', n: 'Pago pelo financeiro' }, { v: 'cancelado', n: 'Cancelado' }];
@@ -49,7 +51,7 @@ function avos(f, ano, ate) {
 const cfg = {
   textoNovo: '+ Nova parcela',
   tabela: 'rh_decimo_terceiro', modulo: 'decimo_terceiro', titulo: '13º salário', singular: 'parcela', plural: 'parcelas',
-  subtitulo: '1ª e 2ª parcelas do 13º. Ao confirmar: entram nos Lançamentos da competência e o valor a pagar (2ª parcela já descontada a 1ª) vai para o Contas a pagar.',
+  subtitulo: '1ª e 2ª parcelas do 13º. Ao confirmar: o valor a pagar (2ª parcela já descontada a 1ª) vai para o Contas a pagar. Só entra nos Lançamentos da competência se marcar "Entra na folha do mês".',
   dicaBusca: 'funcionário, ano…', ordem: 'competencia', revisao: false, porEmpresa: true,
   abas: { campo: 'parcela', padrao: '', opcoes: [{ v: '1', n: '1ª parcela' }, { v: '2', n: '2ª parcela' }, { v: '', n: 'Todas' }] },
   periodos: [{ campo: 'competencia', label: 'Competência' }, { campo: 'data_pagamento', label: 'Pagamento' }],
@@ -63,6 +65,8 @@ const cfg = {
     { id: 'desconto_adiantado', label: 'Já adiantado no ano (R$)', tipo: 'moeda', somenteLeitura: true, lista: true },
     { id: 'competencia', label: 'Folha (competência)', tipo: 'mes', obrig: true, lista: true, padrao: () => lerCompetencia() + '-01' },
     { id: 'data_pagamento', label: 'Pagamento', tipo: 'data' },
+    { id: 'na_folha', label: 'Entra na folha do mês', tipo: 'bool', textoBool: 'Sim, pagar junto com o salário', padrao: false, lista: true,
+      ajuda: 'Marque só quando a parcela for paga junto com o salário (ex.: adiantamento do 13º pedido pelo funcionário). Sem marcar, é paga à parte e não entra nos Lançamentos da competência.' },
     { id: 'situacao', label: 'Situação', tipo: 'select', opcoes: SIT, obrig: true, padrao: 'previsto', lista: true },
     { id: 'observacao', label: 'Observação', tipo: 'textarea', col: 4 }
   ],
@@ -100,7 +104,8 @@ async function gerar() {
     <div class="gerar-cab"><div><label>Ano</label><input id="gAno" inputmode="numeric" value="${ano}"></div>
       <div><label>Parcela</label><select id="gParc">${PARC.map(p => `<option value="${p.v}">${p.n}</option>`).join('')}</select></div>
       <div><label>Folha (competência)</label><input type="month" id="gComp" value="${ano}-11"></div>
-      <div><label>Pagamento</label><input type="date" id="gData" value="${ano}-11-30"></div></div>
+      <div><label>Pagamento</label><input type="date" id="gData" value="${ano}-11-30"></div>
+      <div><label>&nbsp;</label><label class="chk"><input type="checkbox" id="gFolha"> Entra na folha do mês</label></div></div>
     <div class="tabela-rolagem" style="max-height:52vh"><table class="lista-mini"><thead><tr><th><input type="checkbox" id="gTodos" checked></th><th>Funcionário</th><th>Admissão</th><th class="num">Base</th><th class="num">Avos</th><th class="num">Valor</th></tr></thead><tbody id="gLista"></tbody></table></div>
     <div id="gTot" style="text-align:right;margin-top:8px;font-size:13px"></div>
     <div class="acoes" style="margin-top:14px"><button class="btn" id="gFechar">Cancelar</button><button class="btn primario" id="gOk">Gravar parcelas</button></div>`);
@@ -136,7 +141,7 @@ async function gerar() {
     if (!sel.length) return aviso('Marque ao menos um funcionário', true);
     q('#gOk').disabled = true;
     const { error } = await db.from('rh_decimo_terceiro').insert(sel.map(l => ({ funcionario_id: l.f.id, ano: +q('#gAno').value, parcela: q('#gParc').value, avos: l.avos,
-      base: l.base, valor: l.valor, competencia: q('#gComp').value + '-01', data_pagamento: q('#gData').value || null, situacao: 'previsto' })));
+      base: l.base, valor: l.valor, competencia: q('#gComp').value + '-01', data_pagamento: q('#gData').value || null, na_folha: q('#gFolha').checked, situacao: 'previsto' })));
     if (error) { q('#gOk').disabled = false; return aviso('Não gravou: ' + error.message, true); }
     m.remove(); aviso(`${sel.length} parcela(s) gravada(s)`); cfg.recarregar();
   };
