@@ -6,7 +6,7 @@
 <title>Aprovações pendentes · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612032155">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612032234">
 <style>
   .apv-topo { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 0 0 12px; }
   .apv-topo .campo { margin: 0; } .apv-topo label { font-size: 11px; color: var(--texto-suave); display: block; }
@@ -72,11 +72,11 @@
   <div id="lista"><div class="apv-vazio">Carregando…</div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612032155"></script>
-<script src="../../assets/js/ui.js?v=202612032155"></script>
-<script src="../../assets/js/auth.js?v=202612032155"></script>
-<script src="../../assets/js/layout.js?v=202612032155"></script>
-<script src="../../assets/js/comprovante.js?v=202612032155"></script>
+<script src="../../assets/js/supabase.js?v=202612032234"></script>
+<script src="../../assets/js/ui.js?v=202612032234"></script>
+<script src="../../assets/js/auth.js?v=202612032234"></script>
+<script src="../../assets/js/layout.js?v=202612032234"></script>
+<script src="../../assets/js/comprovante.js?v=202612032234"></script>
 <script>
 /* Central de aprovações do master (e de quem tem algo a decidir):
    - Para decidir: agrupado por área (Compras, Financeiro, Cadastros, RH), com aprovação em lote ou individual.
@@ -86,7 +86,7 @@
 const reais = v => v == null || v === '' ? '' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const dia = v => v ? String(v).slice(0, 10).split('-').reverse().join('/') : '';
 const NOME_TIPO = { solicitacao_compra: 'Solicitação de compra', pedido_compra: 'Pedido de compra', item_avulso: 'Item sem cadastro', nf_sem_pedido: 'NF sem pedido', produto_novo: 'Produto novo',
-  categoria_nova: 'Categoria nova', despesa_direta: 'Despesa sem pedido', comprovante_divergente: 'Comprovante divergente', comprovante: 'Comprovante divergente', vt: 'RH · Vale-transporte', devolvido: 'Devolvido', aviso: 'Aviso' };
+  categoria_nova: 'Categoria nova', despesa_direta: 'Despesa sem pedido', comprovante_divergente: 'Comprovante divergente', comprovante: 'Comprovante divergente', vt: 'RH · Vale-transporte', tabela_preco: 'Tabela de preço', devolvido: 'Devolvido', aviso: 'Aviso' };
 const AREAS = ['Compras', 'Financeiro', 'Cadastros', 'RH'];   // comprovante divergente aparece em Financeiro
 let CTX = null, GRUPOS = [], HIST = [], aba = 'decidir', marcados = new Set(), abertos = new Set();
 // Avisos do pedido de compra (SQL 234): etiquetas coloridas embaixo da descrição; clique abre o detalhe item a item
@@ -244,6 +244,7 @@ function decidir(tipo, ids, aprovar) {
     <div style="max-height:40vh;overflow:auto;margin:0 0 8px"><table class="apv-tab"><tbody>${itens.map(i => `<tr class="${nivelPior(i) ? 'al-' + nivelPior(i) : ''}"><td class="desc">${esc(i.texto)}${alertasDe(i).filter(a => a.nivel !== 'info').map(a => `<div class="apv-al ${a.nivel}" style="display:inline-block;margin:4px 4px 0 0">${ICONE_AL[a.nivel] || ''}${esc(a.texto)}</div>`).join('')}</td><td class="num">${reais(i.valor)}</td></tr>`).join('')}</tbody></table></div>
     ${aprovar && itens.some(i => nivelPior(i) === 'erro') ? `<p style="margin:0 0 8px;color:var(--erro);font-weight:600">⚠ ${itens.filter(i => nivelPior(i) === 'erro').length} pedido(s) com aviso importante (aumento de preço, preço acima do cotado ou pendência). Confira antes de aprovar.</p>` : ''}
     ${soma ? `<p style="margin:0 0 8px">Total: <b>${reais(soma)}</b></p>` : ''}
+    ${tipo === 'tabela_preco' && aprovar ? '<p class="sub" style="margin:0 0 8px">O preço proposto passa a valer na tabela do fornecedor (validade de 6 meses, se o comprador não informou outra). Pedidos com todos os itens no preço da tabela dispensam cotação.</p>' : ''}
     ${tipo === 'vt' && aprovar ? '<p class="sub" style="margin:0 0 8px">Cada VT aprovado vira um título no contas a pagar da empresa do funcionário; o desconto vai para os Lançamentos.</p>' : ''}
     ${!aprovar ? '<p class="sub" style="margin:0 0 6px">Volta para quem criou ajustar e reenviar; fica no histórico.</p>' : ''}
     ${pedeMotivo ? `<div class="campo"><label>${aprovar ? 'Motivo da liberação (ex.: compra ocasional para manutenção)' : 'Motivo da recusa *'}</label><textarea id="dMot" rows="2"></textarea></div>` : ''}
@@ -254,7 +255,9 @@ function decidir(tipo, ids, aprovar) {
     const mot = m.querySelector('#dMot')?.value.trim() || null;
     if (!aprovar && !mot) return aviso('Informe o motivo da recusa', true);
     m.querySelector('#dS').disabled = true;
-    const { data, error } = await db.rpc('aprovacao_decidir', { p_tipo: tipo, p_ids: ids, p_aprovar: aprovar, p_motivo: mot });
+    const { data, error } = tipo === 'tabela_preco'   // proposta de preço de tabela (SQL 239)
+      ? await db.rpc('tabela_preco_decidir', { p_ids: ids, p_aprovar: aprovar, p_motivo: mot })
+      : await db.rpc('aprovacao_decidir', { p_tipo: tipo, p_ids: ids, p_aprovar: aprovar, p_motivo: mot });
     if (error) { m.querySelector('#dS').disabled = false; return aviso('Não salvou: ' + error.message, true); }
     aviso(`${data} ${aprovar ? 'aprovado(s)' : 'recusado(s) · voltou para quem criou'}`);
     ids.forEach(id => marcados.delete(tipo + ':' + id)); m.remove(); carregar();

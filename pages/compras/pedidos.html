@@ -6,7 +6,7 @@
 <title>Pedidos de compra · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612032155">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612032234">
 <style>
   .pc-alertas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
   .pc-alertas button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 8px; padding: 6px 10px; font: 500 12.5px var(--fonte); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
@@ -52,12 +52,12 @@
 <body data-modulo="compras" data-titulo="Pedidos de compra" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612032155"></script>
-<script src="../../assets/js/ui.js?v=202612032155"></script>
-<script src="../../assets/js/auth.js?v=202612032155"></script>
-<script src="../../assets/js/layout.js?v=202612032155"></script>
-<script src="../../assets/js/destino-estoque.js?v=202612032155"></script>
-<script src="../../assets/js/cadastro.js?v=202612032155"></script>
+<script src="../../assets/js/supabase.js?v=202612032234"></script>
+<script src="../../assets/js/ui.js?v=202612032234"></script>
+<script src="../../assets/js/auth.js?v=202612032234"></script>
+<script src="../../assets/js/layout.js?v=202612032234"></script>
+<script src="../../assets/js/destino-estoque.js?v=202612032234"></script>
+<script src="../../assets/js/cadastro.js?v=202612032234"></script>
 <script>
 /* =====================================================================
    Pedidos de compra
@@ -173,6 +173,10 @@ function historico(pid, sid, todos = false, exceto = PED_ATUAL) {
     .map(i => ({ ...i, p: ex.porId[i.pedido_id] })).filter(i => i.p && (todos ? i.p.situacao !== 'cancelado' : PAGOS.includes(i.p.situacao)))
     .sort((a, b) => b.p.data_pedido.localeCompare(a.p.data_pedido) || b.p.id - a.p.id);
 }
+// Tabela de preço aprovada pela diretoria (SQL 239): preço vigente do produto neste fornecedor, ou o melhor entre todos
+const vigente = x => x && x.preco_tabela != null && x.tabela_aprovada_em && x.tabela_valida_ate >= hojeISO();
+const tabelaDe = (pid, fid) => { const x = PF.find(y => y.produto_id === pid && y.fornecedor_id === fid); return vigente(x) ? x : null; };
+const melhorTabela = pid => PF.filter(y => y.produto_id === pid && vigente(y)).sort((a, b) => a.preco_tabela - b.preco_tabela)[0] || null;
 const chaveLinha = tr => { const t = tr.dataset.tipo, g = k => Number(tr.querySelector(`[data-k=${k}]`)?.value) || null;
   return { pid: t === 'servico' ? null : g('produto_id'), sid: t ? g('servico_id') : null }; };
 // alerta de preço na linha: compara o unitário digitado com a última compra
@@ -181,10 +185,13 @@ function checarPreco(tr) {
   const { pid, sid } = chaveLinha(tr), h = historico(pid, sid), u = h[0], vu = lerNumero(tr.querySelector('[data-k=valor_unitario]').value) || 0;
   const todos = historico(pid, sid, true);
   const link = todos.length ? ` <button type="button" data-hist title="Ver as compras anteriores deste item" style="background:none;border:0;padding:0;color:var(--destaque-texto);cursor:pointer;font:inherit;text-decoration:underline">histórico de preços (${todos.length})</button>` : '';
+  const tb = pid ? tabelaDe(pid, Number(modalAtual?.querySelector('#f_fornecedor_id')?.value)) : null;
+  const tagTab = !tb ? '' : vu && vu > Number(tb.preco_tabela) + 0.005 ? `<span class="tg erro" title="Acima da tabela aprovada: o pedido volta a precisar de cotação">acima da tabela ${reais(tb.preco_tabela)}</span> `
+    : `<span class="tg ok" title="Tabela aprovada pela diretoria, válida até ${dataCurta(tb.tabela_valida_ate)}">✓ preço da tabela ${reais(tb.preco_tabela)}</span> `;
   const pr = !sid && pid ? prod(pid) : null, refTab = pr?.custo_referencia ? ` <span class="sub" title="Preço de referência cadastrado (tabela antiga, só parâmetro)">· referência ${reais(pr.custo_referencia)}/${esc(pr.unidade || 'un')}${pr.custo_referencia_em ? ' (' + dataCurta(pr.custo_referencia_em) + ')' : ''}</span>` : '';
-  if (!u) { el.innerHTML = (pid || sid) ? `<span class="sub">sem compra anterior aprovada</span>${refTab}${link}` : ''; return; }
+  if (!u) { el.innerHTML = (pid || sid) ? `${tagTab}<span class="sub">sem compra anterior aprovada</span>${refTab}${link}` : ''; return; }
   const ult = Number(u.valor_unitario), pct = vu && ult ? (vu / ult - 1) * 100 : 0, ref = `última ${reais(ult)} · ${esc(u.p.numero)} · ${dataCurta(u.p.data_pedido)} · ${esc(nomeComFantasia(forn(u.p.fornecedor_id)) || '')}`;
-  el.innerHTML = (vu && pct > 0.05 ? `<span class="tg erro" title="${ref}">▲ ${pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% acima da última compra</span> `
+  el.innerHTML = tagTab + (tb ? '' : vu && pct > 0.05 ? `<span class="tg erro" title="${ref}">▲ ${pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% acima da última compra</span> `
     : vu && pct < -0.05 ? `<span class="tg ok" title="${ref}">▼ ${Math.abs(pct).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% abaixo da última</span> ` : '')
     + `<span class="sub">${ref}</span>${link}`;
 }
@@ -262,8 +269,10 @@ function aoEscolherServico(tr, escolheu) {
   const pid = Number(tr.querySelector('[data-k=produto_id]').value) || null, f = FICHAS[pid], p = prod(pid);
   if (p) tr.querySelector('[data-k=descricao]').value = 'SERVIÇO DE USINAGEM · ' + p.descricao;
   if (escolheu && f) {
-    const vu = tr.querySelector('[data-k=valor_unitario]'); if (!lerNumero(vu.value) && Number(f.preco_servico)) vu.value = num(f.preco_servico);
     const sf = modalAtual.querySelector('#f_fornecedor_id'); if (sf && !sf.value && f.fornecedor_id) { sf.value = f.fornecedor_id; sf.dispatchEvent(new Event('change', { bubbles: true })); }
+    const vu = tr.querySelector('[data-k=valor_unitario]'), tb = tabelaDe(pid, Number(sf?.value) || f.fornecedor_id);
+    if (!lerNumero(vu.value) && tb) vu.value = num(tb.preco_tabela);
+    if (!lerNumero(vu.value) && Number(f.preco_servico)) vu.value = num(f.preco_servico);
   }
   atualizarServico(tr);
 }
@@ -401,7 +410,8 @@ function aoEscolherProduto(tr) {
   if (!p) { info.innerHTML = avulso ? '<span class="tg alerta">sem cadastro · precisa de liberação do administrador</span>' : ''; if (avulso) tr.querySelector('[data-k=descricao]').focus(); return; }
   const un = tr.querySelector('[data-k=unidade]'); if (!un.value) un.value = p.unidade_compra || p.unidade || '';
   travarCategoria(tr);
-  const up = ultimoPreco(pid, fid), vu = tr.querySelector('[data-k=valor_unitario]');
+  const up = ultimoPreco(pid, fid), vu = tr.querySelector('[data-k=valor_unitario]'), tb = tabelaDe(pid, fid);
+  if (tb && !lerNumero(vu.value)) vu.value = num(tb.preco_tabela);   // tabela aprovada vem antes da última compra
   if (up && !lerNumero(vu.value)) vu.value = num(up.v);
   const pf = PF.find(x => x.produto_id === pid && x.fornecedor_id === fid), cf = pf?.codigo_fornecedor;
   // sem compra anterior: usa a cotação gravada no cadastro do produto (vínculo com este fornecedor)
@@ -1265,20 +1275,22 @@ async function carregarFila() {
 const nomeItemLista = i => { const p = prod(i.produto_id); return p ? [p.codigo, p.descricao].filter(Boolean).join(' · ') : (i.descricao || ''); };
 const nomeItemFila = i => i.produto_id ? `${prod(i.produto_id)?.codigo || ''} ${prod(i.produto_id)?.descricao || ''}`.trim()
   : i.servico_id ? (serv(i.servico_id)?.nome || 'Serviço') + (i.descricao ? ' · ' + i.descricao : '') : i.peca_id ? 'Usinagem · ' + (prod(i.peca_id)?.codigo || '') : (i.descricao || '') + ' (sem cadastro)';
+const tagTabelaFila = i => { const t = melhorTabela(i.produto_id || i.peca_id);
+  return t ? ` <span class="tg ok" title="Tabela aprovada, válida até ${dataCurta(t.tabela_valida_ate)}">tabela · ${esc(nomeComFantasia(forn(t.fornecedor_id)) || '')} ${reais(t.preco_tabela)}</span>` : ''; };
 function abrirFila() {
   const urg = u => ['alta', 'urgente'].includes(u) ? `<span class="tg erro">${esc(u)}</span>` : '';
   const m = abrirModal(`<h2>Aguardando compra</h2>
-    <p class="sub" style="margin:0 0 8px">Itens de solicitações já aprovadas. Marque os itens e escolha: <b>🛒 Pedido de aprovação · Mercado Livre</b> (compra no ML: escolha o produto, cole o link e o preço), <b>Gerar pedido direto</b> (quando já sabe de quem comprar, ex.: assinatura de sistema, fornecedor único) ou <b>Gerar cotação</b> (para comparar preços de vários fornecedores).</p>
+    <p class="sub" style="margin:0 0 8px">Itens de solicitações já aprovadas. Marque os itens e escolha: <b>Pedido pela tabela</b> (itens com etiqueta verde "tabela": o preço já vem aprovado e não precisa de cotação), <b>🛒 Pedido de aprovação · Mercado Livre</b> (compra no ML: escolha o produto, cole o link e o preço), <b>Gerar pedido direto</b> (quando já sabe de quem comprar, ex.: assinatura de sistema, fornecedor único) ou <b>Gerar cotação</b> (para comparar preços de vários fornecedores).</p>
     ${!FILA.length ? '<p class="sub">Nada aguardando compra. ✓</p>' : `
     <div class="sub-ed" style="max-height:46vh;overflow:auto"><table><thead><tr><th><input type="checkbox" id="flT" title="Marcar todos"></th><th>Solicitação</th><th>Item</th><th class="num">Qtd</th><th>Precisa até</th><th>Pedido por</th></tr></thead><tbody>
       ${FILA.map(i => `<tr><td><input type="checkbox" data-i="${i.id}"></td><td><b>${esc(i.sol?.numero || '')}</b>${i.sol?.justificativa ? `<div class="ro">${esc(i.sol.justificativa)}</div>` : ''}</td>
-        <td>${esc(nomeItemFila(i))} ${urg(i.urgencia)}${i.observacao ? `<div class="ro">${esc(i.observacao)}</div>` : ''}</td><td class="num">${num(i.quantidade)} ${esc(i.unidade || '')}</td>
+        <td>${esc(nomeItemFila(i))} ${urg(i.urgencia)}${tagTabelaFila(i)}${i.observacao ? `<div class="ro">${esc(i.observacao)}</div>` : ''}</td><td class="num">${num(i.quantidade)} ${esc(i.unidade || '')}</td>
         <td>${i.sol?.data_necessidade ? dataCurta(i.sol.data_necessidade) : ''}</td><td>${esc(USU.find(u => u.id === i.sol?.solicitante_id)?.nome || '')}</td></tr>`).join('')}</tbody></table></div>
     <div class="grade-campos" style="margin-top:8px">
       <div class="campo"><label>Empresa (CNPJ)</label><select id="flE" data-simples>${CTX.empresas.map(e => `<option value="${e.id}"${e.id === CTX.empresa ? ' selected' : ''}>${esc(e.nome)}</option>`).join('')}</select></div>
       <div class="campo l2"><label>Fornecedor (só para o pedido direto)</label><select id="flF"><option value="">— escolha —</option>${FORN.filter(f => f.situacao === 'ativo').sort((a, b) => nomeComFantasia(a).localeCompare(nomeComFantasia(b))).map(f => `<option value="${f.id}">${esc(nomeComFantasia(f))}</option>`).join('')}</select></div>
     </div>`}
-    <div class="acoes"><button class="btn" id="flN">Fechar</button>${FILA.length ? `${CTX.pode('cotacoes_compra', 'criar') ? '<button class="btn" id="flC">Gerar cotação</button>' : ''}<button class="btn" id="flP">Gerar pedido direto</button><button class="btn primario" id="flML">🛒 Pedido de aprovação · Mercado Livre</button>` : ''}</div>`);
+    <div class="acoes"><button class="btn" id="flN">Fechar</button>${FILA.length ? `${CTX.pode('cotacoes_compra', 'criar') ? '<button class="btn" id="flC">Gerar cotação</button>' : ''}<button class="btn" id="flP">Gerar pedido direto</button>${FILA.some(i => melhorTabela(i.produto_id || i.peca_id)) ? '<button class="btn primario" id="flTab" title="Gera o pedido (um por fornecedor) com o preço da tabela aprovada · dispensa a cotação">Pedido pela tabela</button>' : ''}<button class="btn primario" id="flML">🛒 Pedido de aprovação · Mercado Livre</button>` : ''}</div>`);
   m.querySelector('.modal').style.maxWidth = '980px';
   const q = s => m.querySelector(s), marcados = () => [...m.querySelectorAll('[data-i]:checked')].map(c => Number(c.dataset.i));
   q('#flN').onclick = () => m.remove();
@@ -1295,6 +1307,18 @@ function abrirFila() {
     m.remove(); aviso('Pedido criado em rascunho, com a solicitação vinculada · confira preço e pagamento e envie para aprovação');
     await cfg.recarregar();
     location.href = location.pathname + '?abrir=' + data;
+  });
+  q('#flTab')?.addEventListener('click', async () => {
+    const ids = marcados(), emp = Number(q('#flE').value) || null;
+    if (!ids.length) return aviso('Marque os itens com etiqueta "tabela"', true);
+    const sem = FILA.filter(i => ids.includes(i.id) && !melhorTabela(i.produto_id || i.peca_id));
+    if (sem.length) return aviso(`Sem tabela de preço aprovada: ${sem.map(nomeItemFila).join(', ')} — desmarque e faça cotação`, true);
+    q('#flTab').disabled = true;
+    const { data, error } = await db.rpc('pc_gerar_pela_tabela', { p_itens: ids, p_empresa: emp });
+    if (error) { q('#flTab').disabled = false; return aviso('Não gerou: ' + error.message, true); }
+    m.remove(); aviso(`${data.length} pedido(s) em rascunho com o preço da tabela · informe pagamento e entrega e envie para aprovação`);
+    await cfg.recarregar();
+    if (data.length === 1) location.href = location.pathname + '?abrir=' + data[0];
   });
   q('#flC')?.addEventListener('click', async () => {
     const ids = marcados(), emp = Number(q('#flE').value) || null;
@@ -1612,7 +1636,7 @@ const cfg = {
       buscarTodos(() => db.from('pedidos_compra_eventos').select('*').order('id')),
       buscarTodos(() => db.from('pedidos_compra_recebimentos').select('*').order('id')),
       ctx.pode('pagar') ? buscarTodos(() => db.from('titulos_pagar').select('id, pedido_compra_id, documento, valor, valor_pago, situacao, data_vencimento, projecao, origem_ref').not('pedido_compra_id', 'is', null).order('data_vencimento')) : [],
-      buscarTodos(() => db.from('produto_fornecedores').select('produto_id, fornecedor_id, codigo_fornecedor, preco, ipi_pct, cotacao_data, unidade_compra')),
+      buscarTodos(() => db.from('produto_fornecedores').select('produto_id, fornecedor_id, codigo_fornecedor, preco, ipi_pct, cotacao_data, unidade_compra, preco_tabela, tabela_valida_ate, tabela_aprovada_em')),
       db.from('empresas').select('id, nome, cnpj'),
       db.rpc('usuarios_nomes'),
       db.rpc('minhas_acoes'),
