@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desempenho dos colaboradores · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612070715">
+<style>
+  .dc-topo { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 0 0 12px; }
+  .dc-topo .campo { margin: 0; } .dc-topo label { font-size: 11px; color: var(--texto-suave); display: block; }
+  .dc-topo input[type=date] { width: 140px; }
+  .dc-tab { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .dc-tab th { text-align: left; font-size: 11.5px; font-weight: 600; color: var(--texto-suave); padding: 8px 10px; border-bottom: 1px solid var(--linha); white-space: nowrap; }
+  .dc-tab td { padding: 9px 10px; border-bottom: 1px solid var(--linha); vertical-align: top; }
+  .dc-tab tr.lin { cursor: pointer; } .dc-tab tr.lin:hover td { background: #fafbfc; }
+  .dc-tab .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .dc-tab small { display: block; color: var(--texto-suave); font-size: 11.5px; }
+  .dc-barra { height: 5px; border-radius: 3px; background: var(--fundo); margin-top: 4px; overflow: hidden; min-width: 60px; }
+  .dc-barra i { display: block; height: 100%; background: var(--destaque); }
+  .dc-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .dc-chip { font-size: 11.5px; background: var(--fundo); border-radius: 20px; padding: 2px 8px; white-space: nowrap; }
+  .dc-ruim { color: var(--erro); font-weight: 600; }
+  .dc-nota { font-size: 12.5px; color: var(--texto-suave); margin: 10px 2px 0; line-height: 1.5; }
+  .dc-det h3 { font-size: 13px; margin: 14px 0 6px; } .dc-det table { width: 100%; font-size: 13px; border-collapse: collapse; }
+  .dc-det td { padding: 5px 6px; border-bottom: 1px solid var(--linha); } .dc-det td.num { text-align: right; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body data-modulo="desempenho_colab" data-titulo="Desempenho dos colaboradores">
+<main id="conteudo">
+  <div class="cab-tela"><div><h1>Desempenho dos colaboradores</h1>
+    <p class="sub">Quanto cada pessoa usou o sistema e o que fez nele no período. Clique em uma linha para ver o detalhe. Só administradores veem esta tela.</p></div>
+    <button class="btn fino" type="button" id="btnExp">Exportar Excel</button></div>
+  <div class="dc-topo">
+    <div class="campo"><label>De</label><input type="date" id="fDe"></div>
+    <div class="campo"><label>Até</label><input type="date" id="fAte"></div>
+    <button class="btn fino" type="button" data-p="hoje">Hoje</button>
+    <button class="btn fino" type="button" data-p="7">7 dias</button>
+    <button class="btn fino" type="button" data-p="mes">Este mês</button>
+    <button class="btn fino" type="button" data-p="mesant">Mês passado</button>
+    <button class="btn fino" type="button" data-p="30">30 dias</button>
+  </div>
+  <div class="cartao tabela-rolagem" style="padding:0" id="lista"><div class="vazio" style="padding:14px">Carregando…</div></div>
+  <p class="dc-nota" id="nota"></p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/js/supabase.js?v=202612070715"></script>
+<script src="../../assets/js/ui.js?v=202612070715"></script>
+<script src="../../assets/js/auth.js?v=202612070715"></script>
+<script src="../../assets/js/layout.js?v=202612070715"></script>
+<script>
+/* =====================================================================
+   Desempenho dos colaboradores (SQL 242) — só administrador
+   · desempenho_colaboradores(de, até) devolve, por usuário ativo: dias com acesso, entradas e tempo de uso
+     (uso_sistema, registrado pela casca a cada 5 min em uso), registros feitos (Auditoria), recados e
+     números do setor.
+   · Tempo de uso e entradas só existem a partir da versão 242; dias com acesso vêm também da verificação por e-mail.
+   ===================================================================== */
+const $ = s => document.querySelector(s);
+const PERFIS = { admin: 'Administrador', compras: 'Compras', estoque: 'Almoxarifado', financeiro: 'Financeiro', comercial: 'Comercial', rh: 'RH',
+  expedicao: 'Expedição / pós-venda', pos_venda: 'Pós-venda', producao_lider: 'Produção (líder)', producao: 'Produção' };
+const SETOR = {
+  oc_criadas: 'OCs criadas', oc_enviadas: 'OCs enviadas ao fornecedor', cotacoes: 'Cotações abertas',
+  chegadas: 'Chegadas registradas', entradas_nf: 'Entradas de NF', horas_chegada_entrada: 'Horas da chegada até a entrada (média)',
+  nf_lancadas_cp: 'NFs lançadas no contas a pagar', pagamentos: 'Pagamentos registrados', pagos_atraso: 'Pagos depois do vencimento',
+  perguntas_ml: 'Perguntas do ML respondidas', horas_resp_perguntas: 'Horas para responder pergunta (média)',
+  msgs_ml: 'Mensagens enviadas no ML', msgs_shopee: 'Mensagens enviadas na Shopee', leads: 'Leads cadastrados',
+  separados: 'Pedidos separados', expedidos: 'Pedidos expedidos', reclamacoes: 'Reclamações respondidas',
+  lanc_rh: 'Lançamentos do RH', ordens_producao: 'Ordens de produção abertas', apontamentos: 'Apontamentos de produção' };
+const RUIM = new Set(['pagos_atraso']);
+let DADOS = [], CTX = null;
+
+const iso = d => d.toLocaleDateString('sv-SE');
+const hm = m => { m = Math.round(Number(m) || 0); return m ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : '—'; };
+const n0 = v => Number(v || 0).toLocaleString('pt-BR');
+const dec = v => v == null ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+const setorTxt = (k, v) => `${SETOR[k] || k}: ${String(k).startsWith('horas') ? dec(v) + ' h' : n0(v)}`;
+
+function periodo(p) {
+  const h = new Date(); let de = new Date(h), ate = new Date(h);
+  if (p === '7' || p === '30') de.setDate(h.getDate() - Number(p) + 1);
+  else if (p === 'mes') de = new Date(h.getFullYear(), h.getMonth(), 1);
+  else if (p === 'mesant') { de = new Date(h.getFullYear(), h.getMonth() - 1, 1); ate = new Date(h.getFullYear(), h.getMonth(), 0); }
+  $('#fDe').value = iso(de); $('#fAte').value = iso(ate);
+  carregar();
+}
+
+async function carregar() {
+  const de = $('#fDe').value, ate = $('#fAte').value; if (!de || !ate) return;
+  const { data, error } = await db.rpc('desempenho_colaboradores', { p_de: de, p_ate: ate });
+  if (error) { $('#lista').innerHTML = `<div class="vazio" style="padding:14px">${esc(error.message)}</div>`; return; }
+  DADOS = (data || []).sort((a, b) => b.registros - a.registros);
+  desenhar();
+}
+
+function desenhar() {
+  const maxReg = Math.max(1, ...DADOS.map(x => x.registros || 0)), maxMin = Math.max(1, ...DADOS.map(x => x.minutos || 0));
+  $('#lista').innerHTML = DADOS.length ? `<table class="dc-tab"><thead><tr>
+      <th>Colaborador</th><th class="num" title="Dias em que entrou no sistema / dias úteis do período">Dias com acesso</th>
+      <th class="num" title="Vezes que abriu o sistema">Entradas</th><th class="num" title="Tempo com o sistema aberto e em uso">Tempo de uso</th>
+      <th class="num" title="Registros que criou ou alterou (pela Auditoria)">Registros feitos</th>
+      <th class="num" title="Recebidos no período · concluídos · atrasados · pendentes hoje">Recados</th>
+      <th class="num" title="Tempo médio entre receber e abrir o recado">Até ver o recado</th><th>No setor</th></tr></thead><tbody>
+    ${DADOS.map((x, i) => { const r = x.recados || {}, s = x.setor || {}, media = x.dias_uso ? x.minutos / x.dias_uso : 0;
+      return `<tr class="lin" data-i="${i}"><td><b>${esc(x.nome)}</b><small>${esc(PERFIS[x.perfil] || x.perfil || '')}</small></td>
+        <td class="num">${x.dias_uso}/${x.dias_uteis}${x.dias_uso < x.dias_uteis ? `<small class="dc-ruim">${x.dias_uteis - x.dias_uso} sem entrar</small>` : ''}</td>
+        <td class="num">${x.entradas ? n0(x.entradas) : '—'}</td>
+        <td class="num">${hm(x.minutos)}${x.minutos ? `<small>${hm(media)} por dia</small><div class="dc-barra"><i style="width:${Math.round(x.minutos / maxMin * 100)}%"></i></div>` : ''}</td>
+        <td class="num">${n0(x.registros)}<div class="dc-barra"><i style="width:${Math.round((x.registros || 0) / maxReg * 100)}%"></i></div></td>
+        <td class="num">${n0(r.recebidos)} · ${n0(r.concluidos)} ✓${r.atrasados ? ` · <span class="dc-ruim">${n0(r.atrasados)} atrasado(s)</span>` : ''}<small>${n0(r.pendentes)} pendente(s) hoje</small></td>
+        <td class="num">${r.horas_ver == null ? '—' : dec(r.horas_ver) + ' h'}</td>
+        <td><div class="dc-chips">${Object.entries(s).map(([k, v]) => `<span class="dc-chip${RUIM.has(k) ? ' dc-ruim' : ''}">${esc(setorTxt(k, v))}</span>`).join('') || '<small>—</small>'}</div></td></tr>`; }).join('')}
+    </tbody></table>` : '<div class="vazio" style="padding:14px">Nenhum colaborador ativo.</div>';
+  $('#lista').querySelectorAll('[data-i]').forEach(tr => tr.onclick = () => detalhe(DADOS[Number(tr.dataset.i)]));
+  const desde = DADOS.map(x => x.uso_desde).filter(Boolean).sort()[0];
+  $('#nota').innerHTML = `<b>Entradas</b> e <b>tempo de uso</b> são registrados ${desde ? 'desde ' + dataBR(desde) : 'a partir de agora'}: antes disso aparecem como “—”. `
+    + 'Tempo de uso conta só enquanto a pessoa mexe no sistema (parado mais de 5 minutos não conta). '
+    + '<b>Registros feitos</b> somam o que a pessoa criou ou alterou (pedidos, entradas, lançamentos, cadastros, marcações de ponto…); importações grandes, como o relógio de ponto, aumentam esse número.';
+}
+
+function detalhe(x) {
+  const r = x.recados || {}, s = x.setor || {};
+  const m = abrirModal(`<h2>${esc(x.nome)}</h2><p class="sub" style="margin:-4px 0 6px">${esc(PERFIS[x.perfil] || x.perfil || '')} · ${dataBR($('#fDe').value)} a ${dataBR($('#fAte').value)}</p>
+    <div class="dc-det">
+      <h3>Uso do sistema</h3><table><tbody>
+        <tr><td>Dias com acesso</td><td class="num">${x.dias_uso} de ${x.dias_uteis} dias úteis</td></tr>
+        <tr><td>Vezes que entrou</td><td class="num">${x.entradas ? n0(x.entradas) : '—'}</td></tr>
+        <tr><td>Verificações por e-mail (1 por aparelho por dia)</td><td class="num">${n0(x.verificacoes)}</td></tr>
+        <tr><td>Tempo de uso</td><td class="num">${hm(x.minutos)}${x.dias_uso && x.minutos ? ` (${hm(x.minutos / x.dias_uso)} por dia)` : ''}</td></tr></tbody></table>
+      <h3>Registros feitos: ${n0(x.registros)} · por tela</h3><table><tbody>
+        ${(x.por_tela || []).map(t => `<tr><td>${esc(t.tela)}</td><td class="num">${n0(t.n)}</td></tr>`).join('') || '<tr><td>Nenhum registro no período.</td><td></td></tr>'}</tbody></table>
+      <h3>Recados</h3><table><tbody>
+        <tr><td>Recebidos no período</td><td class="num">${n0(r.recebidos)}</td></tr>
+        <tr><td>Concluídos no período</td><td class="num">${n0(r.concluidos)}</td></tr>
+        <tr><td>Atrasados (feitos depois do prazo ou vencidos)</td><td class="num${r.atrasados ? ' dc-ruim' : ''}">${n0(r.atrasados)}</td></tr>
+        <tr><td>Pendentes hoje</td><td class="num">${n0(r.pendentes)}</td></tr>
+        <tr><td>Tempo médio até abrir</td><td class="num">${r.horas_ver == null ? '—' : dec(r.horas_ver) + ' h'}</td></tr></tbody></table>
+      ${Object.keys(s).length ? `<h3>No setor</h3><table><tbody>${Object.entries(s).map(([k, v]) => `<tr><td>${esc(SETOR[k] || k)}</td><td class="num${RUIM.has(k) ? ' dc-ruim' : ''}">${String(k).startsWith('horas') ? dec(v) + ' h' : n0(v)}</td></tr>`).join('')}</tbody></table>` : ''}
+    </div><div class="acoes"><button class="btn" id="dF">Fechar</button></div>`);
+  m.querySelector('#dF').onclick = () => m.remove();
+}
+
+function exportar() {
+  exportarExcel('desempenho_colaboradores', ['Colaborador', 'Perfil', 'Dias com acesso', 'Dias úteis', 'Entradas', 'Tempo de uso (min)', 'Registros feitos',
+    'Recados recebidos', 'Recados concluídos', 'Recados atrasados', 'Recados pendentes', 'Horas até ver recado', ...Object.values(SETOR)],
+    DADOS.map(x => [x.nome, PERFIS[x.perfil] || x.perfil, x.dias_uso, x.dias_uteis, x.entradas, x.minutos, x.registros,
+      x.recados?.recebidos, x.recados?.concluidos, x.recados?.atrasados, x.recados?.pendentes, x.recados?.horas_ver ?? '',
+      ...Object.keys(SETOR).map(k => x.setor?.[k] ?? '')]));
+}
+
+(async () => {
+  CTX = await iniciarTela(); if (!CTX) return;
+  document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => periodo(b.dataset.p));
+  ['#fDe', '#fAte'].forEach(s => $(s).addEventListener('change', carregar));
+  $('#btnExp').onclick = exportar;
+  window.addEventListener('aba-ativa', carregar);
+  periodo('mes');
+})();
+</script>
+</body>
+</html>
