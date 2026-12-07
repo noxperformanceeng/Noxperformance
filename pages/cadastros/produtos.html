@@ -211,10 +211,18 @@ let visiveis = [], selecionados = new Set();
   await carregar();
   // ?abrir=ID (vindo da tela de Aprovações pendentes): abre o produto direto
   const ab = Number(new URLSearchParams(location.search).get('abrir'));
-  if (ab) { const p = produtos.find(x => x.id === ab); if (p) abrirProduto(p); }
+  if (ab) { const p = produtos.find(x => x.id === ab); if (p) { if (new URLSearchParams(location.search).get('volta') === 'aprovacoes') VOLTA_APROV = p.id; abrirProduto(p); } }
   // ?novo=1 (vindo do "+ cadastrar" de um pedido): já abre o formulário de produto novo
   if (new URLSearchParams(location.search).get('novo') && podeEditar) abrirProduto(null);
 })();
+
+// Produto aberto pela tela de Aprovações: depois de aprovar, recusar ou devolver, volta para Aprovações
+let VOLTA_APROV = null;
+function voltarAprovacoes(id) {
+  if (VOLTA_APROV !== id) return;
+  VOLTA_APROV = null;
+  window.top.postMessage({ nox: 'abrir', url: RAIZ + 'pages/config/aprovacoes.html' }, location.origin);
+}
 
 /* ===================== DADOS ===================== */
 async function carregar() {
@@ -670,10 +678,10 @@ function abrirProduto(p) {
   const $ = s => m.querySelector(s);
   const decidir = async aprovar => { let motivo = null; if (!aprovar) { motivo = prompt('Motivo da recusa:'); if (!motivo) return; }
     const { error } = await db.rpc('produto_aprovar', { p_ids: [p.id], p_aprovar: aprovar, p_motivo: motivo });
-    if (error) return aviso('Não salvou: ' + error.message, true); aviso(aprovar ? 'Cadastro aprovado' : 'Cadastro recusado'); m.remove(); carregar(); };
+    if (error) return aviso('Não salvou: ' + error.message, true); aviso(aprovar ? 'Cadastro aprovado' : 'Cadastro recusado'); m.remove(); carregar(); voltarAprovacoes(p.id); };
   $('#pAprovar')?.addEventListener('click', () => decidir(true));
   $('#pRecusar')?.addEventListener('click', () => decidir(false));
-  $('#pDevolver')?.addEventListener('click', () => devolverCorrecao([p.id], () => m.remove()));
+  $('#pDevolver')?.addEventListener('click', () => devolverCorrecao([p.id], () => { m.remove(); voltarAprovacoes(p.id); }));
 
   const fmtN = x => Number(x).toLocaleString('pt-BR', { maximumFractionDigits: 6 });
   const lerFator = v => lerNumero(v);
