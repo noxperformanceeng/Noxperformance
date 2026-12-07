@@ -64,7 +64,8 @@
    · Enviar: shopee_chat_responder grava o texto e o servidor envia à Shopee; a tela mostra "enviando"
      e, em tempo real, a mensagem aparece na conversa (ou o erro da Shopee).
    · Rascunhos ficam guardados por conversa mesmo quando a tela se atualiza sozinha.
-   · Indicar outro anúncio: busca nos anúncios da loja (título, SKU ou número) e põe o link na resposta.
+   · Indicar outro anúncio: busca nos anúncios da loja (título, SKU ou número) e troca a resposta por saudação + link + fecho
+     (o texto da IA sai; indicar mais de um acrescenta "Outra opção").
    ===================================================================== */
 const $ = s => document.querySelector(s);
 const ABAS = [{ v: 'esp', n: 'Aguardando resposta' }, { v: '', n: 'Todas' }];
@@ -75,6 +76,7 @@ const semAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLo
 let CTX = null, CONVS = [], MSGS = [], ANUN = new Map(), CANAIS = new Map(), aba = 'esp', sel = null;
 const RASC = new Map();   // rascunho por conversa
 
+const FRASE_IND = 'Segue o link do kit compatível com o seu veículo:', FECHO_IND = 'Qualquer dúvida, não hesite em entrar em contato!';
 function saudacao() { const h = new Date().getHours(); return (h < 12 ? 'Ótimo dia' : h < 18 ? 'Ótima tarde' : 'Ótima noite') + ', tudo bom? '; }
 
 async function carregar() {
@@ -150,8 +152,10 @@ function painel() {
     res.querySelectorAll('[data-an]').forEach(d => d.onmousedown = e => {
       e.preventDefault();
       const l = link(d.dataset.an); if (!l) return aviso('Loja da Shopee sem código cadastrado: não dá para montar o link', true);
-      const t = $('#txResp'), base = (t.value || '').replace(/\s+$/, ''), virg = /,$/.test(base);
-      t.value = `${base}${base && !/[,.!?:]$/.test(base) ? '.' : ''} ${virg ? 'para' : 'Para'} o seu carro o modelo certo é este: ${l}`;
+      // troca o texto da IA por: saudação + link + fecho (se já indicou um, acrescenta o novo link como outra opção)
+      const t = $('#txResp'), atual = t.value || '';
+      t.value = atual.includes(FRASE_IND) ? atual.replace(FECHO_IND, `Outra opção: ${l}\n${FECHO_IND}`)
+        : `${saudacao()}${FRASE_IND} ${l}\n${FECHO_IND}`;
       RASC.set(c.id, t.value); inp.value = ''; res.hidden = true; t.focus();
     });
   };
