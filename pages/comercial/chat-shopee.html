@@ -29,13 +29,19 @@
   .resp { padding: 10px 14px; border-top: 1px solid var(--linha); }
   .resp textarea { width: 100%; min-height: 84px; }
   .ia { font-size: 12.5px; color: var(--texto-suave); margin-bottom: 6px; }
+  .ind { position: relative; flex: 1; min-width: 220px; }
+  .ind input { width: 100%; max-width: 340px; padding: 5px 8px; font-size: 12.5px; }
+  .ind .res { position: absolute; z-index: 20; bottom: 100%; left: 0; width: 520px; max-width: 80vw; max-height: 320px; overflow: auto; background: #fff;
+    border: 1px solid var(--linha); border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.12); }
+  .ind .res div { padding: 6px 9px; cursor: pointer; font-size: 12.5px; border-bottom: 1px solid var(--linha); }
+  .ind .res div:hover { background: #fff4ec; } .ind .res small { color: var(--texto-suave); display: block; }
   .conta-ml { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 4px; color: #fff; background: #ee4d2d; }
 </style>
 </head>
 <body data-modulo="chat_shopee" data-modulo-alt="chat_shopee_pos" data-titulo="Chat da Shopee">
 <main id="conteudo">
   <div class="cab-tela"><div><h1>Chat da Shopee</h1>
-    <p class="sub">As conversas dos compradores da loja Shopee chegam sozinhas (a cada 3 minutos). Em vermelho, quem está esperando resposta. Quando dá, a resposta já vem escrita pela IA: confira, ajuste se precisar e clique em Enviar — vai direto para o chat da Shopee.</p></div>
+    <p class="sub">As conversas dos compradores da loja Shopee chegam sozinhas (a cada 3 minutos). Em vermelho, quem está esperando resposta. Quando dá, a resposta já vem escrita pela IA: confira, ajuste se precisar e clique em Enviar — vai direto para o chat da Shopee. Se o cliente precisa de outro modelo, use <b>Indicar outro anúncio</b> para colocar o link certo na resposta.</p></div>
   </div>
   <div class="barra-ferr">
     <div class="abas" id="abas"></div>
@@ -58,6 +64,7 @@
    · Enviar: shopee_chat_responder grava o texto e o servidor envia à Shopee; a tela mostra "enviando"
      e, em tempo real, a mensagem aparece na conversa (ou o erro da Shopee).
    · Rascunhos ficam guardados por conversa mesmo quando a tela se atualiza sozinha.
+   · Indicar outro anúncio: busca nos anúncios da loja (título, SKU ou número) e põe o link na resposta.
    ===================================================================== */
 const $ = s => document.querySelector(s);
 const ABAS = [{ v: 'esp', n: 'Aguardando resposta' }, { v: '', n: 'Todas' }];
@@ -124,13 +131,31 @@ function painel() {
         : c.sugestao_erro ? `<div class="ia">Sugestão da IA indisponível: ${esc(c.sugestao_erro)}</div>` : ''}
       ${c.resposta_erro ? `<div class="aviso-erro" style="color:#c62828;font-size:13px;margin-bottom:6px">Não enviou: ${esc(c.resposta_erro)}</div>` : ''}
       <textarea id="txResp" data-livre placeholder="Escreva a resposta ao comprador">${esc(rasc)}</textarea>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px;flex-wrap:wrap">
+      <div style="display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:6px;flex-wrap:wrap">
+        <div class="ind"><input id="fInd" type="search" placeholder="Indicar outro anúncio: digite o carro, produto ou SKU…" autocomplete="off"><div class="res" id="resInd" hidden></div></div>
         <button class="btn discreto fino" type="button" id="btnSug">Pedir sugestão da IA</button>
         <button class="btn" type="button" id="btnEnviar"${c.resposta_pendente && !c.resposta_erro ? ' disabled' : ''}>${c.resposta_pendente && !c.resposta_erro ? 'Enviando…' : 'Enviar'}</button>
       </div></div>` : ''}`;
   const ms = $('#msgs'); ms.scrollTop = ms.scrollHeight;
   if (!pode) return;
   $('#txResp').oninput = () => RASC.set(c.id, $('#txResp').value);
+  // Indicar outro anúncio (como nas perguntas do ML): busca nos anúncios desta loja e põe o link no fim da resposta
+  const inp = $('#fInd'), res = $('#resInd'), daLoja = [...new Map([...ANUN.values()].filter(a => a.canal_id === c.canal_id).map(a => [a.anuncio_id, a])).values()];
+  inp.oninput = () => {
+    const w = semAc(inp.value).split(/\s+/).filter(Boolean); if (!w.length) { res.hidden = true; return; }
+    const achados = daLoja.filter(a => w.every(p => semAc(`${a.titulo} ${a.sku || ''} ${a.anuncio_id}`).includes(p))).slice(0, 12);
+    res.innerHTML = achados.length ? achados.map(a => `<div data-an="${esc(a.anuncio_id)}">${esc(a.titulo || a.anuncio_id)}<small>${a.sku ? 'SKU ' + esc(a.sku) + ' · ' : ''}${esc(a.anuncio_id)}</small></div>`).join('')
+      : '<div><small>Nenhum anúncio da loja com essas palavras</small></div>';
+    res.hidden = false;
+    res.querySelectorAll('[data-an]').forEach(d => d.onmousedown = e => {
+      e.preventDefault();
+      const l = link(d.dataset.an); if (!l) return aviso('Loja da Shopee sem código cadastrado: não dá para montar o link', true);
+      const t = $('#txResp'), base = (t.value || '').replace(/\s+$/, ''), virg = /,$/.test(base);
+      t.value = `${base}${base && !/[,.!?:]$/.test(base) ? '.' : ''} ${virg ? 'para' : 'Para'} o seu carro o modelo certo é este: ${l}`;
+      RASC.set(c.id, t.value); inp.value = ''; res.hidden = true; t.focus();
+    });
+  };
+  inp.onblur = () => setTimeout(() => res.hidden = true, 150);
   $('#btnSug').onclick = async () => {
     RASC.delete(c.id);
     const { error } = await db.rpc('shopee_chat_sugerir', { p_id: c.id });
