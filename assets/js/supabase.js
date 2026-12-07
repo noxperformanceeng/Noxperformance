@@ -62,6 +62,7 @@ const tempoReal = (() => {
     pc_solicitacoes: ['pedidos_compra_solicitacoes', 'solicitacoes_compra', 'solicitacoes_compra_itens', 'pedidos_compra', 'cotacoes_compra'],
     pc_tem_solicitacao: ['pedidos_compra_solicitacoes', 'solicitacoes_compra_itens'],
     usuarios_ultimo_acesso: ['usuarios'],
+    desempenho_colaboradores: ['recados', 'pedidos_compra', 'pedidos_compra_recebimentos', 'pagamentos', 'ml_perguntas'],
     vendas_recentes: ['pedidos_venda', 'pedidos_venda_itens'],
     expedicao_lista: ['clientes', 'pedidos_venda', 'pedidos_venda_entregas', 'pedidos_venda_entregas_itens', 'pedidos_venda_itens', 'produtos'],
     fluxo_caixa: ['categorias_financeiras', 'contas_bancarias', 'extrato_lancamentos', 'pagamentos', 'recebimentos', 'titulos_pagar', 'titulos_pagar_rateio', 'titulos_receber', 'titulos_receber_rateio', 'transferencias_contas'],

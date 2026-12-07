@@ -7,7 +7,7 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202612041633';
+const VERSAO_TELAS = '202612070715';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
@@ -92,6 +92,7 @@ const MENU = [
     { id: 'faltas',        nome: 'Faltas',            arquivo: 'pages/rh/faltas.html', sub: 'Jornada' },
     { id: 'ferias',        nome: 'Férias',            arquivo: 'pages/rh/ferias.html', sub: 'Jornada' },
     { id: 'rh_relatorios', nome: 'Relatórios do RH',  arquivo: 'pages/rh/relatorios.html', sub: 'Relatórios' },
+    { id: 'desempenho_colab', nome: 'Desempenho dos colaboradores', arquivo: 'pages/rh/desempenho.html', sub: 'Relatórios', desc: 'Uso do sistema, tempo e tarefas de cada pessoa' },
     { id: 'documentos_empresa', nome: 'Documentos da empresa', arquivo: 'pages/rh/documentos-empresa.html', sub: 'Empresa', desc: 'Laudos, licenças, AVCB, pareceres e validades' },
     { id: 'cofre_senhas',  nome: 'Cofre de senhas',   arquivo: 'pages/rh/cofre-senhas.html', sub: 'Acessos', desc: 'Logins e senhas de notebooks, e-mails e sistemas' }
   ]},

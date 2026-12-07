@@ -66,7 +66,7 @@ const ultimaAtividade = () => { try { return Number(localStorage.getItem(CHAVE_A
 const marcarAtividade = () => { try { localStorage.setItem(CHAVE_ATIV, String(Date.now())); } catch {} };
 const inativoDemais = () => { const u = ultimaAtividade(); return u > 0 && Date.now() - u > INATIVO_MIN * 60000; };
 async function sairPorInatividade() {
-  try { localStorage.removeItem(CHAVE_ATIV); } catch {}
+  try { localStorage.removeItem(CHAVE_ATIV); sessionStorage.removeItem('nox_entrada'); } catch {}
   await db.auth.signOut();
   irTopo(RAIZ + 'index.html?inativo=1');
 }
@@ -77,11 +77,20 @@ function vigiarInatividade() {
   let ult = 0;
   const ativo = () => { const t = Date.now(); if (t - ult > 20000) { ult = t; marcarAtividade(); } };
   ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'wheel'].forEach(ev => addEventListener(ev, ativo, { passive: true, capture: true }));
-  if (!EMBUTIDO) setInterval(() => { if (inativoDemais()) sairPorInatividade(); }, 60000);   // a casca confere a cada minuto
+  if (!EMBUTIDO) { setInterval(() => { if (inativoDemais()) sairPorInatividade(); }, 60000); registrarUso(); }   // a casca confere a cada minuto
+}
+
+// ---------- Tempo de uso (SQL 242): a casca registra a entrada e, a cada 5 min em uso, mais 5 minutos ----------
+const CHAVE_ENTRADA = 'nox_entrada';
+function registrarUso() {
+  const enviar = (min, ent) => db.rpc('uso_registrar', { p_minutos: min, p_entrada: ent }).then(() => {}, () => {});
+  let nova = false; try { nova = !sessionStorage.getItem(CHAVE_ENTRADA); sessionStorage.setItem(CHAVE_ENTRADA, '1'); } catch {}
+  if (nova) enviar(0, true);   // recarregar a página (versão nova) não conta como outra entrada
+  setInterval(() => { if (Date.now() - ultimaAtividade() < 5 * 60000) enviar(5, false); }, 5 * 60000);
 }
 
 async function sair() {
-  try { localStorage.removeItem(CHAVE_ATIV); } catch {}
+  try { localStorage.removeItem(CHAVE_ATIV); sessionStorage.removeItem('nox_entrada'); } catch {}
   await db.auth.signOut();
   irTopo(RAIZ + 'index.html');
 }
