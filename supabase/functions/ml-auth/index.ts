@@ -4,7 +4,7 @@
 import { adminDb, trocarCodigo, mlGet } from '../_shared/ml.ts';
 
 // O Supabase não exibe páginas HTML nas funções: o resultado volta para a tela Canais de venda do sistema
-const TELA = 'https://noxperformanceeng.github.io/Noxperformance/pages/cadastros/canais-venda.html';
+const TELA = 'https://erp.noxperfeng.com.br/pages/cadastros/canais-venda.html';
 const pagina = (titulo: string, texto: string, ok: boolean, canal?: number) => {
   const u = new URL(TELA);
   u.searchParams.set('ml', ok ? 'ok' : 'erro');

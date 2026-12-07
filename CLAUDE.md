@@ -5,7 +5,8 @@ Sistema de gestão da NOX Peças (indústria e comércio). Responda e escreva se
 
 ## Arquitetura
 - **Frontend estático** (sem build, sem npm): HTML + JS puro, publicado pelo GitHub Pages a partir da `main`
-  em `https://noxperformanceeng.github.io/Noxperformance/`. Tudo que entra na `main` vai ao ar.
+  em `https://erp.noxperfeng.com.br/` (domínio próprio desde 07/12/2026; o endereço antigo
+  `noxperformanceeng.github.io/Noxperformance/` leva sozinho para o novo). Tudo que entra na `main` vai ao ar.
 - `index.html` (login) e `inicio.html` (casca com menu; as telas abrem dentro dela).
 - `pages/<grupo>/<tela>.html` — cada tela declara `<body data-modulo="id" data-titulo="Nome">`.
 - `assets/js/`: `supabase.js` (conexão), `auth.js`, `layout.js` (menu `MENU`), `ui.js`, `cadastro.js`

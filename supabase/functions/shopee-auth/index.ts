@@ -3,7 +3,7 @@
 // em shopee_contas, ligado ao canal escolhido na tela. Sem login do sistema (a Shopee chama direto).
 import { adminDb, diagnostico, linkAutorizacao, trocarCodigo, shopeeGet, ContaShopee } from '../_shared/shopee.ts';
 
-const TELA = 'https://noxperformanceeng.github.io/Noxperformance/pages/cadastros/canais-venda.html';
+const TELA = 'https://erp.noxperfeng.com.br/pages/cadastros/canais-venda.html';
 const voltar = (titulo: string, texto: string, ok: boolean, canal?: number) => {
   const u = new URL(TELA);
   u.searchParams.set('ml', ok ? 'ok' : 'erro');

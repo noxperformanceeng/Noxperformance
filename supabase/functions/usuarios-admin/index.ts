@@ -15,7 +15,8 @@ const cors = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 const resp = (corpo: unknown, status = 200) => new Response(JSON.stringify(corpo), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
-const SITES = ['https://noxperformanceeng.github.io/Noxperformance/', 'http://localhost:8000/'];
+// endereço oficial primeiro (é o usado quando o pedido não diz de onde veio); o antigo segue aceito
+const SITES = ['https://erp.noxperfeng.com.br/', 'https://noxperformanceeng.github.io/Noxperformance/', 'http://localhost:8000/'];
 const HORAS = 48;
 
 const b64url = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

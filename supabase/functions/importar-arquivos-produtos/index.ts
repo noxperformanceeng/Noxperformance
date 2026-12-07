@@ -235,7 +235,7 @@ Deno.serve(async req => {
     try {
       if (!it.base64) {
         const u = new URL(it.url || '');
-        if (u.protocol !== 'https:' || !(u.hostname.endsWith('.dropboxusercontent.com') || (u.hostname === 'noxperformanceeng.github.io' && u.pathname.startsWith('/Noxperformance/_envio/')))) throw new Error('url não permitida');
+        if (u.protocol !== 'https:' || !(u.hostname.endsWith('.dropboxusercontent.com') || (u.hostname === 'noxperformanceeng.github.io' && u.pathname.startsWith('/Noxperformance/_envio/')) || (u.hostname === 'erp.noxperfeng.com.br' && u.pathname.startsWith('/_envio/')))) throw new Error('url não permitida');
       }
       if (!it.caminho.startsWith(`${it.produto_id}/`) || it.caminho.includes('..')) throw new Error('caminho inválido');
       const { data: ja } = await db.from('produto_arquivos').select('id').eq('produto_id', it.produto_id).eq('caminho', it.caminho).maybeSingle();

@@ -13,8 +13,8 @@ direto. Os arquivos da pasta `sql/` ficam como histórico. Não é mais preciso 
    (só entra quem você cadastrar).
 3. Authentication → Users → **Add user → Create new user** → seu e-mail e senha → marcar **Auto Confirm User**.
    O primeiro usuário vira Administrador automaticamente.
-4. Authentication → URL Configuration → **Site URL** = `https://noxperformanceeng.github.io/Noxperformance/`
-   e em **Redirect URLs** → Add URL → `https://noxperformanceeng.github.io/Noxperformance/**`
+4. Authentication → URL Configuration → **Site URL** = `https://erp.noxperfeng.com.br/`
+   e em **Redirect URLs** → Add URL → `https://erp.noxperfeng.com.br/**`
    (sem isso o link de "Esqueci minha senha" volta para `localhost:3000`).
 
 ## 2. Chave do banco
@@ -26,7 +26,7 @@ Já está configurada em `assets/js/supabase.js`. Nunca coloque ali a chave "sec
    e os arquivos) e ARRASTAR para a página do GitHub → **Commit changes**.
    Atenção: o botão "choose your files" não envia pastas, só arrastando. Não envie o .zip.
 3. Settings → Pages → Source: **Deploy from a branch** → Branch **main** / **(root)** → Save.
-4. Em 1–2 min o sistema abre em `https://noxperformanceeng.github.io/Noxperformance/`
+4. Em 1–2 min o sistema abre em `https://erp.noxperfeng.com.br/`
 
 ## 4. Cadastrar a equipe
 Supabase → Authentication → Users → Add user (Auto Confirm) para cada pessoa.
