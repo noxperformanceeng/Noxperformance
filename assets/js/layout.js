@@ -7,7 +7,7 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202612070715';
+const VERSAO_TELAS = '202612070719';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
@@ -225,14 +225,18 @@ async function iniciarTela() {
 
   let menuHtml = `<a class="marca" href="${RAIZ}inicio.html"><img src="${RAIZ}assets/img/logo-nox.png" alt="NOX"><span class="rotulo"><img class="marca-nome" src="${RAIZ}assets/img/marca-nox.png" alt="NOX Performance Engineering"><small>Sistema de gestão</small></span></a>
     <button type="button" class="item item-raiz item-busca" id="itemBusca" title="Buscar telas, clientes, produtos, vendas, compras… (Ctrl+K)">${icone('busca')}<span class="rotulo">Buscar</span><kbd class="rotulo">Ctrl K</kbd></button>
-    <a class="item item-raiz${atual.endsWith('inicio.html') ? ' ativo' : ''}" href="${RAIZ}inicio.html" title="Dashboard" data-area="">${icone('mesa')}<span class="rotulo">Dashboard</span></a>
-    <a class="item item-raiz${atual.endsWith('pages/recados.html') ? ' ativo' : ''}" id="itemRecados" href="${RAIZ}pages/recados.html" title="Recados">${icone('recado')}<span class="rotulo">Recados</span></a>
-    <a class="item item-raiz${atual.endsWith('pages/melhorias.html') ? ' ativo' : ''}" id="itemMelhorias" href="${RAIZ}pages/melhorias.html" title="Melhorias e ajuste ERP: peça o que falta, o que pode melhorar ou o que está com erro">${icone('ideia')}<span class="rotulo">Melhorias e ajuste ERP</span></a>
-    <a class="item item-raiz${atual.endsWith('pages/guias.html') ? ' ativo' : ''}" id="itemGuias" href="${RAIZ}pages/guias.html" title="Guias e orientações de uso do sistema, por setor">${icone('livro')}<span class="rotulo">Guias e orientações</span></a>
-    <a class="item item-raiz item-aprov" id="itemAprov" href="${RAIZ}pages/config/aprovacoes.html" title="Aprovações pendentes" hidden>${icone('aprovar')}<span class="rotulo">Aprovações</span><span class="n-aprov" id="nAprov"></span><span class="av-aprov pisca" id="avAprov" hidden>!</span></a>`;
+    <a class="item item-raiz${atual.endsWith('inicio.html') ? ' ativo' : ''}" href="${RAIZ}inicio.html" title="Dashboard" data-area="">${icone('mesa')}<span class="rotulo">Dashboard</span></a>`;
+  // Abaixo de Buscar e Dashboard: atalhos e áreas juntos, em ordem alfabética (Sistema fica separado no fim)
+  const itensMenu = [];
+  const raiz = (nome, html) => itensMenu.push({ nome, html });
+  raiz('Recados', `<a class="item item-raiz${atual.endsWith('pages/recados.html') ? ' ativo' : ''}" id="itemRecados" href="${RAIZ}pages/recados.html" title="Recados">${icone('recado')}<span class="rotulo">Recados</span></a>`);
+  raiz('Melhorias e ajuste ERP', `<a class="item item-raiz${atual.endsWith('pages/melhorias.html') ? ' ativo' : ''}" id="itemMelhorias" href="${RAIZ}pages/melhorias.html" title="Melhorias e ajuste ERP: peça o que falta, o que pode melhorar ou o que está com erro">${icone('ideia')}<span class="rotulo">Melhorias e ajuste ERP</span></a>`);
+  raiz('Guias e orientações', `<a class="item item-raiz${atual.endsWith('pages/guias.html') ? ' ativo' : ''}" id="itemGuias" href="${RAIZ}pages/guias.html" title="Guias e orientações de uso do sistema, por setor">${icone('livro')}<span class="rotulo">Guias e orientações</span></a>`);
+  raiz('Aprovações', `<a class="item item-raiz item-aprov" id="itemAprov" href="${RAIZ}pages/config/aprovacoes.html" title="Aprovações pendentes" hidden>${icone('aprovar')}<span class="rotulo">Aprovações</span><span class="n-aprov" id="nAprov"></span><span class="av-aprov pisca" id="avAprov" hidden>!</span></a>`);
   // Uma linha por área (só as que têm alguma tela liberada para a pessoa); cada uma abre a página de cartões da área.
   const linhaArea = g => `<a class="item item-raiz item-area${g.sistema ? ' item-sistema' : ''}" href="${RAIZ}pages/area.html?a=${g.slug}" data-area="${g.slug}" title="${esc(g.grupo)}">${icone(g.icone)}<span class="rotulo">${esc(g.grupo)}</span><span class="cont-area" hidden></span></a>`;
-  MENU.filter(g => !g.sistema && telasDaArea(ctx, g).some(i => !i.guia)).forEach(g => { menuHtml += linhaArea(g); });
+  MENU.filter(g => !g.sistema && telasDaArea(ctx, g).some(i => !i.guia)).forEach(g => raiz(g.grupo, linhaArea(g)));
+  itensMenu.sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR', { sensitivity: 'base' })).forEach(x => { menuHtml += x.html; });
   const sis = MENU.filter(g => g.sistema && telasDaArea(ctx, g).some(i => !i.guia));
   if (sis.length) menuHtml += '<div class="menu-divisor" role="separator"></div>' + sis.map(linhaArea).join('');
 
