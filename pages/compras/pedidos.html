@@ -808,7 +808,7 @@ async function gerarPdf(r, baixar) {
   doc.setFontSize(9); doc.setFont('helvetica', 'normal');
   doc.text([`Nox Performance Engineering${emp.cnpj ? ' · CNPJ ' + emp.cnpj : ''}`, `Data do pedido: ${dataCurta(r.data_pedido)}    Entrega prevista: ${dataCurta(r.data_entrega_prevista) || 'a combinar'}${r.orcamento_numero ? '    Seu orçamento nº ' + r.orcamento_numero : ''}`], 14, 22);
   doc.setFont('helvetica', 'bold'); doc.text('Fornecedor', 14, 33); doc.setFont('helvetica', 'normal');
-  doc.text([`${nomeComFantasia(f)}${f.cnpj ? ' · CNPJ ' + f.cnpj : ''}`, [r.contato_fornecedor || f.contato, r.email_fornecedor || f.email, r.whatsapp_fornecedor || f.telefone].filter(Boolean).join(' · '),
+  doc.text([`${nomeComFantasia(f)}${f.cnpj ? ' · CNPJ ' + f.cnpj : ''}`, [r.contato_fornecedor || f.contato, r.email_fornecedor || f.email, r.whatsapp_fornecedor || f.whatsapp || f.telefone].filter(Boolean).join(' · '),
     [f.endereco, f.numero, f.bairro, f.cidade && (f.cidade + (f.uf ? '/' + f.uf : ''))].filter(Boolean).join(', ')].filter(Boolean), 14, 38);
   // IPI: colunas "IPI %" e "IPI" só quando algum item tem IPI; o total da linha fica sem IPI (o IPI soma no rodapé)
   const comIpi = itens.some(i => Number(i.ipi_pct)), dir = { halign: 'right' };
@@ -865,7 +865,7 @@ async function imprimirPdf(r) {
 
 /* ---------- Envio ao fornecedor (com confirmação do comprador) ---------- */
 function abrirEnvio(r, pai) {
-  const f = forn(r.fornecedor_id) || {}, email = r.email_fornecedor || f.email || '', zap = (r.whatsapp_fornecedor || f.telefone || '').replace(/\D/g, '');
+  const f = forn(r.fornecedor_id) || {}, email = r.email_fornecedor || f.email || '', zap = (r.whatsapp_fornecedor || f.whatsapp || f.telefone || '').replace(/\D/g, '');
   const contato = r.contato_fornecedor || f.contato || '';
   const m = abrirModal(`<h2>Enviar ${esc(r.numero)} ao fornecedor</h2>
     <p class="sub" style="margin:0 0 8px">${esc(nomeComFantasia(f))} · total ${reais(r.valor_total)}. <b>E-mail:</b> o próprio sistema envia na hora, com o PDF anexado (as respostas do fornecedor chegam no seu e-mail). <b>WhatsApp:</b> abre o WhatsApp com a mensagem e o link do PDF prontos, é só apertar enviar. O envio fica registrado no histórico.</p>
@@ -1625,7 +1625,7 @@ const cfg = {
     CTX = ctx;
     try { SEM_ALMOX = new Set((((await db.rpc('pc_ids_sem_almoxarifado')).data) || []).map(Number)); } catch (e) { SEM_ALMOX = new Set(); }
     const [f, p, c, co, fo, cb, al, it, ev, rc, ti, pf, em, us, ac, fi, sv, es] = await Promise.all([
-      buscarTodos(() => db.from('fornecedores').select('id, nome, nome_fantasia, cnpj, contato, telefone, email, situacao, prazo_pagamento_dias, endereco, numero, complemento, bairro, cidade, uf, cep').order('nome')),
+      buscarTodos(() => db.from('fornecedores').select('id, nome, nome_fantasia, cnpj, contato, telefone, whatsapp, email, situacao, prazo_pagamento_dias, endereco, numero, complemento, bairro, cidade, uf, cep').order('nome')),
       buscarTodos(() => db.from('produtos').select('id, codigo, descricao, unidade, unidade_compra, categoria_financeira_id, situacao, tipo, aprovacao, custo_referencia, custo_referencia_em').order('descricao')),
       buscarTodos(() => db.from('categorias_financeiras').select('id, codigo, nome, situacao, aceita_lancamento').eq('aprovacao', 'aprovado').order('codigo')),
       buscarTodos(() => db.from('condicoes_pagamento').select('id, nome, dias, situacao').eq('situacao', 'ativo').order('nome')),
@@ -1728,7 +1728,7 @@ const cfg = {
       ['frete', 'outras_despesas', 'desconto'].forEach(id => m.querySelector('#f_' + id)?.addEventListener('input', recalcular));
       // fornecedor → contato, e-mail e WhatsApp do cadastro
       m.querySelector('#f_fornecedor_id')?.addEventListener('change', e => { const f = forn(Number(e.target.value)); if (!f) return;
-        [['contato_fornecedor', f.contato], ['email_fornecedor', f.email], ['whatsapp_fornecedor', f.telefone]].forEach(([k, v]) => { const el = m.querySelector('#f_' + k); if (el && !el.value && v) el.value = v; }); });
+        [['contato_fornecedor', f.contato], ['email_fornecedor', f.email], ['whatsapp_fornecedor', f.whatsapp || f.telefone]].forEach(([k, v]) => { const el = m.querySelector('#f_' + k); if (el && !el.value && v) el.value = v; }); });
     } else {
       box.querySelectorAll('input, select, button.rm').forEach(i => i.disabled = true);
       // depois de aprovado só contato, entrega e observações internas mudam
