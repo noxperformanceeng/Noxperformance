@@ -195,7 +195,9 @@ function ligar() {
     b.dataset.lote === 'ciente' ? ciente(ids) : decidir(b.dataset.tipo, ids, b.dataset.lote === 'aprovar');
   });
   document.getElementById('btnReconf')?.addEventListener('click', reconferir);
-  L.querySelectorAll('[data-abrir]').forEach(b => b.onclick = () => window.top.postMessage({ nox: 'abrir', url: RAIZ + b.dataset.abrir }, location.origin));
+  // produto aberto daqui volta sozinho para Aprovações depois de aprovar/recusar/devolver
+  L.querySelectorAll('[data-abrir]').forEach(b => b.onclick = () => window.top.postMessage({ nox: 'abrir',
+    url: RAIZ + b.dataset.abrir + (b.dataset.abrir.startsWith('pages/cadastros/produtos.html?') ? '&volta=aprovacoes' : '') }, location.origin));
   document.getElementById('btnExp')?.addEventListener('click', () => exportarExcel('pendencias', ['Situação', 'Área', 'Tipo', 'Descrição', 'Quem', 'Data', 'Valor'],
     linhasGerais().map(i => [i.sit, i.g.area || '', NOME_TIPO[i.g.tipo] || i.g.titulo, i.texto, i.quem || '', dia(i.data), i.valor ?? ''])));
   document.getElementById('btnExpH')?.addEventListener('click', () => exportarExcel('historico_aprovacoes', ['Quando', 'Tipo', 'Descrição', 'Decisão', 'Motivo', 'Decidiu', 'Criado por', 'Valor'],
