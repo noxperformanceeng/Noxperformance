@@ -344,7 +344,7 @@ async function pdfCotacao(r, m, fornId) {
   doc.setFontSize(9); doc.setFont('helvetica', 'normal');
   doc.text([`${emp.nome || 'NOX'}${emp.cnpj ? ' · CNPJ ' + emp.cnpj : ''}`, `Data: ${dataCurta(r.data_cotacao)}${cab.data_limite ? '    Respostas até: ' + dataCurta(cab.data_limite) : ''}`], 14, 22);
   doc.setFont('helvetica', 'bold'); doc.text('Fornecedor', 14, 33); doc.setFont('helvetica', 'normal');
-  doc.text(f ? [`${nomeComFantasia(f)}${f.cnpj ? ' · CNPJ ' + f.cnpj : ''}`, [f.contato, f.email, f.telefone].filter(Boolean).join(' · ')].filter(Boolean) : ['______________________________________'], 14, 38);
+  doc.text(f ? [`${nomeComFantasia(f)}${f.cnpj ? ' · CNPJ ' + f.cnpj : ''}`, [f.contato, f.email, f.whatsapp || f.telefone].filter(Boolean).join(' · ')].filter(Boolean) : ['______________________________________'], 14, 38);
   const comDes = itens.some(i => arqsDe(i.produto_id).length);
   doc.autoTable({ startY: 52, theme: 'grid', head: [['#', 'Código', 'Descrição', 'Un', 'Qtd', 'Desenhos', 'Unitário (R$)', 'IPI %']],
     body: itens.map((i, k) => [k + 1, PRODS[i.produto_id]?.codigo || '', i.descricao || '', i.unidade || '', num(i.quantidade),
@@ -409,7 +409,7 @@ const cfg = {
       buscarTodos(() => db.from('cotacoes_compra_itens').select('*').order('id')),
       buscarTodos(() => db.from('cotacoes_compra_fornecedores').select('*').order('id')),
       buscarTodos(() => db.from('cotacoes_compra_precos').select('*')),
-      buscarTodos(() => db.from('fornecedores').select('id, nome, nome_fantasia, situacao, cnpj, contato, email, telefone').order('nome')),
+      buscarTodos(() => db.from('fornecedores').select('id, nome, nome_fantasia, situacao, cnpj, contato, email, telefone, whatsapp').order('nome')),
       buscarTodos(() => db.from('condicoes_pagamento').select('id, nome').eq('situacao', 'ativo').order('nome')),
       buscarTodos(() => db.from('formas_pagamento').select('id, nome').eq('situacao', 'ativo').order('nome')),
       db.rpc('usuarios_nomes'),
