@@ -164,6 +164,7 @@ const PEND = [
   { id: 'sem_fornecedor', nome: 'Sem fornecedor',        cor: 'alerta' },
   { id: 'sem_unidade',    nome: 'Sem unidade',           cor: 'alerta' },
   { id: 'sem_categoria',  nome: 'Sem categoria financeira', cor: 'alerta' },
+  { id: 'sem_local',      nome: 'Sem local de estoque',  cor: 'alerta' },
   { id: 'alterado',       nome: 'Alterado após revisão', cor: 'alerta' },
   { id: 'nao_revisado',   nome: 'Não revisado',          cor: 'neutro' }
 ];
@@ -180,6 +181,7 @@ const tgVendido = (id, longo) => { const v = vendaDe(id); if (!v) return '<span 
     (longo ? ` <span class="sub">${esc(onde)}${v.pedidos ? ` · ${v.pedidos} pedido(s)` : ''}${v.anuncios ? ` · ${v.anuncios} anúncio(s)` : ''}${v.ultima_venda ? ' · última venda ' + v.ultima_venda.split('-').reverse().join('/') : ''}</span>` : ''); };
 const catDe = id => categorias.find(c => c.id === id);
 const nomeCat = id => { const c = catDe(id); return c ? `${c.nome}` : ''; };
+let FILA_LOCAL = null;   // ?local_atrasado=1: ids dos produtos na fila do almoxarifado (null = lista normal)
 let tipoAtual = 'materia_prima', pendAtual = '', ordem = { campo: 'codigo', asc: true };
 let visiveis = [], selecionados = new Set();
 
@@ -212,6 +214,15 @@ let visiveis = [], selecionados = new Set();
   // ?abrir=ID (vindo da tela de Aprovações pendentes): abre o produto direto
   const ab = Number(new URLSearchParams(location.search).get('abrir'));
   if (ab) { const p = produtos.find(x => x.id === ab); if (p) { if (new URLSearchParams(location.search).get('volta') === 'aprovacoes') VOLTA_APROV = p.id; abrirProduto(p); } }
+  // ?local_atrasado=1 (recado "Almoxarifado atrasado"): todos os tipos, só os produtos que estão na fila
+  // de recados do almoxarifado para informar o local (os recados "...?abrir=ID&local=1" ainda não feitos)
+  if (new URLSearchParams(location.search).get('local_atrasado')) {
+    const { data: fila } = await db.from('recados').select('link').is('feito_em', null).like('link', 'pages/cadastros/produtos.html?abrir=%&local=1');
+    const ids = (fila || []).map(r => Number((r.link.match(/abrir=(\d+)/) || [])[1])).filter(Boolean);
+    tipoAtual = '';
+    if (ids.length) FILA_LOCAL = new Set(ids); else pendAtual = 'sem_local';
+    desenhar();
+  }
   // ?novo=1 (vindo do "+ cadastrar" de um pedido): já abre o formulário de produto novo
   if (new URLSearchParams(location.search).get('novo') && podeEditar) abrirProduto(null);
 })();
@@ -325,6 +336,8 @@ function pendencias(p) {
   if (p.situacao === 'ativo' && !p.unidade) s.add('sem_unidade');
   // Categoria financeira: obrigatória para o que é comprado (a compra herda a categoria na NF)
   if (p.situacao === 'ativo' && categorias.length && COMPRADOS.includes(p.tipo) && !p.categoria_financeira_id) s.add('sem_categoria');
+  // Local de estoque: mesma regra da tarefa diária do almoxarifado (só para quem enxerga os locais)
+  if (LOCAIS && p.situacao === 'ativo' && p.tipo !== 'despesa' && p.controla_estoque !== false && !p.local_id) s.add('sem_local');
   const r = statusRevisao(p).cls;
   if (r === 'alerta') s.add('alterado');
   if (r === 'neutro') s.add('nao_revisado');
@@ -384,6 +397,7 @@ function filtrar(ignorarPend, sitOutra) {
   const v = id => (id === 'fSit' && sitOutra !== undefined) ? sitOutra : document.getElementById(id).value;
   const busca = v('fBusca'), de = v('fDe'), ate = v('fAte');
   return produtos.filter(p => {
+    if (FILA_LOCAL && !FILA_LOCAL.has(p.id)) return false;
     if (tipoAtual && abaDe(p) !== tipoAtual) return false;
     if (v('fSit') && p.situacao !== v('fSit')) return false;
     if (v('fGrupo') && p.grupo !== v('fGrupo')) return false;
@@ -463,7 +477,9 @@ function desenhar() {
     return n ? `<br><b>${n} produto${n === 1 ? '' : 's'} ${sit === 'ativo' ? 'inativo' : 'ativo'}${n === 1 ? '' : 's'}</b> com essa busca. <a href="#" id="verOutraSit" style="color:var(--destaque)">Mostrar ativos e inativos</a>` : '';
   })()}</td></tr>`;
 
-  document.getElementById('contagem').textContent = `${visiveis.length} produto${visiveis.length === 1 ? '' : 's'}`;
+  document.getElementById('contagem').innerHTML = `${visiveis.length} produto${visiveis.length === 1 ? '' : 's'}` +
+    (FILA_LOCAL ? ` · <b>só os que estão na fila do almoxarifado para informar o local</b> <button type="button" class="btn discreto fino" id="btnSairFila">Ver todos</button>` : '');
+  const sf = document.getElementById('btnSairFila'); if (sf) sf.onclick = () => { FILA_LOCAL = null; pendAtual = ''; desenhar(); };
   document.getElementById('rodape').textContent = visiveis.length > LIM ? `Mostrando os ${LIM} primeiros. Use os filtros para refinar (o Exportar Excel leva todos os ${visiveis.length}).` : '';
   document.querySelectorAll('#lista tr[data-id]').forEach(tr => tr.onclick = e => {
     if (e.target.classList.contains('sel')) return;
