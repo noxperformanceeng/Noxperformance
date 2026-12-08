@@ -114,7 +114,9 @@ async function ativar(planilhaB64: string, por: string) {
     try { out.push({ empresa: e.nome, ok: true, ...(await ativarEmpresa(e.id, clientId, tok, por)) }); }
     catch (err) {
       const msg = curto((err as Error).message ?? err, 400);
-      await db.from('itau_api').upsert({ empresa_id: e.id, situacao: 'erro', ultimo_status: 'Ativação: ' + msg, atualizado_em: new Date().toISOString() });
+      // se a empresa já estava ativa, o certificado anterior continua valendo: só registra o erro
+      const { data: ja } = await db.from('itau_api').select('situacao').eq('empresa_id', e.id).maybeSingle();
+      await db.from('itau_api').upsert({ empresa_id: e.id, situacao: ja?.situacao === 'ativo' ? 'ativo' : 'erro', ultimo_status: 'Ativação: ' + msg, atualizado_em: new Date().toISOString() });
       out.push({ empresa: e.nome, erro: msg });
     }
   }
