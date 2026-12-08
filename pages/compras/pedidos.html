@@ -127,7 +127,6 @@ const pagML = m => !m ? null : m.pag_situacao === 'pago' ? { t: 'pago', cls: 'ok
 // "Para você resolver": aprovador vê o que precisa aprovar/liberar/conferir; comprador vê os rascunhos e recusados dele, as entregas atrasadas
 // e as OCs do ML aprovadas que falta comprar (inclusive as que voltaram para recompra porque o ML cancelou a compra)
 const paraVoce = r => r.origem !== 'tiny' && !FINAL.includes(r.situacao) && (possoAprovar(r)
-  || (possoLiberar() && EDITAVEL.includes(r.situacao) && avulsosPendentes(r).length > 0)
   || ((CTX.admin || ACOES.has('compras.aprovar')) && !!ML[r.id]?.alerta)
   || (!CTX.admin && CTX.pode('compras', 'criar') && ((EDITAVEL.includes(r.situacao) && [r.comprador_id, r.criado_por].includes(CTX.usuario.id)) || atrasado(r)
        || (ehML(r) && r.situacao === 'aprovado' && !ML[r.id])
@@ -135,7 +134,9 @@ const paraVoce = r => r.origem !== 'tiny' && !FINAL.includes(r.situacao) && (pos
 
 /* ---------- Escala de aprovação ---------- */
 const nivelAtual = r => (r.niveis_exigidos || []).filter(n => !(r.niveis_aprovados || []).includes(n)).sort((a, b) => a - b)[0];
-const alcadasDoNivel = (r, n) => ALC.filter(a => a.ativo && a.nivel === n && (!a.empresa_id || a.empresa_id === r.empresa_id));
+// alçada que vale para o pedido: ativa, empresa, dentro da validade e do teto (SQL 246)
+const alcadasDoNivel = (r, n) => ALC.filter(a => a.ativo && a.nivel === n && (!a.empresa_id || a.empresa_id === r.empresa_id)
+  && (!a.valido_ate || a.valido_ate >= hojeISO()) && (a.valor_maximo == null || Number(r.valor_total) <= Number(a.valor_maximo)));
 function possoAprovar(r) {
   if (r.situacao !== 'em_aprovacao') return false;
   const n = nivelAtual(r); if (n == null) return false;
@@ -683,8 +684,7 @@ function secaoPedido(r) {
   const podeAlt = CTX.pode('compras', 'alterar'), podeCriar = CTX.pode('compras', 'criar'), podeEntrada = podeAlt || CTX.pode('estoque', 'alterar') || (CTX.pode('pagar', 'alterar') && SEM_ALMOX.has(Number(r.id)));
   const btn = (id, txt, cls = '') => `<button type="button" class="btn ${cls}" data-pc="${id}">${txt}</button>`;
   const acoes = [];
-  if (EDITAVEL.includes(s) && avulsosPendentes(r).length && possoLiberar()) acoes.push(btn('liberar_avulso', 'Liberar item sem cadastro…', 'primario'));
-  if (EDITAVEL.includes(s) && podeCriar) acoes.push(btn('enviar_aprovacao', CTX.admin || ACOES.has('compras.aprovar') ? 'Aprovar e lançar a compra' : 'Enviar para aprovação', avulsosPendentes(r).length ? '' : 'primario'));
+  if (EDITAVEL.includes(s) && podeCriar) acoes.push(btn('enviar_aprovacao', CTX.admin || ACOES.has('compras.aprovar') ? 'Aprovar e lançar a compra' : 'Enviar para aprovação', 'primario'));
   if (s === 'em_aprovacao' && possoAprovar(r)) { acoes.push(btn('aprovar', 'Aprovar' + (n ? ' · ' + esc(nomeNivel(r, n)) : ''), 'primario')); acoes.push(btn('recusar', 'Recusar…')); }
   if (pos.includes(s) && s !== 'recebido') {
     if (podeEntrada) acoes.push(btn('receber', 'Dar entrada da NF…', 'primario'));
@@ -706,7 +706,7 @@ function secaoPedido(r) {
   if (r.saldo_encerrado_em) avisos.push(`<div class="aviso-box">Saldo encerrado por ${esc(usu(r.saldo_encerrado_por) || '')} em ${dataHoraBR(r.saldo_encerrado_em)} · ${esc(r.motivo_encerramento || '')}</div>`);
   if (s === 'em_aprovacao') avisos.push(`<div class="aviso-box">Aguardando <b>${esc(nomeNivel(r, n))}</b> · aprova: ${esc(quemAprova(r, n))}</div>`);
   const pend = avulsosPendentes(r);
-  if (pend.length && EDITAVEL.includes(s)) avisos.push(`<div class="aviso-box erro"><b>Item sem cadastro:</b> ${esc(pend.map(i => i.descricao).join(', '))}. Cadastre o produto e escolha-o no item, ou peça liberação ao administrador (compra ocasional, ex.: manutenção). Sem isso o pedido não vai para aprovação.</div>`);
+  if (pend.length && !FINAL.includes(s)) avisos.push(`<div class="aviso-box"><b>Item sem cadastro (compra ocasional):</b> ${esc(pend.map(i => i.descricao).join(', '))}. Pode seguir para aprovação; quem aprova decide. Material que é comprado com frequência precisa de cadastro.</div>`);
   else if (r.liberacao_avulso && (ex.itens[r.id] || []).some(i => !i.produto_id && !i.servico_id)) avisos.push(`<div class="aviso-box">Item sem cadastro <b>liberado</b> por ${esc(usu(r.liberacao_avulso.por) || 'administrador')} em ${dataHoraBR(r.liberacao_avulso.em)} · ${esc(r.liberacao_avulso.motivo || '')}</div>`);
   const temUsi = (ex.itens[r.id] || []).some(i => i.tipo_item === 'servico_usinagem') && pos.includes(s);
   const ml = ML[r.id];
@@ -1673,7 +1673,7 @@ const cfg = {
   colunasExtras: [
     { label: 'Itens', texto: (r, e) => (e.itens[r.id] || []).map(i => `${num(i.quantidade)}× ${nomeItemLista(i)}`).join(', '),
       html: (r, e) => { const l = e.itens[r.id] || [], t = l.map(i => `${num(i.quantidade)}× ${nomeItemLista(i)}`).join(', ');
-        return `<span class="texto-curto" style="max-width:340px" title="${esc(t)}">${esc(t)}</span>${avulsosPendentes(r).length && EDITAVEL.includes(r.situacao) ? ' <span class="tg erro">sem cadastro · liberar</span>' : l.some(i => !i.produto_id && !i.servico_id) ? ' <span class="tg neutro">avulso liberado</span>' : ''}`; } },
+        return `<span class="texto-curto" style="max-width:340px" title="${esc(t)}">${esc(t)}</span>${l.some(i => !i.produto_id && !i.servico_id) ? ' <span class="tg neutro">item sem cadastro</span>' : ''}`; } },
     { label: 'Comprador', texto: r => usu(r.comprador_id) },
     { label: 'Aprovação', texto: r => r.situacao === 'em_aprovacao' ? `${(r.niveis_aprovados || []).length}/${(r.niveis_exigidos || []).length} · ${nomeNivel(r, nivelAtual(r))}` : '',
       html: r => r.situacao !== 'em_aprovacao' ? '' : possoAprovar(r) ? `<button type="button" class="btn fino primario" data-aprova-rapido="${r.id}" title="Ver itens e total e aprovar sem abrir o pedido">Aprovar…</button>`
@@ -1685,7 +1685,7 @@ const cfg = {
     r.situacao === 'recebido_parcial' ? `falta entregar ${(e.itens[r.id] || []).filter(falta).length} de ${(e.itens[r.id] || []).length} item(ns)` : '', r.saldo_encerrado_em ? 'saldo encerrado' : ''].filter(Boolean).join(' · '),
   pendencias: [
     { id: 'ml_alerta', nome: 'Conferir compra do ML', cor: 'erro', teste: r => r.situacao !== 'cancelado' && !!ML[r.id]?.alerta },
-    { id: 'sem_cad', nome: 'Item sem cadastro aguardando liberação', cor: 'erro', teste: r => EDITAVEL.includes(r.situacao) && avulsosPendentes(r).length > 0 },
+    { id: 'sem_cad', nome: 'Com item sem cadastro', cor: 'neutro', teste: r => !FINAL.includes(r.situacao) && (ex.itens?.[r.id] || []).some(i => !i.produto_id && !i.servico_id) },
     { id: 'sem_cat', nome: 'Item sem categoria financeira', cor: 'erro', teste: (r, e) => !FINAL.includes(r.situacao) && (e.itens[r.id] || []).some(i => !i.categoria_financeira_id) },
     { id: 'sem_itens', nome: 'Sem itens', cor: 'erro', teste: (r, e) => r.situacao !== 'cancelado' && !(e.itens[r.id] || []).length },
     { id: 'atrasado', nome: 'Entrega atrasada', cor: 'erro', teste: atrasado },
