@@ -1,5 +1,5 @@
 -- =====================================================================
--- 246 · Compras: uma porta só (aprovação) e a Kawane aprovando até R$ 5.000 até janeiro
+-- 246 · Compras: uma porta só (aprovação) e a Kawane aprovando até R$ 5.000 até 18/12
 --
 -- O que muda (linguagem de negócio):
 -- 1) Acaba a etapa separada "Liberar item sem cadastro". Pedido com item digitado (compra ocasional)
@@ -7,7 +7,7 @@
 --    decide ali mesmo: aprovar ou recusar. O pedido de aprovação do Mercado Livre continua exigindo
 --    cadastro (decisão de 29/11).
 -- 2) Alçada pode ter TETO de valor e VALIDADE. Entra a alçada temporária da Kawane: aprova pedidos de
---    compra de até R$ 5.000,00, até 31/01/2027 (ausência do Paulo e da Leila). Acima de R$ 5.000 ou depois
+--    compra de até R$ 5.000,00, até 18/12/2026 (ausência do Paulo e da Leila; a empresa para de 18/12 a 04/01). Acima de R$ 5.000 ou depois
 --    dessa data, só o Paulo ou a Leila. A da diretoria (Paulo ou Leila) continua igual, sem teto.
 -- Sem drop. Para desfazer: inativar a alçada da Kawane (ativo = false) e reaplicar pc_pendencias,
 -- pedido_compra_acao e pc_pode_aprovar anteriores (238/170).
@@ -73,9 +73,9 @@ $x$, '');
   execute n;
 end $$;
 
--- 2) Alçada temporária da Kawane: até R$ 5.000, até 31/01/2027
+-- 2) Alçada temporária da Kawane: até R$ 5.000, até 18/12/2026
 insert into public.compras_alcadas (nivel, nome, valor_minimo, valor_maximo, valido_ate, aprovadores, ativo)
-select 1, 'Kawane (até R$ 5.000 · até 31/01/2027)', 0, 5000, date '2027-01-31', array[u.id], true
+select 1, 'Kawane (até R$ 5.000 · até 18/12/2026)', 0, 5000, date '2026-12-18', array[u.id], true
   from public.usuarios u
  where upper(u.nome) = 'KAWANE' and u.ativo
    and not exists (select 1 from public.compras_alcadas a where a.nome like 'Kawane (%');
