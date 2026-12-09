@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compatibilidade nos anúncios · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612082054">
+<style>
+  .kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .kpi .kpi-valor.v { color: var(--erro); } .kpi .kpi-valor.o { color: var(--ok); } .kpi .kpi-valor.a { color: #b45309; }
+  .filtros-rap { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; align-items: center; }
+  .filtros-rap button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 14px; padding: 4px 11px; font: 500 12.5px var(--fonte); cursor: pointer; color: var(--texto-suave); }
+  .filtros-rap button.ativo { background: var(--destaque); border-color: var(--destaque); color: #fff; }
+  .nota-ca { font-size: 12.5px; color: var(--texto-suave); margin: 0 0 10px; }
+  td.tit { max-width: 360px; } td.tit a { color: var(--texto); font-weight: 500; } td.tit small { display: block; color: var(--texto-suave); font-size: 11.5px; }
+  td.prop small { display: block; color: var(--texto-suave); font-size: 11.5px; }
+  .vers { margin-top: 4px; font-size: 11.5px; color: var(--texto-suave); max-height: 160px; overflow: auto; border-left: 2px solid var(--linha); padding-left: 8px; display: none; }
+  .vers.aberto { display: block; }
+  .ver-lista { font-size: 11.5px; cursor: pointer; color: var(--destaque); background: none; border: 0; padding: 0; }
+  .barra-lote { display: flex; gap: 8px; align-items: center; margin-left: auto; }
+  .st { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+  .st.previa { background: #fff4e5; color: #b45309; } .st.aprovada { background: #e8f0fe; color: #1a56db; } .st.enviada { background: #e8f5ec; color: var(--ok); }
+  .st.erro { background: #fdeceb; color: var(--erro); } .st.descartada, .st.sem { background: var(--fundo); color: var(--texto-suave); }
+</style>
+</head>
+<body data-modulo="compat_anuncios" data-titulo="Compatibilidade nos anúncios">
+<main id="conteudo">
+  <div class="cab-tela"><div><h1>Compatibilidade nos anúncios</h1>
+    <p class="sub">Quais carros estão cadastrados em cada anúncio do Mercado Livre (contas 30 e 37) e o que a base de <b>Compatibilidade</b> propõe acrescentar. O sistema converte cada linha da base nas versões de carro do catálogo do ML. <b>Nada vai para o Mercado Livre sem a aprovação do administrador.</b></p></div>
+    <div id="acoesTopo"></div>
+  </div>
+  <div id="kpis" class="kpis"></div>
+  <div class="barra-ferr">
+    <div class="abas" id="abas"></div>
+    <div class="ferr">
+      <select id="fConta" title="Conta"><option value="">Todas as contas</option></select>
+      <input id="fBusca" class="busca" type="search" placeholder="Buscar: título, SKU, MLB ou carro…">
+      <span id="rel"></span>
+    </div>
+  </div>
+  <div class="filtros-rap" id="rap"></div>
+  <p class="nota-ca" id="dica"></p>
+  <div id="corpo"><div class="vazio">Carregando…</div></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/js/supabase.js?v=202612082054"></script>
+<script src="../../assets/js/ui.js?v=202612082054"></script>
+<script src="../../assets/js/auth.js?v=202612082054"></script>
+<script src="../../assets/js/layout.js?v=202612082054"></script>
+<script>
+/* =====================================================================
+   Compatibilidade nos anúncios (SQL 247; leitura e envio: função ml-compat)
+   · compat_ml_anuncios: situação de cada anúncio ativo no ML (quantos carros, vendas 180 dias)
+   · compat_ml_propostas: prévia por anúncio × linha da base, com as versões do catálogo do ML
+   · Aprovar / Descartar / Atualizar: só administrador (rpc compat_ml_aprovar / _descartar / _atualizar)
+   ===================================================================== */
+const $ = s => document.querySelector(s);
+const N = v => Number(v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 0 });
+const CONTA = { 1: 'ML 30', 2: 'ML 37' };
+const NOME_ST = { previa: 'Prévia', aprovada: 'Enviando…', enviada: 'Enviada', erro: 'Erro', descartada: 'Descartada' };
+const linha = t => { t = String(t || ''); return /intake/i.test(t) ? 'intake' : /pressuriza/i.test(t) ? 'press' : /tubo|gargalo|cavalete/i.test(t) ? 'tubo'
+  : /ponteira/i.test(t) ? 'ponteira' : /abafador|silencioso/i.test(t) ? 'abafador' : 'outro'; };
+const ABAS = [
+  { v: 'previa', n: 'Prévias para aprovar' },
+  { v: 'sem', n: 'Sem compatibilidade', f: a => !a.qtd_compat && !['ponteira', 'abafador'].includes(a.lin) },
+  { v: 'com', n: 'Com compatibilidade', f: a => a.qtd_compat > 0 },
+  { v: 'enviadas', n: 'Enviadas / erros' },
+  { v: 'todos', n: 'Todos os anúncios', f: () => true },
+];
+const RAPIDOS = [
+  { v: '', n: 'Todas as linhas' }, { v: 'intake', n: 'Intakes' }, { v: 'tubo', n: "Tubos d'água" }, { v: 'press', n: 'Pressurização' },
+  { v: 'outro', n: 'Outros' }, { v: 'venda', n: 'Só com venda (180 dias)' },
+];
+let CTX = null, AN = [], PROP = [], aba = 'previa', rapido = '', busca = '', SEL = new Set(), ULT = null;
+
+async function carregar() {
+  const [an, pr, { data: cf }] = await Promise.all([
+    buscarTodos(() => db.from('compat_ml_anuncios').select('*').order('vendas_180d', { ascending: false })),
+    buscarTodos(() => db.from('compat_ml_propostas').select('*').order('id')),
+    db.from('integracao_config').select('chave, valor').in('chave', ['ml_compat_lido_em', 'ml_compat_previa_em']),
+  ]);
+  AN = an.map(a => ({ ...a, lin: linha(a.titulo) })); PROP = pr;
+  const c = new Map((cf || []).map(x => [x.chave, x.valor])); ULT = { lido: c.get('ml_compat_lido_em'), previa: c.get('ml_compat_previa_em') };
+  const ids = new Set(PROP.map(p => p.id)); SEL = new Set([...SEL].filter(i => ids.has(i)));
+  desenhar();
+}
+
+const daConta = xs => { const c = $('#fConta').value; return c ? xs.filter(x => String(x.canal_id) === c) : xs; };
+const anDe = id => AN.find(a => a.item_id === id) || { item_id: id, titulo: '', lin: 'outro' };
+const passaRapido = a => !rapido || (rapido === 'venda' ? a.vendas_180d > 0 : a.lin === rapido);
+const passaBusca = (a, p) => { const b = semAcento(busca.trim()); if (!b) return true;
+  return b.split(/\s+/).every(w => semAcento([a.titulo, a.sku, a.item_id, p?.descricao].join(' ')).includes(w)); };
+
+function desenhar() {
+  const a = daConta(AN), cnt = f => a.filter(f).length, pv = daConta(PROP).filter(p => p.situacao === 'previa');
+  const k = (t, v, c, cls) => `<div class="kpi"><div class="kpi-tit">${t}</div><div class="kpi-valor ${cls || ''}">${v}</div><div class="kpi-ctx">${c}</div></div>`;
+  const semF = x => !x.qtd_compat && !['ponteira', 'abafador'].includes(x.lin);
+  $('#kpis').innerHTML = [
+    k('Anúncios ativos', N(a.length), 'contas 30 e 37'),
+    k('Sem compatibilidade', N(cnt(semF)), 'intake, tubo, pressurização e outros (ponteira e abafador são universais)', cnt(semF) ? 'v' : 'o'),
+    k('Sem compatibilidade e vendendo', N(cnt(x => semF(x) && x.vendas_180d > 0)), `${N(a.filter(semF).reduce((t, x) => t + Number(x.vendas_180d || 0), 0))} unidades em 180 dias`, 'v'),
+    k('Prévias para aprovar', N(pv.length), `${N(new Set(pv.map(p => p.item_id)).size)} anúncio(s)`, pv.length ? 'a' : ''),
+    k('Enviadas', N(daConta(PROP).filter(p => p.situacao === 'enviada').length), `${N(daConta(PROP).filter(p => p.situacao === 'erro').length)} com erro`, 'o'),
+  ].join('');
+  $('#abas').innerHTML = ABAS.map(x => {
+    const n = x.v === 'previa' ? pv.length : x.v === 'enviadas' ? daConta(PROP).filter(p => ['enviada', 'erro', 'aprovada'].includes(p.situacao)).length : a.filter(x.f).length;
+    return `<button type="button" class="aba${aba === x.v ? ' ativa' : ''}" data-aba="${x.v}">${x.n}${n ? ` <span class="n">${N(n)}</span>` : ''}</button>`; }).join('');
+  $('#abas').querySelectorAll('button').forEach(b => b.onclick = () => { aba = b.dataset.aba; desenhar(); });
+  $('#rap').innerHTML = RAPIDOS.map(r => `<button type="button" class="${rapido === r.v ? 'ativo' : ''}" data-r="${r.v}">${r.n}</button>`).join('')
+    + (['previa', 'enviadas'].includes(aba) && CTX.admin ? `<div class="barra-lote"><span id="nSel" class="nota-ca" style="margin:0"></span>
+        ${aba === 'previa' ? '<button class="btn discreto fino" type="button" id="btSelTudo">Selecionar todas com versões</button><button class="btn discreto fino" type="button" id="btDesc">Descartar</button><button class="btn fino" type="button" id="btAprov">Aprovar e enviar ao ML</button>'
+          : '<button class="btn fino" type="button" id="btReenv">Tentar de novo os com erro</button>'}</div>` : '');
+  $('#rap').querySelectorAll('[data-r]').forEach(b => b.onclick = () => { rapido = b.dataset.r; desenhar(); });
+  const quando = v => v ? dataHoraBR(v) : 'ainda não';
+  $('#dica').innerHTML = {
+    previa: `Cada linha é um anúncio sem nenhum carro cadastrado no ML × uma linha da base de Compatibilidade. Confira as versões (clique em "ver versões") e aprove: o sistema cadastra esses carros no anúncio, com a observação da base como nota. "Não achado no ML" = modelo da base que o catálogo do ML não reconheceu (ajuste o nome do modelo na base). Prévia montada em ${quando(ULT.previa)}.`,
+    sem: `Anúncios sem nenhum carro cadastrado no ML. Os que não têm prévia: o SKU não está na base de Compatibilidade (cadastre lá). Leitura do ML: ${quando(ULT.lido)}.`,
+    com: `Anúncios que já têm carros cadastrados no ML. Leitura do ML: ${quando(ULT.lido)}.`,
+    enviadas: 'O que foi aprovado e enviado ao ML, com o número de carros que entraram no anúncio, e os erros.',
+    todos: `Todos os anúncios ativos. Leitura do ML: ${quando(ULT.lido)}.`,
+  }[aba];
+  if (aba === 'previa' || aba === 'enviadas') desenharPropostas(); else desenharAnuncios();
+  ligarLote();
+}
+
+function desenharAnuncios() {
+  const fa = ABAS.find(x => x.v === aba).f, prPorItem = new Map();
+  PROP.filter(p => p.situacao !== 'descartada').forEach(p => prPorItem.set(p.item_id, [...(prPorItem.get(p.item_id) || []), p]));
+  const l = daConta(AN).filter(fa).filter(passaRapido).filter(a => passaBusca(a));
+  $('#corpo').innerHTML = l.length ? `<div class="cartao tabela-rolagem"><table><thead><tr><th>Anúncio</th><th>SKU</th><th class="num">Vendas 180 dias</th><th class="num">Carros no ML</th><th>Nota no ML</th><th>Prévia</th></tr></thead><tbody>
+    ${l.slice(0, 600).map(a => { const ps = prPorItem.get(a.item_id) || [];
+      return `<tr><td class="tit"><a href="${esc(a.link || '#')}" target="_blank" rel="noopener">${esc(a.titulo || a.item_id)}</a><small>${esc(CONTA[a.canal_id] || '')} · ${esc(a.item_id)}</small></td>
+        <td>${esc(a.sku || '—')}</td><td class="num">${N(a.vendas_180d)}</td><td class="num">${a.qtd_compat ? N(a.qtd_compat) : '<span class="st erro">nenhum</span>'}</td>
+        <td><small>${esc(a.nota || '')}</small></td>
+        <td>${ps.length ? ps.map(p => `<span class="st ${p.situacao}">${NOME_ST[p.situacao]} · ${N(p.qtd)}</span>`).join(' ') : a.qtd_compat ? '' : '<small class="nota-ca">SKU fora da base</small>'}</td></tr>`; }).join('')}
+    </tbody></table>${l.length > 600 ? `<div class="vazio">Mostrando 600 de ${N(l.length)}: use a busca ou os filtros.</div>` : ''}</div>`
+    : '<div class="cartao"><div class="vazio" style="padding:14px">Nada nesta lista.</div></div>';
+}
+
+function desenharPropostas() {
+  const st = aba === 'previa' ? ['previa'] : ['aprovada', 'enviada', 'erro'];
+  const l = daConta(PROP).filter(p => st.includes(p.situacao)).map(p => ({ p, a: anDe(p.item_id) }))
+    .filter(({ a, p }) => passaRapido(a) && passaBusca(a, p))
+    .sort((x, y) => (Number(y.a.vendas_180d || 0) - Number(x.a.vendas_180d || 0)) || x.p.item_id.localeCompare(y.p.item_id));
+  const adm = CTX.admin && aba === 'previa';
+  $('#corpo').innerHTML = l.length ? `<div class="cartao tabela-rolagem"><table><thead><tr>${adm ? '<th><input type="checkbox" id="ckTodos" title="Selecionar os visíveis com versões"></th>' : ''}
+      <th>Anúncio</th><th class="num">Vendas 180 dias</th><th>Linha da base</th><th class="num">Versões no ML</th><th>Nota</th><th>Situação</th></tr></thead><tbody>
+    ${l.slice(0, 500).map(({ p, a }) => `<tr>${adm ? `<td><input type="checkbox" data-sel="${p.id}" ${SEL.has(p.id) ? 'checked' : ''} ${p.qtd ? '' : 'disabled'}></td>` : ''}
+      <td class="tit"><a href="${esc(a.link || '#')}" target="_blank" rel="noopener">${esc(a.titulo || p.item_id)}</a><small>${esc(CONTA[p.canal_id] || '')} · ${esc(p.item_id)} · ${esc(a.sku || '')}</small></td>
+      <td class="num">${N(a.vendas_180d)}</td>
+      <td class="prop">${esc(p.descricao || '')}${p.nao_encontrado ? `<small style="color:#b45309">Não achado no ML: ${esc(p.nao_encontrado)}</small>` : ''}</td>
+      <td class="num">${N(p.qtd)}${p.qtd ? `<br><button type="button" class="ver-lista" data-ver="${p.id}">ver versões</button><div class="vers" id="v${p.id}">${(p.produtos || []).map(x => esc(x.nome)).join('<br>')}</div>` : ''}</td>
+      <td><small>${esc(p.nota || '')}</small></td>
+      <td><span class="st ${p.situacao}">${NOME_ST[p.situacao]}</span>${p.situacao === 'enviada' ? `<small> ${N(p.enviados)} carro(s) · ${dataHoraBR(p.enviado_em)}</small>` : ''}${p.erro ? `<small style="color:var(--erro);display:block">${esc(p.erro)}</small>` : ''}</td></tr>`).join('')}
+    </tbody></table>${l.length > 500 ? `<div class="vazio">Mostrando 500 de ${N(l.length)}: use a busca ou os filtros.</div>` : ''}</div>`
+    : `<div class="cartao"><div class="vazio" style="padding:14px">${aba === 'previa' ? 'Nenhuma prévia. Clique em "Atualizar leitura do ML" para montar.' : 'Nada enviado ainda.'}</div></div>`;
+  $('#corpo').querySelectorAll('[data-ver]').forEach(b => b.onclick = () => $('#v' + b.dataset.ver).classList.toggle('aberto'));
+  $('#corpo').querySelectorAll('[data-sel]').forEach(c => c.onchange = () => { const id = Number(c.dataset.sel); c.checked ? SEL.add(id) : SEL.delete(id); contarSel(); });
+  $('#ckTodos')?.addEventListener('change', e => { $('#corpo').querySelectorAll('[data-sel]:not(:disabled)').forEach(c => { c.checked = e.target.checked; const id = Number(c.dataset.sel); e.target.checked ? SEL.add(id) : SEL.delete(id); }); contarSel(); });
+  contarSel();
+}
+
+function contarSel() { const el = $('#nSel'); if (el) el.textContent = SEL.size ? `${N(SEL.size)} selecionada(s)` : ''; }
+
+function ligarLote() {
+  const rodar = async (fn, ids, ok) => {
+    if (!ids.length) return aviso('Selecione pelo menos uma linha', true);
+    const { data, error } = await db.rpc(fn, { p_ids: ids });
+    if (error) return aviso(error.message, true);
+    SEL.clear(); aviso(ok(data)); carregar();
+  };
+  $('#btSelTudo')?.addEventListener('click', () => { daConta(PROP).filter(p => p.situacao === 'previa' && p.qtd > 0 && passaRapido(anDe(p.item_id)) && passaBusca(anDe(p.item_id), p)).forEach(p => SEL.add(p.id)); desenhar(); });
+  $('#btAprov')?.addEventListener('click', () => {
+    const ids = [...SEL], carros = PROP.filter(p => SEL.has(p.id)).reduce((t, p) => t + p.qtd, 0);
+    if (ids.length && !confirm(`Enviar ao Mercado Livre ${N(ids.length)} prévia(s), ${N(carros)} versão(ões) de carro no total?\n\nO que for cadastrado pode ser apagado depois.`)) return;
+    rodar('compat_ml_aprovar', ids, n => `${N(n)} aprovada(s): enviando ao Mercado Livre`);
+  });
+  $('#btDesc')?.addEventListener('click', () => { const ids = [...SEL]; if (ids.length && !confirm(`Descartar ${N(ids.length)} prévia(s)? Elas não vão para o ML.`)) return;
+    rodar('compat_ml_descartar', ids, n => `${N(n)} descartada(s)`); });
+  $('#btReenv')?.addEventListener('click', () => rodar('compat_ml_aprovar', daConta(PROP).filter(p => p.situacao === 'erro').map(p => p.id), n => `${N(n)} reenviada(s)`));
+}
+
+function dadosRelatorio() {
+  if (aba === 'previa' || aba === 'enviadas') {
+    const st = aba === 'previa' ? ['previa'] : ['aprovada', 'enviada', 'erro'];
+    return { titulo: 'Compatibilidade nos anúncios · ' + (aba === 'previa' ? 'prévias' : 'enviadas'), arquivo: 'compatibilidade_' + aba,
+      colunas: ['Conta', 'MLB', 'SKU', 'Anúncio', 'Vendas 180 dias', 'Linha da base', 'Versões', 'Não achado no ML', 'Nota', 'Situação', 'Erro'],
+      linhas: daConta(PROP).filter(p => st.includes(p.situacao)).map(p => { const a = anDe(p.item_id);
+        return [CONTA[p.canal_id] || '', p.item_id, a.sku || '', a.titulo || '', a.vendas_180d || 0, p.descricao || '', p.qtd, p.nao_encontrado || '', p.nota || '', NOME_ST[p.situacao], p.erro || '']; }) };
+  }
+  const fa = ABAS.find(x => x.v === aba).f;
+  return { titulo: 'Compatibilidade nos anúncios', arquivo: 'compatibilidade_anuncios', colunas: ['Conta', 'MLB', 'SKU', 'Anúncio', 'Vendas 180 dias', 'Carros no ML', 'Nota'],
+    linhas: daConta(AN).filter(fa).filter(passaRapido).map(a => [CONTA[a.canal_id] || '', a.item_id, a.sku || '', a.titulo || '', a.vendas_180d || 0, a.qtd_compat, a.nota || '']) };
+}
+
+(async () => {
+  CTX = await iniciarTela(); if (!CTX) return;
+  if (CTX.admin) {
+    $('#acoesTopo').innerHTML = '<button class="btn discreto" type="button" id="btAtual">Atualizar leitura do ML</button>';
+    $('#btAtual').onclick = async e => {
+      e.target.disabled = true;
+      const { error } = await db.rpc('compat_ml_atualizar');
+      e.target.disabled = false;
+      aviso(error ? error.message : 'Lendo os anúncios no ML e montando a prévia: leva alguns minutos, a tela se atualiza sozinha', !!error);
+    };
+  }
+  ligarBusca($('#fBusca'), () => { busca = $('#fBusca').value; desenhar(); });
+  $('#fConta').innerHTML = '<option value="">Todas as contas</option>' + Object.entries(CONTA).map(([id, n]) => `<option value="${id}">${n}</option>`).join('');
+  $('#fConta').onchange = desenhar;
+  botoesRelatorio('rel', dadosRelatorio);
+  await carregar();
+})();
+</script>
+</body>
+</html>
