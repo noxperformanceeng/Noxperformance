@@ -72,10 +72,12 @@ export async function sugerirChat(db: SupabaseClient, conta: ContaShopee, id: st
       .filter(o => o.n > 0.2).sort((a, b) => b.n - a.n).slice(0, 30)
       .map(({ x }) => [x.sku, x.marca, x.modelo, `${x.ano_inicial ?? '?'}-${x.ano_final ?? '?'}`, x.motorizacao, x.codigo_motor, x.combustivel, x.potencia, x.observacoes].map(v => v ?? '').join(' | ')).join('\n');
     // respostas da NOX a perguntas parecidas (Mercado Livre: do Paulo e revisadas têm peso maior)
-    const { data: hist } = await db.from('ml_perguntas').select('texto, resposta, respondida_em, sugestao, revisao, revisao_texto').not('resposta', 'is', null).order('criada_em', { ascending: false }).limit(6000);
-    type H = { texto: string; resposta: string; respondida_em: string | null; sugestao: string | null; revisao: string | null; revisao_texto: string | null };
+    const { data: hist } = await db.from('ml_perguntas').select('texto, resposta, respondida_em, respondida_por, sugestao, revisao, revisao_texto').not('resposta', 'is', null).order('criada_em', { ascending: false }).limit(6000);
+    type H = { texto: string; resposta: string; respondida_em: string | null; respondida_por: string | null; sugestao: string | null; revisao: string | null; revisao_texto: string | null };
     const certa = (h: H) => h.revisao === 'ia' ? h.sugestao : h.revisao === 'nenhum' ? h.revisao_texto : h.resposta;
-    const doPaulo = (h: H) => !!h.respondida_em && h.respondida_em < '2026-06-01';
+    const { data: adms } = await db.from('usuarios').select('id').eq('perfil_id', 'admin');
+    const admin = new Set((adms ?? []).map(a => a.id));
+    const doPaulo = (h: H) => (!!h.respondida_em && h.respondida_em < '2026-06-01') || (!!h.respondida_por && admin.has(h.respondida_por));
     const exemplos = ((hist ?? []) as H[]).filter(h => certa(h)).map(h => ({ h, n: parecida(w, palavras(h.texto)) + (h.revisao ? 0.3 : doPaulo(h) ? 0.25 : 0) }))
       .filter(o => o.n > 0.25).sort((a, b) => b.n - a.n).slice(0, 12)
       .map(o => `P: ${o.h.texto}\nR${o.h.revisao ? ' (REVISADA pelo Paulo)' : doPaulo(o.h) ? ' (resposta do Paulo)' : ''}: ${certa(o.h)}`).join('\n\n');
