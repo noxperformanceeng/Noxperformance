@@ -6,7 +6,7 @@
 <title>Extratos e conciliação · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612081436">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612082018">
 <style>
   .map-grade { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 10px; margin: 10px 0; }
   .map-grade label { font-size: 11px; }
@@ -18,11 +18,11 @@
 <body data-modulo="conciliacao" data-titulo="Extratos e conciliação" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612081436"></script>
-<script src="../../assets/js/ui.js?v=202612081436"></script>
-<script src="../../assets/js/auth.js?v=202612081436"></script>
-<script src="../../assets/js/layout.js?v=202612081436"></script>
-<script src="../../assets/js/cadastro.js?v=202612081436"></script>
+<script src="../../assets/js/supabase.js?v=202612082018"></script>
+<script src="../../assets/js/ui.js?v=202612082018"></script>
+<script src="../../assets/js/auth.js?v=202612082018"></script>
+<script src="../../assets/js/layout.js?v=202612082018"></script>
+<script src="../../assets/js/cadastro.js?v=202612082018"></script>
 <script>
 /* =====================================================================
    Extratos e conciliação (Mercado Pago e bancos)
@@ -250,14 +250,24 @@ async function conciliarAuto() {
   const contas = CONTAS.filter(c => c.situacao === 'ativo' && c.tipo !== 'historico' && (!CTX.empresa || c.empresa_id === CTX.empresa)).sort((a, b) => (b.tipo === 'pagamentos') - (a.tipo === 'pagamentos'));
   const m = abrirModal(`<div class="mini-modal"><h2>Conciliar automático</h2>
     <p class="sub" style="margin:0">Liga as linhas pendentes às vendas (nº da venda, pacote ou envio), marca entradas e saídas que se anulam e baixa os títulos.
-      A diferença entre o previsto e o que entrou vai para a categoria da tarifa/estorno identificada.</p>
-    <div class="grade"><div style="grid-column: span 2"><label>Conta</label><select id="caConta">${contas.map(c => `<option value="${c.id}">${esc(c.descricao)}</option>`).join('')}</select></div></div>
+      A diferença entre o previsto e o que entrou vai para a categoria da tarifa/estorno identificada.
+      Nas contas de banco, liga cada linha ao pagamento ou recebimento já lançado com o mesmo valor e data (até 3 dias, desempate pelo CNPJ), junta as transferências entre as contas da NOX e classifica tarifas, IOF, juros e rendimentos. O que tiver dúvida fica pendente. Isso também roda sozinho todo dia às 9h.</p>
+    <div class="grade"><div style="grid-column: span 2"><label>Conta</label><select id="caConta">${contas.map(c => `<option value="${c.id}">${esc(c.descricao)}</option>`).join('')}</select></div>
+      <div style="grid-column: span 2"><label>Linhas do banco desde</label><input type="date" id="caDesde" value="${new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10)}"></div></div>
     <div class="acoes"><button class="btn" id="caFechar">Cancelar</button><button class="btn primario" id="caOk">Conciliar</button></div></div>`);
   m.querySelector('#caFechar').onclick = () => m.remove();
   m.querySelector('#caOk').onclick = async () => {
-    const { data: r, error } = await db.rpc('conciliar_extrato_auto', { p_conta: Number(m.querySelector('#caConta').value) });
-    if (error) return aviso('Não conciliou: ' + error.message, true);
-    aviso(`${r.ligadas_a_venda} linha(s) ligadas a vendas · ${r.grupos_compensados} grupo(s) compensados · ${r.titulos_baixados} título(s) baixados`);
+    const conta = Number(m.querySelector('#caConta').value), desde = m.querySelector('#caDesde').value || null;
+    const bt = m.querySelector('#caOk'); bt.disabled = true; bt.textContent = 'Conciliando…';
+    const { data: r, error } = await db.rpc('conciliar_extrato_auto', { p_conta: conta });
+    if (error) { bt.disabled = false; bt.textContent = 'Conciliar'; return aviso('Não conciliou: ' + error.message, true); }
+    const { data: t, error: e2 } = await db.rpc('conciliar_extrato_titulos', { p_conta: conta, p_desde: desde });
+    bt.disabled = false; bt.textContent = 'Conciliar';
+    if (e2) return aviso('Vendas conciliadas, mas a ligação com os títulos falhou: ' + e2.message, true);
+    Object.assign(r, t || {});
+    aviso(`${r.ligadas_a_venda} linha(s) ligadas a vendas · ${r.grupos_compensados} grupo(s) compensados · ${r.titulos_baixados} título(s) baixados`
+      + ` · ${r.pagamentos_ligados ?? 0} pagamento(s) e ${r.recebimentos_ligados ?? 0} recebimento(s) ligados pelo valor e data`
+      + ` · ${r.transferencias ?? 0} transferência(s) entre contas · ${r.classificadas ?? 0} tarifa(s)/rendimento(s) classificados`);
     m.remove(); cfg.recarregar();
   };
 }
