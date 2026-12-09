@@ -3,12 +3,20 @@
    ===================================================================== */
 
 // Aviso no canto da tela: aviso('Salvo') ou aviso('Falhou', true)
+// Fica o tempo de ler (mais tempo quanto maior o texto, até 30 s), não some com o mouse em cima e fecha no clique.
 function aviso(texto, erro = false) {
   const el = document.createElement('div');
   el.className = 'aviso' + (erro ? ' erro' : '');
   el.textContent = texto;
+  el.title = 'Clique para fechar';
+  const fecha = document.createElement('span'); fecha.className = 'aviso-x'; fecha.textContent = '×';
+  el.appendChild(fecha);
   document.body.appendChild(el);
-  setTimeout(() => el.remove(), erro ? 5000 : 2500);
+  const tempo = Math.min(30000, Math.max(erro ? 8000 : 5000, String(texto).length * 90));
+  let t = setTimeout(() => el.remove(), tempo);
+  el.addEventListener('mouseenter', () => clearTimeout(t));
+  el.addEventListener('mouseleave', () => { t = setTimeout(() => el.remove(), 4000); });
+  el.addEventListener('click', () => el.remove());
 }
 
 // Protege texto antes de colocar no HTML
