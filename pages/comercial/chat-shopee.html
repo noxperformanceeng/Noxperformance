@@ -123,7 +123,7 @@ function painel() {
   const rasc = RASC.has(c.id) ? RASC.get(c.id) : (c.sugestao || (c.aguardando ? saudacao() : ''));
   $('#painel').innerHTML = `<div class="cab"><b>${esc(c.comprador_nome || 'Comprador')}</b> <span class="conta-ml">${esc(loja?.nome || 'Shopee')}</span>
       ${c.order_sn ? ` · pedido <b>${esc(c.order_sn)}</b>` : ''}
-      ${c.item_id ? ` · anúncio: ${link(c.item_id) ? `<a href="${esc(link(c.item_id))}" target="_blank" rel="noopener">${esc(it?.titulo || c.item_id)}</a>` : esc(it?.titulo || c.item_id)}` : ''}
+      ${c.item_id ? ` · anúncio: ${link(c.item_id) ? `<a href="${esc(link(c.item_id))}" target="_blank" rel="noopener">${esc(it?.titulo || c.item_id)}</a>` : esc(it?.titulo || c.item_id)}` : c.order_sn ? '' : ` · <span class="tg alerta" title="O comprador abriu o chat pela página da loja, não pela de um produto: pergunte o carro ou o anúncio">anúncio não informado</span>`}
       ${c.assunto ? ` · <span class="tg neutro">${esc(ASSUNTOS[c.assunto] || c.assunto)}</span>` : ''}</div>
     <div class="msgs" id="msgs">${MSGS.map(m => `<div class="msg ${m.de_loja ? 'loja' : 'cli'}">${m.tipo === 'item' && m.conteudo?.item_id && link(m.conteudo.item_id)
         ? `<a href="${esc(link(m.conteudo.item_id))}" target="_blank" rel="noopener">${esc(ANUN.get(String(m.conteudo.item_id))?.titulo || m.texto)}</a>` : esc(m.texto)}
