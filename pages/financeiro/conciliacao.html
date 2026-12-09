@@ -141,7 +141,7 @@ const contaDoArquivo = (lista, a) => !a.conta ? null : lista.find(c => digitos(c
   && (!c.agencia || !a.agencia || digitos(a.agencia) === digitos(c.agencia)));
 
 async function abrirImportacao() {
-  const contas = CONTAS.filter(c => c.situacao === 'ativo' && c.tipo !== 'historico' && (!CTX.empresa || c.empresa_id === CTX.empresa)).sort((a, b) => a.descricao.localeCompare(b.descricao, 'pt-BR'));
+  const contas = CONTAS.filter(c => c.situacao === 'ativo' && c.conciliavel !== false && !['historico', 'cartao'].includes(c.tipo) && (!CTX.empresa || c.empresa_id === CTX.empresa)).sort((a, b) => a.descricao.localeCompare(b.descricao, 'pt-BR'));
   const m = abrirModal(`<h2>Importar extrato</h2>
     <p class="sub" style="margin:0 0 8px">Mercado Pago: use o relatório de liberações / dinheiro em conta (CSV ou Excel) com o ID da operação e o nº da venda.
       Bancos: arquivo OFX (melhor) ou o Excel/CSV do extrato — a tela reconhece as colunas e lembra o layout de cada conta.
@@ -247,7 +247,7 @@ async function abrirImportacao() {
 }
 
 async function conciliarAuto() {
-  const contas = CONTAS.filter(c => c.situacao === 'ativo' && c.tipo !== 'historico' && (!CTX.empresa || c.empresa_id === CTX.empresa)).sort((a, b) => a.descricao.localeCompare(b.descricao, 'pt-BR'));
+  const contas = CONTAS.filter(c => c.situacao === 'ativo' && c.conciliavel !== false && !['historico', 'cartao'].includes(c.tipo) && (!CTX.empresa || c.empresa_id === CTX.empresa)).sort((a, b) => a.descricao.localeCompare(b.descricao, 'pt-BR'));
   const m = abrirModal(`<div class="mini-modal"><h2>Conciliar automático</h2>
     <p class="sub" style="margin:0">Liga as linhas pendentes às vendas (nº da venda, pacote ou envio), marca entradas e saídas que se anulam e baixa os títulos.
       A diferença entre o previsto e o que entrou vai para a categoria da tarifa/estorno identificada.
@@ -446,7 +446,7 @@ const cfg = {
     CTX = ctx;
     db.rpc('usuarios_nomes').then(({ data }) => { window.__nomesUsu = Object.fromEntries((data || []).map(u => [u.id, u.nome])); });
     const [cb, c, cn, pv] = await Promise.all([
-      buscarTodos(() => db.from('contas_bancarias').select('id, descricao, empresa_id, situacao, tipo, conta_transferencia_padrao').order('descricao')),
+      buscarTodos(() => db.from('contas_bancarias').select('id, descricao, empresa_id, situacao, tipo, conciliavel, conta_transferencia_padrao').order('descricao')),
       buscarTodos(() => db.from('categorias_financeiras').select('id, codigo, nome').eq('aceita_lancamento', true).eq('aprovacao', 'aprovado').eq('situacao', 'ativo').order('codigo')),
       buscarTodos(() => db.from('canais_venda').select('id, nome, link_pedido, empresa_id').order('nome')),
       buscarTodos(() => db.from('pedidos_venda').select('id, canal_id, empresa_id, numero_externo, pack_id, envio_id, situacao'))
