@@ -23,6 +23,7 @@ Como responder:
 - Quando o anúncio da pergunta não serve no carro do cliente, NÃO explique o porquê (não cite adaptação, outra linha, outro modelo): vá direto ao kit certo ("Para o seu <carro> o kit certo é este: <link>").
 - INTAKE (resposta simples, opção demais faz o cliente desistir): no MÁXIMO 2 links: o kit COM FILTRO NOX e o kit COM FILTRO K&N (quando existir), os dois na versão CAMPEÃ DE VENDAS (maior "vendas" na lista; em empate, a [FULL]). Diga qual link é qual. Outra medida de entrada (ex. 3") pode ser citada em meia frase, SEM link (ex.: "Também temos na versão 3\", é só pedir!"). NUNCA ofereça, cite nem sugira o kit SEM FILTRO (nada de "se quiser sem filtro é só falar"): ele só entra na resposta se o CLIENTE pedir especificamente o kit sem filtro; aí mande o link do sem filtro campeão de vendas. Esta regra vale mesmo que respostas antigas do histórico tenham oferecido o sem filtro. Se não existe versão com defletor para o carro, diga isso em poucas palavras.
 - Entre anúncios equivalentes (mesmo produto em contas ou anúncios diferentes), mande o campeão de vendas, preferindo o [FULL]. Pode usar anúncio de qualquer conta da NOX.
+- CONVERSA ANTERIOR DO CLIENTE: o que ele já informou nas perguntas anteriores (carro, versão, motor, potência, ano, chassi) vale para esta pergunta. Nunca pergunte de novo o que ele já disse; junte as informações e responda. Ex.: "170 TSI" ou "200 TSI" já diz que o motor é 1.0 TSI.
 - Respostas marcadas "REVISADA pelo Paulo" ou "resposta do Paulo" são a referência (o Paulo é o dono e engenheiro da NOX): em conflito com outras respostas, siga as dele.
 - Confiança: "alta" = está escrito no anúncio ou já respondemos igual; "media" = dedução razoável; "baixa" = falta informação.
 Responda chamando a ferramenta "sugerir_resposta".`;
@@ -67,11 +68,14 @@ export async function sugerir(db: SupabaseClient, conta: Conta, id: number) {
     // Pesos: respostas do Paulo (até maio/2026) e respostas revisadas por ele são a referência. Correção de vendedor
     // sem revisão vale como exemplo comum (o vendedor também erra). Revisada "IA certa": vale a sugestão da IA;
     // "os dois errados": vale o texto que o Paulo escreveu.
-    const { data: hist } = await db.from('ml_perguntas').select('item_id, texto, resposta, respondida_em, sugestao, revisao, revisao_texto')
+    const { data: hist } = await db.from('ml_perguntas').select('item_id, texto, resposta, respondida_em, respondida_por, sugestao, revisao, revisao_texto')
       .not('resposta', 'is', null).order('criada_em', { ascending: false }).limit(6000);
-    type H = { item_id: string; texto: string; resposta: string; respondida_em: string | null; sugestao: string | null; revisao: string | null; revisao_texto: string | null };
+    type H = { item_id: string; texto: string; resposta: string; respondida_em: string | null; respondida_por: string | null; sugestao: string | null; revisao: string | null; revisao_texto: string | null };
     const certa = (h: H) => h.revisao === 'ia' ? h.sugestao : h.revisao === 'nenhum' ? h.revisao_texto : h.resposta;
-    const doPaulo = (h: H) => !!h.respondida_em && h.respondida_em < '2026-06-01';
+    // referência: respostas até maio/2026 (era o Paulo quem respondia) e as dadas por administrador (Paulo/Leila) pelo sistema
+    const { data: adms } = await db.from('usuarios').select('id').eq('perfil_id', 'admin');
+    const admin = new Set((adms ?? []).map(a => a.id));
+    const doPaulo = (h: H) => (!!h.respondida_em && h.respondida_em < '2026-06-01') || (!!h.respondida_por && admin.has(h.respondida_por));
     const rotulo = (h: H) => h.revisao ? ' (REVISADA pelo Paulo: resposta certa)' : doPaulo(h) ? ' (resposta do Paulo: referência)' : '';
     const exemplos = ((hist ?? []) as H[]).filter(h => certa(h))
       .map(h => ({ h, n: parecida(w, palavras(h.texto)) + (h.item_id === q.item_id ? 0.3 : 0) + (h.revisao ? 0.3 : doPaulo(h) ? 0.25 : 0) }))
@@ -132,6 +136,10 @@ export async function sugerir(db: SupabaseClient, conta: Conta, id: number) {
     const compat = compatRank
       .map(({ c }) => [c.sku, c.marca, c.modelo, `${c.ano_inicial ?? '?'}-${c.ano_final ?? '?'}`, c.motorizacao, c.codigo_motor, c.combustivel, c.potencia, c.observacoes,
         doSku(c).map(linkDo).filter(Boolean).map(l => 'anúncio: ' + l).join(' ; ')].map(v => v ?? '').join(' | ')).join('\n');
+    // perguntas anteriores do mesmo cliente (ele já pode ter dito o carro, o motor, o ano…)
+    const { data: ant } = q.comprador_id ? await db.from('ml_perguntas').select('item_id, texto, resposta, criada_em').eq('comprador_id', q.comprador_id).neq('id', q.id)
+      .lt('criada_em', q.criada_em).order('criada_em', { ascending: false }).limit(8) : { data: [] };
+    const anteriores = (ant ?? []).reverse().map(a => `• ${a.item_id === q.item_id ? '(neste anúncio) ' : ''}${a.texto}${a.resposta ? ` → NOX: ${a.resposta}` : ''}`).join('\n');
     const contexto = `ANÚNCIO DA PERGUNTA (${q.item_id})\nTítulo: ${item?.title ?? ''}${full.has(q.item_id) ? ' [FULL]' : ''}\nPreço: ${item?.price ?? ''}\nFicha técnica:\n${ficha}\nDescrição:\n${String(desc?.plain_text ?? '').slice(0, 4000)}
 
 BASE DE COMPATIBILIDADE DA NOX — FONTE OFICIAL (SKU | marca | modelo | anos | motorização | código do motor | combustível | potência | observações | nosso anúncio desse SKU, para indicar)${skus.length ? `\nSKU deste anúncio: ${skus.join(', ')}` : ''}
@@ -146,7 +154,7 @@ ${filtroTxt || '(nenhuma)'}
 OUTROS ANÚNCIOS DA NOX QUE PODEM SERVIR (MLB [FULL = no Full] | vendas 180 dias | título | SKU | link)
 ${outros || '(nenhum)'}
 
-PERGUNTA DO CLIENTE (${new Date(q.criada_em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })})
+${anteriores ? `CONVERSA ANTERIOR DESTE MESMO CLIENTE (o que ele já informou vale para esta pergunta)\n${anteriores}\n\n` : ''}PERGUNTA DO CLIENTE (${new Date(q.criada_em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })})
 ${q.texto}`;
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
