@@ -10,6 +10,9 @@ const semAc = (t: string) => String(t || '').normalize('NFD').replace(/[\u0300-\
 const palavras = (t: string) => new Set(semAc(t).replace(/(\d),(\d)/g, '$1.$2').replace(/[^a-z0-9.\s]/g, ' ').split(/\s+/).filter(w => w.length > 1 && !PARADAS.has(w)));
 function parecida(a: Set<string>, b: Set<string>) { let c = 0; a.forEach(w => { if (b.has(w)) c++; }); return c / Math.sqrt(Math.max(a.size, 1) * Math.max(b.size, 1)); }
 
+// usuário do Paulo no sistema: só as respostas dele valem como referência (decisão do Paulo, 08/12/2026)
+const PAULO = 'f4b027eb-fd32-4007-900d-701c92a3ecd1';
+
 const REGRAS = `Você responde, em nome da NOX (fabricante de peças automotivas de performance em inox: intakes, defletores, ponteiras, abafadores), perguntas de clientes nos anúncios do Mercado Livre. Sua resposta vira uma SUGESTÃO que um atendente confere antes de enviar.
 
 Como responder:
@@ -72,10 +75,8 @@ export async function sugerir(db: SupabaseClient, conta: Conta, id: number) {
       .not('resposta', 'is', null).order('criada_em', { ascending: false }).limit(6000);
     type H = { item_id: string; texto: string; resposta: string; respondida_em: string | null; respondida_por: string | null; sugestao: string | null; revisao: string | null; revisao_texto: string | null };
     const certa = (h: H) => h.revisao === 'ia' ? h.sugestao : h.revisao === 'nenhum' ? h.revisao_texto : h.resposta;
-    // referência: respostas até maio/2026 (era o Paulo quem respondia) e as dadas por administrador (Paulo/Leila) pelo sistema
-    const { data: adms } = await db.from('usuarios').select('id').eq('perfil_id', 'admin');
-    const admin = new Set((adms ?? []).map(a => a.id));
-    const doPaulo = (h: H) => (!!h.respondida_em && h.respondida_em < '2026-06-01') || (!!h.respondida_por && admin.has(h.respondida_por));
+    // referência: respostas até maio/2026 (era o Paulo quem respondia) e as que o Paulo dá pelo sistema
+    const doPaulo = (h: H) => (!!h.respondida_em && h.respondida_em < '2026-06-01') || h.respondida_por === PAULO;
     const rotulo = (h: H) => h.revisao ? ' (REVISADA pelo Paulo: resposta certa)' : doPaulo(h) ? ' (resposta do Paulo: referência)' : '';
     const exemplos = ((hist ?? []) as H[]).filter(h => certa(h))
       .map(h => ({ h, n: parecida(w, palavras(h.texto)) + (h.item_id === q.item_id ? 0.3 : 0) + (h.revisao ? 0.3 : doPaulo(h) ? 0.25 : 0) }))

@@ -9,6 +9,8 @@ const semAc = (t: string) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g
 // "2,5" vira "2.5" antes de limpar (senão a medida some)
 const palavras = (t: string) => new Set(semAc(t).replace(/(\d),(\d)/g, '$1.$2').replace(/[^a-z0-9.\s]/g, ' ').split(/\s+/).filter(w => w.length > 1 && !PARADAS.has(w)));
 function parecida(a: Set<string>, b: Set<string>) { let c = 0; a.forEach(w => { if (b.has(w)) c++; }); return c / Math.sqrt(Math.max(a.size, 1) * Math.max(b.size, 1)); }
+// usuário do Paulo no sistema: só as respostas dele valem como referência (decisão do Paulo, 08/12/2026)
+const PAULO = 'f4b027eb-fd32-4007-900d-701c92a3ecd1';
 const linkShopee = (shop: number, item: string) => `https://shopee.com.br/product/${shop}/${item}`;
 
 const REGRAS = `Você é atendente da NOX (Nox Performance Engineering, fabricante de peças automotivas de performance em inox: intakes, defletores, ponteiras, abafadores) no CHAT da loja na Shopee. Sua resposta vira uma SUGESTÃO que um atendente confere antes de enviar.
@@ -75,9 +77,7 @@ export async function sugerirChat(db: SupabaseClient, conta: ContaShopee, id: st
     const { data: hist } = await db.from('ml_perguntas').select('texto, resposta, respondida_em, respondida_por, sugestao, revisao, revisao_texto').not('resposta', 'is', null).order('criada_em', { ascending: false }).limit(6000);
     type H = { texto: string; resposta: string; respondida_em: string | null; respondida_por: string | null; sugestao: string | null; revisao: string | null; revisao_texto: string | null };
     const certa = (h: H) => h.revisao === 'ia' ? h.sugestao : h.revisao === 'nenhum' ? h.revisao_texto : h.resposta;
-    const { data: adms } = await db.from('usuarios').select('id').eq('perfil_id', 'admin');
-    const admin = new Set((adms ?? []).map(a => a.id));
-    const doPaulo = (h: H) => (!!h.respondida_em && h.respondida_em < '2026-06-01') || (!!h.respondida_por && admin.has(h.respondida_por));
+    const doPaulo = (h: H) => (!!h.respondida_em && h.respondida_em < '2026-06-01') || h.respondida_por === PAULO;
     const exemplos = ((hist ?? []) as H[]).filter(h => certa(h)).map(h => ({ h, n: parecida(w, palavras(h.texto)) + (h.revisao ? 0.3 : doPaulo(h) ? 0.25 : 0) }))
       .filter(o => o.n > 0.25).sort((a, b) => b.n - a.n).slice(0, 12)
       .map(o => `P: ${o.h.texto}\nR${o.h.revisao ? ' (REVISADA pelo Paulo)' : doPaulo(o.h) ? ' (resposta do Paulo)' : ''}: ${certa(o.h)}`).join('\n\n');
