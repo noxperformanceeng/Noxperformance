@@ -174,6 +174,8 @@ const num = (v: unknown) => { if (typeof v === 'number') return v; let s = Strin
 
 // O maior conjunto de lançamentos dentro da resposta (o formato exato do Itaú ainda será conferido na 1ª leitura)
 function acharLancamentos(j: any): any[] {
+  // formato do Itaú (conferido em 08/12/2026): { data: [ { events: [...], balances: [...] } ], pagination: {...} }
+  if (Array.isArray(j?.data) && j.data.some((d: any) => Array.isArray(d?.events))) return j.data.flatMap((d: any) => d?.events || []);
   let melhor: any[] = [];
   const visitar = (x: any) => {
     if (Array.isArray(x)) {
@@ -186,9 +188,33 @@ function acharLancamentos(j: any): any[] {
   visitar(j); return melhor;
 }
 
+// Lançamento do Itaú: date.accounting, amount.value (já com sinal), operation C/D, literal.complete, counterpart.
+// "agrupamento" (ex.: SISPAG SALARIOS) é um débito único sem os lançamentos individuais: entra como uma linha.
+function mapearItau(e: any) {
+  const data = dataDe(e?.date?.accounting ?? e?.date?.event); if (!data) return null;
+  let valor = num(e?.amount?.value); if (valor == null) return null;
+  if (e.operation === 'D') valor = -Math.abs(valor); else if (e.operation === 'C') valor = Math.abs(valor);
+  const lit = String(e?.literal?.complete || e?.literal?.shortened || '').trim();
+  // aplicação/resgate automático (APL/RES APLIC AUT): o extrato em arquivo do Itaú não traz essas linhas e o histórico
+  // da NOX 37 foi conciliado sem elas (conta + aplicação vistas como um saldo só). O rendimento (REND PAGO) continua.
+  if (/^(APL|RES) APLIC AUT/i.test(lit)) return null;
+  const cp = e?.counterpart || {};
+  const nome = String(cp.name || '').trim(), doc = String(cp.document || '').trim();
+  const descricao = [lit, nome && !lit.toUpperCase().includes(nome.toUpperCase()) ? nome : '', doc].filter(Boolean).join(' · ')
+    + (e.reversal === true ? ' · ESTORNO' : '') + (e.type === 'agrupamento' && e.number_events ? ` · ${e.number_events} pagamentos` : '');
+  const id = e.id || e?.origin?.identifier || (e.code ? 'agrup:' + e.code : null);
+  const origem = [e?.origin?.type, e?.origin?.operation].filter(Boolean).join(' ');
+  return { data, data_hora: e.type === 'lancamento' && /T\d{2}:/.test(String(e?.date?.event || '')) ? e.date.event : null,
+    valor: Math.round(valor * 100) / 100, tipo: e.type === 'agrupamento' ? 'agrupamento' : (origem || e.type || null), descricao: descricao || null,
+    id_operacao: id ? String(id) : null, saldo_apos: null,
+    hash: 'itau:' + (id ? id : data + ':' + lit + ':' + Math.round(valor * 100)), linha_original: e };
+}
+const ehItau = (o: any) => o && typeof o === 'object' && o.amount && typeof o.amount === 'object' && o.date && typeof o.date === 'object';
+
 export function mapear(lista: any[]) {
   const seq: Record<string, number> = {};
   return lista.map(o => {
+    if (ehItau(o)) return mapearItau(o);
     const dv = campo(o, /^(data|date)|datalancamento|datamovimento|transactiondate|bookingdate|dataoperacao/) ?? campo(o, /data|date/);
     const data = dataDe(dv); if (!data) return null;
     let valor = num(campo(o, /valor|amount|value/, /saldo|balance|anterior/)); if (valor == null) return null;
@@ -219,7 +245,7 @@ function proximaPagina(j: any, urlAtual: string, pag: number): string | null {
   return null;
 }
 
-async function buscarEmpresa(emp: number) {
+async function buscarEmpresa(emp: number, conferir?: { de: string; ate: string }) {
   const { data: st } = await db.from('itau_api').select('*').eq('empresa_id', emp).maybeSingle();
   if (!st || st.situacao !== 'ativo') return { empresa: emp, pulou: 'sem certificado do Itaú' };
   if (!st.statement_id || !st.conta_bancaria_id) throw new Error('conta Itaú desta empresa não encontrada em Contas bancárias (agência e conta)');
@@ -229,10 +255,12 @@ async function buscarEmpresa(emp: number) {
     catch (e) { aviso = ' · RENOVAR CERTIFICADO: ' + curto((e as Error).message, 120); }
   }
   const { tok, clientId } = await tokenAcesso(emp);
-  const ate = hojeBR();
+  let ate = hojeBR();
   let de = st.ultima_data ? somaDias(st.ultima_data, -3) : st.inicio_api || somaDias(ate, -30);
   if (st.inicio_api && de < st.inicio_api) de = st.inicio_api;
+  if (conferir) { de = conferir.de; ate = conferir.ate; }
   if (de > ate) de = ate;
+  const todos: any[] = [];
   const cab = { Authorization: 'Bearer ' + tok, 'x-itau-apikey': clientId, 'x-itau-correlationID': crypto.randomUUID(), 'x-itau-flowID': '1',
     type: 'current_account', start_date: de, end_date: ate };
   let url: string | null = `${EXTRATO}${st.statement_id}?type=current_account&start_date=${de}&end_date=${ate}`;
@@ -246,6 +274,7 @@ async function buscarEmpresa(emp: number) {
       throw new Error(`extrato recusado (HTTP ${r.status}): ${curto(j?.message ?? j?.mensagem ?? r.texto, 200)}`);
     }
     const regs = mapear(acharLancamentos(j));
+    if (conferir) { todos.push(...regs); url = proximaPagina(j, url, pag); pag++; continue; }
     await db.from('itau_extrato_bruto').insert({ empresa_id: emp, de, ate, pagina: pag, status_http: r.status, resposta: j, linhas: regs.length });
     lidos += regs.length;
     for (let i = 0; i < regs.length; i += 500) {
@@ -256,6 +285,14 @@ async function buscarEmpresa(emp: number) {
     }
     regs.forEach(x => { if (!ultima || x.data > ultima) ultima = x.data; });
     url = proximaPagina(j, url, pag); pag++;
+  }
+  if (conferir) {   // Itaú × sistema por dia, sem gravar nada
+    const { data: sis } = await db.from('extrato_lancamentos').select('data, valor, hash').eq('conta_bancaria_id', st.conta_bancaria_id).gte('data', de).lte('data', ate);
+    const dias: Record<string, any> = {};
+    for (const x of todos) { const d = dias[x.data] ??= { itau_n: 0, itau_soma: 0, sis_n: 0, sis_soma: 0 }; d.itau_n++; d.itau_soma += x.valor; }
+    for (const x of sis || []) { const d = dias[x.data] ??= { itau_n: 0, itau_soma: 0, sis_n: 0, sis_soma: 0 }; d.sis_n++; d.sis_soma += Number(x.valor); }
+    for (const d of Object.values(dias)) { d.itau_soma = Math.round(d.itau_soma * 100) / 100; d.sis_soma = Math.round(d.sis_soma * 100) / 100; }
+    return { empresa: emp, de, ate, dias };
   }
   const status = (lidos ? `OK · ${de.split('-').reverse().join('/')} a ${ate.split('-').reverse().join('/')}: ${lidos} lançamento(s), ${novos} novo(s)`
     : `Resposta recebida sem lançamentos reconhecidos (${de} a ${ate})`) + aviso;
@@ -291,6 +328,7 @@ Deno.serve(async req => {
       const emps = body.empresa ? [Number(body.empresa)] : (lista || []).map(x => x.empresa_id);
       const out = [];
       for (const e of emps) {
+        if (body.conferir) { try { out.push(await buscarEmpresa(e, { de: String(body.de), ate: String(body.ate) })); } catch (err) { out.push({ empresa: e, erro: curto((err as Error).message, 300) }); } continue; }
         try { out.push(await buscarEmpresa(e)); }
         catch (err) {
           const msg = curto((err as Error).message ?? err, 400); console.error('itau-extrato', e, msg);
