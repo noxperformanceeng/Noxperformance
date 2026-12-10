@@ -165,7 +165,7 @@ async function renovar(emp: number) {
 }
 
 /* ---------- leitura do extrato ---------- */
-const sem = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const sem = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const campo = (o: any, re: RegExp, fora?: RegExp) => { for (const [k, v] of Object.entries(o || {})) { const n = sem(k); if (re.test(n) && !(fora && fora.test(n)) && v !== null && v !== '' && typeof v !== 'object') return v; } return undefined; };
 const dataDe = (v: unknown) => { const s = String(v ?? ''); let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return `${m[1]}-${m[2]}-${m[3]}`;
   m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/); if (m) return `${m[3]}-${m[2]}-${m[1]}`; return null; };
@@ -204,10 +204,13 @@ function mapearItau(e: any) {
     + (e.reversal === true ? ' · ESTORNO' : '') + (e.type === 'agrupamento' && e.number_events ? ` · ${e.number_events} pagamentos` : '');
   const id = e.id || e?.origin?.identifier || (e.code ? 'agrup:' + e.code : null);
   const origem = [e?.origin?.type, e?.origin?.operation].filter(Boolean).join(' ');
+  // rendimento da aplicação automática: o Itaú lança "APR" (provisório) e depois troca por "MAIS" com outro id;
+  // chave pelo dia + valor para a troca não virar linha duplicada
+  const rend = /^REND PAGO APLIC AUT/i.test(lit);
   return { data, data_hora: e.type === 'lancamento' && /T\d{2}:/.test(String(e?.date?.event || '')) ? e.date.event : null,
     valor: Math.round(valor * 100) / 100, tipo: e.type === 'agrupamento' ? 'agrupamento' : (origem || e.type || null), descricao: descricao || null,
     id_operacao: id ? String(id) : null, saldo_apos: null,
-    hash: 'itau:' + (id ? id : data + ':' + lit + ':' + Math.round(valor * 100)), linha_original: e };
+    hash: rend ? `itau:rend:${data}:${Math.round(valor * 100)}` : 'itau:' + (id ? id : data + ':' + lit + ':' + Math.round(valor * 100)), linha_original: e };
 }
 const ehItau = (o: any) => o && typeof o === 'object' && o.amount && typeof o.amount === 'object' && o.date && typeof o.date === 'object';
 
@@ -226,7 +229,7 @@ export function mapear(lista: any[]) {
     const textos = Object.entries(o).filter(([k, v]) => typeof v === 'string' && /descri|histor|detal|lancamento|nome|complemento|memo|favorecido|pagador|recebedor|documento|cpf|cnpj/.test(sem(k)) && !/data|date|valor|amount/.test(sem(k)))
       .map(([, v]) => String(v).trim()).filter(Boolean);
     const descricao = [...new Set(textos)].join(' ') || null;
-    if (descricao && /^SALDO\b|^S A L D O/i.test(descricao.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase())) return null;
+    if (descricao && /^SALDO\b|^S A L D O/i.test(descricao.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase())) return null;
     const id = campo(o, /^(id|identificador|idlancamento|idtransacao|transactionid|codigo|nsu|numerodocumento|numero)$/);
     seq[data] = (seq[data] || 0) + 1;
     const dh = String(dv ?? ''); const temHora = /T\d{2}:\d{2}/.test(dh);
