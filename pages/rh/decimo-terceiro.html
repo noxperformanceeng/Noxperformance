@@ -29,8 +29,9 @@
    13º salário
    - 1ª parcela (adiantamento, até 30/11 — também serve para o adiantamento mensal): 50% × base × avos/12.
      Na folha: 8833 13 ADIANTAMENTO.
-   - 2ª parcela (até 20/12): 13º integral (base × avos/12) e desconto do que já foi adiantado no ano
-     (9131 e 9132; INSS e IRRF do 13º vêm da contabilidade, lançados na tela Lançamentos).
+   - 2ª parcela (até 20/12): 13º integral (base × avos/12) − já adiantado no ano − INSS − IRRF (SQL 249).
+     INSS e IRRF calculados sobre o 13º integral; "INSS/IRRF da contabilidade" deixa digitar os da contabilidade.
+     Na folha: 9131, 9132, 9133 (INSS 13º) e 9134 (IRRF 13º). Vai ao Contas a pagar o líquido.
    - Avos: meses do ano com 15 dias ou mais de contrato (até o mês da folha na 1ª; até dezembro na 2ª).
    - "Entra na folha do mês": só com "sim" a parcela vai para os Lançamentos da competência (paga junto com
      o salário). Com "não" (padrão) é paga à parte: só o título no Contas a pagar, na data de pagamento.
@@ -51,7 +52,7 @@ function avos(f, ano, ate) {
 const cfg = {
   textoNovo: '+ Nova parcela',
   tabela: 'rh_decimo_terceiro', modulo: 'decimo_terceiro', titulo: '13º salário', singular: 'parcela', plural: 'parcelas',
-  subtitulo: '1ª e 2ª parcelas do 13º. Ao confirmar: o valor a pagar (2ª parcela já descontada a 1ª) vai para o Contas a pagar. Só entra nos Lançamentos da competência se marcar "Entra na folha do mês".',
+  subtitulo: '1ª e 2ª parcelas do 13º. Ao confirmar: o líquido vai para o Contas a pagar (2ª parcela = integral − 1ª parcela − INSS − IRRF). Só entra nos Lançamentos da competência se marcar "Entra na folha do mês".',
   dicaBusca: 'funcionário, ano…', ordem: 'competencia', revisao: false, porEmpresa: true,
   abas: { campo: 'parcela', padrao: '', opcoes: [{ v: '1', n: '1ª parcela' }, { v: '2', n: '2ª parcela' }, { v: '', n: 'Todas' }] },
   periodos: [{ campo: 'competencia', label: 'Competência' }, { campo: 'data_pagamento', label: 'Pagamento' }],
@@ -63,6 +64,11 @@ const cfg = {
     { id: 'base', label: 'Base (salário + médias)', tipo: 'moeda', ajuda: 'Em branco = salário base do cadastro.' },
     { id: 'valor', label: 'Valor (R$)', tipo: 'moeda', lista: true, ajuda: '1ª: valor pago. 2ª: 13º integral (bruto).' },
     { id: 'desconto_adiantado', label: 'Já adiantado no ano (R$)', tipo: 'moeda', somenteLeitura: true, lista: true },
+    { id: 'impostos_manual', label: 'INSS/IRRF da contabilidade', tipo: 'bool', textoBool: 'Usar os valores digitados', padrao: false,
+      ajuda: 'Só na 2ª parcela. Sem marcar, o sistema calcula INSS e IRRF sobre o 13º integral ao gravar. Marque para usar o valor que a contabilidade mandou.' },
+    { id: 'inss', label: 'INSS 13º (R$)', tipo: 'moeda', lista: true, ajuda: '2ª parcela: calculado sobre o 13º integral.' },
+    { id: 'irrf', label: 'IRRF 13º (R$)', tipo: 'moeda', lista: true, ajuda: '2ª parcela: tributação exclusiva do 13º, já com a redução de 2026 (até R$ 5.000 não paga).' },
+    { id: 'liquido', label: 'A pagar (R$)', tipo: 'moeda', somenteLeitura: true, lista: true, ajuda: 'Integral − já adiantado − INSS − IRRF. É o que vai para o Contas a pagar.' },
     { id: 'competencia', label: 'Folha (competência)', tipo: 'mes', obrig: true, lista: true, padrao: () => lerCompetencia() + '-01' },
     { id: 'data_pagamento', label: 'Pagamento', tipo: 'data' },
     { id: 'na_folha', label: 'Entra na folha do mês', tipo: 'bool', textoBool: 'Sim, pagar junto com o salário', padrao: false, lista: true,
@@ -71,7 +77,7 @@ const cfg = {
     { id: 'observacao', label: 'Observação', tipo: 'textarea', col: 4 }
   ],
   ordenarPor: { competencia: r => r.competencia + (funcionario(r.funcionario_id)?.nome || '') },
-  totais: ['valor'],
+  totais: ['valor', 'liquido'],
   async carregarExtra(linhas, ctx) { CTX = ctx; await carregarFuncionarios(); return {}; },
   aoAbrir(m) {
     const q = s => m.querySelector(s);
@@ -106,7 +112,7 @@ async function gerar() {
       <div><label>Folha (competência)</label><input type="month" id="gComp" value="${ano}-11"></div>
       <div><label>Pagamento</label><input type="date" id="gData" value="${ano}-11-30"></div>
       <div><label>&nbsp;</label><label class="chk"><input type="checkbox" id="gFolha"> Entra na folha do mês</label></div></div>
-    <div class="tabela-rolagem" style="max-height:52vh"><table class="lista-mini"><thead><tr><th><input type="checkbox" id="gTodos" checked></th><th>Funcionário</th><th>Admissão</th><th class="num">Base</th><th class="num">Avos</th><th class="num">Valor</th></tr></thead><tbody id="gLista"></tbody></table></div>
+    <div class="tabela-rolagem" style="max-height:52vh"><table class="lista-mini"><thead><tr><th><input type="checkbox" id="gTodos" checked></th><th>Funcionário</th><th>Admissão</th><th class="num">Base</th><th class="num">Avos</th><th class="num">Valor</th><th class="num" id="gAdiCab">Já adiantado</th></tr></thead><tbody id="gLista"></tbody></table></div>
     <div id="gTot" style="text-align:right;margin-top:8px;font-size:13px"></div>
     <div class="acoes" style="margin-top:14px"><button class="btn" id="gFechar">Cancelar</button><button class="btn primario" id="gOk">Gravar parcelas</button></div>`);
   m.querySelector('.modal').classList.add('form', 'largo');
@@ -116,19 +122,25 @@ async function gerar() {
   const desenhar = () => {
     q('#gLista').innerHTML = linhas.map((l, i) => `<tr class="${l.ja ? 'apagado' : ''}"><td><input type="checkbox" data-i="${i}" ${l.ok ? 'checked' : ''} ${l.ja ? 'disabled' : ''}></td>
       <td>${esc(l.f.nome)}${l.ja ? '<small class="sub2">já tem esta parcela no ano</small>' : ''}</td><td>${dataCurta(l.f.data_admissao)}</td><td class="num">${num2(l.base)}</td>
-      <td class="num"><input class="v" data-a="${i}" value="${l.avos}" ${l.ja ? 'disabled' : ''}></td><td class="num">${num2(l.valor)}</td></tr>`).join('') || '<tr><td colspan="6" class="vazio">Ninguém ativo.</td></tr>';
+      <td class="num"><input class="v" data-a="${i}" value="${l.avos}" ${l.ja ? 'disabled' : ''}></td><td class="num">${num2(l.valor)}</td><td class="num" data-adi>${num2(l.adi)}</td></tr>`).join('') || '<tr><td colspan="7" class="vazio">Ninguém ativo.</td></tr>';
+    const seg = q('#gParc').value === '2'; q('#gAdiCab').hidden = !seg; m.querySelectorAll('[data-adi]').forEach(c => c.hidden = !seg);
     m.querySelectorAll('[data-i]').forEach(c => c.onchange = () => { linhas[+c.dataset.i].ok = c.checked; tot(); });
     m.querySelectorAll('[data-a]').forEach(c => c.onchange = () => { const l = linhas[+c.dataset.a]; l.avos = Math.max(0, Math.min(12, lerNumero(c.value) || 0)); valor(l); desenhar(); });
     tot();
   };
-  const tot = () => { const s = linhas.filter(l => l.ok && !l.ja); q('#gTot').innerHTML = `${s.length} marcado(s) · <b>${reais(s.reduce((a, l) => a + l.valor, 0))}</b>`; };
+  const tot = () => {
+    const s = linhas.filter(l => l.ok && !l.ja), bruto = s.reduce((a, l) => a + l.valor, 0), adi = s.reduce((a, l) => a + l.adi, 0);
+    q('#gTot').innerHTML = `${s.length} marcado(s) · <b>${reais(bruto)}</b>` + (q('#gParc').value === '2'
+      ? ` integral − ${reais(adi)} já adiantado = <b>${reais(bruto - adi)}</b> <small class="sub2">INSS e IRRF são calculados e descontados ao gravar</small>` : '');
+  };
   const valor = l => l.valor = Math.round(l.base * l.avos / 12 * (q('#gParc').value === '1' ? 0.5 : 1) * 100) / 100;
   const montar = async () => {
     const a = +q('#gAno').value, parc = q('#gParc').value, comp = q('#gComp').value; if (!a || !comp) return;
-    const { data: ja } = await db.from('rh_decimo_terceiro').select('funcionario_id').eq('ano', a).eq('parcela', parc).neq('situacao', 'cancelado');
-    const jaSet = new Set((ja || []).map(x => x.funcionario_id));
+    const { data: ja } = await db.from('rh_decimo_terceiro').select('funcionario_id, parcela, valor').eq('ano', a).neq('situacao', 'cancelado');
+    const jaSet = new Set((ja || []).filter(x => x.parcela === parc).map(x => x.funcionario_id)), adi = {};
+    (ja || []).filter(x => x.parcela === '1').forEach(x => adi[x.funcionario_id] = (adi[x.funcionario_id] || 0) + Number(x.valor || 0));
     linhas = ativosNoMes(comp, CTX.empresa).filter(f => f.tipo_contrato === 'clt' || f.tipo_contrato === 'aprendiz' || f.tipo_contrato === 'temporario').map(f => {
-      const l = { f, base: Number(f.salario_base || 0), avos: avos(f, a, parc === '2' ? 12 : (+comp.slice(0, 4) === a ? +comp.slice(5, 7) : 12)), ja: jaSet.has(f.id) };
+      const l = { f, base: Number(f.salario_base || 0), avos: avos(f, a, parc === '2' ? 12 : (+comp.slice(0, 4) === a ? +comp.slice(5, 7) : 12)), ja: jaSet.has(f.id), adi: parc === '2' ? adi[f.id] || 0 : 0 };
       l.ok = !l.ja; valor(l); return l;
     }).sort((x, y) => x.f.nome.localeCompare(y.f.nome));
     desenhar();
