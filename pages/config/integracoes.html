@@ -6,7 +6,7 @@
 <title>Integrações · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612082037">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612132018">
 <style>
   .integ { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; margin-bottom: 20px; }
   .integ .cartao { padding: 14px 16px; }
@@ -23,7 +23,7 @@
 <body data-modulo="integracoes" data-titulo="Integrações">
 <main id="conteudo">
   <div class="cab-tela"><div><h1>Integrações</h1>
-    <p class="sub">Ligações do sistema com Mercado Livre, Tiny, Mercado Pago, Itaú e SEFAZ (certificado digital), por empresa. Tudo que vem de fora entra primeiro numa área de conferência e só depois vira título ou pedido, conferido com o extrato.</p></div>
+    <p class="sub">Ligações do sistema com Mercado Livre, Tiny, Mercado Pago, Itaú, relógio de ponto (RHiD) e SEFAZ (certificado digital), por empresa. Tudo que vem de fora entra primeiro numa área de conferência e só depois vira título ou pedido, conferido com o extrato.</p></div>
     <button class="btn" id="btnAtualizar" type="button">Atualizar</button></div>
   <div class="integ" id="cartoes"><div class="cartao vazio">Carregando…</div></div>
   <h2>Leituras recentes</h2>
@@ -33,10 +33,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612082037"></script>
-<script src="../../assets/js/ui.js?v=202612082037"></script>
-<script src="../../assets/js/auth.js?v=202612082037"></script>
-<script src="../../assets/js/layout.js?v=202612082037"></script>
+<script src="../../assets/js/supabase.js?v=202612132018"></script>
+<script src="../../assets/js/ui.js?v=202612132018"></script>
+<script src="../../assets/js/auth.js?v=202612132018"></script>
+<script src="../../assets/js/layout.js?v=202612132018"></script>
 <script>
 const RECURSOS = { contas_pagar: 'Contas a pagar', contas_receber: 'Contas a receber', pedidos: 'Pedidos', notas_entrada: 'NF de entrada', notas_saida: 'NF de saída', contatos: 'Contatos' };
 const SIT = { fila: 'Na fila', rodando: 'Lendo…', ok: 'Concluído', erro: 'Erro', parado: 'Parado' };
@@ -84,6 +84,7 @@ async function carregar() {
     <p class="sub">Extrato das contas Mercado Pago 30 e 37 para a conciliação. Enquanto a leitura automática não estiver ligada, use Importar extrato na tela Extratos e conciliação.</p>
     <div class="acoes-integ"><a class="btn fino" href="${RAIZ}pages/financeiro/conciliacao.html">Abrir conciliação</a></div></div>`;
   html += await cartaoItau();
+  html += await cartaoRhid();
   // Certificado digital A1 por empresa (SEFAZ: notas emitidas contra a NOX)
   const [{ data: certs }, { data: ctl }] = await Promise.all([db.from('sefaz_certificados').select('*'), db.from('sefaz_dfe_controle').select('*')]);
   empresas.forEach(e => {
@@ -103,6 +104,8 @@ async function carregar() {
   ligarMeta();
   document.getElementById('itauAtivar')?.addEventListener('click', ativarItau);
   document.getElementById('itauBuscar')?.addEventListener('click', buscarItau);
+  document.getElementById('rhidAtivar')?.addEventListener('click', ativarRhid);
+  document.getElementById('rhidBuscar')?.addEventListener('click', buscarRhid);
   document.querySelectorAll('[data-cert]').forEach(b => b.onclick = () => enviarCertificado(Number(b.dataset.cert)));
   document.querySelectorAll('[data-cert-rm]').forEach(b => b.onclick = async () => {
     if (!confirm('Remover o certificado desta empresa? A busca de notas na SEFAZ para até enviar outro.')) return;
@@ -182,6 +185,63 @@ async function buscarItau() {
   const r = data.empresas || [];
   aviso(r.map(x => `${nomeEmp(x.empresa)}: ${x.erro ? 'erro — ' + x.erro : x.pulou ? x.pulou : `${x.lidos} lançamento(s), ${x.novos} novo(s)`}`).join(' · ') || 'Nada para buscar', r.some(x => x.erro));
   carregar();
+}
+
+/* ---------- Relógio de ponto · RHiD (Control iD) · SQL 250 ----------
+   O administrador informa e-mail e senha do operador criado no RHiD só para o sistema. A senha vai direto para o
+   cofre (nunca volta para a tela); depois as marcações entram sozinhas no Ponto de hora em hora. */
+async function cartaoRhid() {
+  const { data: x, error } = await db.from('rhid_api').select('*').eq('id', 1).maybeSingle();
+  if (error) return '';
+  const selo = !x || x.situacao === 'desligado' ? '<span class="selo erro">Não ligado</span>' : x.situacao === 'erro' ? '<span class="selo erro">Erro</span>' : '<span class="selo ok">Ligado</span>';
+  const sem = x?.nao_reconhecidos || [];
+  return `<div class="cartao"><h3>Relógio de ponto · RHiD ${selo}</h3>
+    <p class="sub">Marcações do relógio Control iD direto do RHiD, de hora em hora, na tela Ponto. Não precisa mais baixar e importar o arquivo.</p>
+    ${x?.situacao === 'desligado' && x.ultimo_status ? `<p style="color:var(--erro)">${x.ultima_busca ? dataHoraBR(x.ultima_busca) + ' · ' : ''}${esc(x.ultimo_status)}</p>` : ''}
+    ${x && x.situacao !== 'desligado' ? `<table><tr><td>Operador</td><td class="n">${esc(x.email || '')}</td></tr>
+      <tr><td>De onde vem</td><td class="n">${esc((x.fontes || []).map(f => f.nome).join(', '))}</td></tr>
+      ${x.ultimo_status ? `<tr><td colspan="2" style="${/^Erro/.test(x.ultimo_status) ? 'color:var(--erro)' : ''}">${x.ultima_busca ? dataHoraBR(x.ultima_busca) + ' · ' : ''}${esc(x.ultimo_status)}</td></tr>` : ''}
+      ${sem.length ? `<tr><td colspan="2"><b>Códigos do relógio sem funcionário:</b> ${sem.map(s => `${esc(s.id)} (${s.marcacoes})`).join(', ')}. Ligue cada um ao funcionário pela importação manual da tela Ponto (o código fica salvo no cadastro).</td></tr>` : ''}</table>` : ''}
+    <div class="acoes-integ">${ctx.admin ? `<button class="btn fino${x && x.situacao !== 'desligado' ? '' : ' primario'}" type="button" id="rhidAtivar">${x && x.situacao !== 'desligado' ? 'Trocar operador…' : 'Ligar com o operador do RHiD…'}</button>` : ''}
+      ${x && x.situacao !== 'desligado' && ctx.pode('ponto', 'editar') ? '<button class="btn fino" type="button" id="rhidBuscar">Buscar ponto agora</button>' : ''}
+      <a class="btn fino" href="${RAIZ}pages/rh/ponto.html">Abrir Ponto</a></div></div>`;
+}
+
+function ativarRhid() {
+  const m = abrirModal(`<h2>Relógio de ponto · ligar o RHiD</h2>
+    <p class="sub" style="margin:0 0 8px">Use o operador criado no RHiD só para o sistema (Configurações › Operadores, ex.: "SISTEMA NOX").
+      A senha vai direto para o cofre criptografado e não aparece de novo em lugar nenhum.</p>
+    <div class="grade-campos">
+      <div class="campo l2"><label>E-mail do operador</label><input id="rE" type="email" autocomplete="off"></div>
+      <div class="campo l2"><label>Senha do operador</label><input id="rS" type="password" autocomplete="new-password"></div>
+      <div class="campo l2"><label>Domínio <small class="sub">(só se o RHiD pedir)</small></label><input id="rD" autocomplete="off" placeholder="deixe vazio"></div>
+    </div>
+    <div id="rRes"></div>
+    <div class="acoes"><button class="btn" id="rX" type="button">Fechar</button><button class="btn primario" id="rOk" type="button">Ligar</button></div>`);
+  const q = s => m.querySelector(s);
+  q('#rX').onclick = () => m.remove(); q('#rE').focus();
+  q('#rOk').onclick = async () => {
+    const email = q('#rE').value.trim(), senha = q('#rS').value, dominio = q('#rD').value.trim();
+    if (!email || !senha) return aviso('Informe o e-mail e a senha do operador', true);
+    const bt = q('#rOk'); bt.disabled = true; bt.textContent = 'Testando no RHiD…';
+    const { data, error } = await db.functions.invoke('rhid-ponto', { body: { acao: 'ativar', email, senha, dominio } });
+    q('#rS').value = '';
+    let msg = data?.erro; if (!msg && error?.context) { try { msg = (await error.context.json()).erro; } catch { /* segue */ } }
+    bt.disabled = false; bt.textContent = 'Ligar';
+    if (error || msg) return aviso('Não ligou: ' + (msg || error?.message), true);
+    const b = data.busca || {};
+    q('#rRes').innerHTML = b.erro ? `<p><span class="selo ok">Ligado</span> (${esc((data.fontes || []).join(', '))}), mas a 1ª busca falhou: ${esc(b.erro)}. O sistema tenta de novo na próxima hora.</p>`
+      : `<p><span class="selo ok">Ligado</span> ${b.lidas ?? 0} marcação(ões) lidas, ${b.novas ?? 0} nova(s) no Ponto${b.sem_funcionario ? ` · ${b.sem_funcionario} código(s) sem funcionário` : ''}. A partir de agora entra sozinho de hora em hora.</p>`;
+    bt.style.display = 'none'; carregar();
+  };
+}
+
+async function buscarRhid() {
+  const b = document.getElementById('rhidBuscar'); b.disabled = true; b.textContent = 'Buscando…';
+  const { data, error } = await db.functions.invoke('rhid-ponto', { body: { acao: 'buscar' } });
+  b.disabled = false; b.textContent = 'Buscar ponto agora';
+  if (error || data?.erro) return aviso('Não buscou: ' + (data?.erro || error.message), true);
+  aviso(data.pulou || `${data.lidas} marcação(ões) lidas, ${data.novas} nova(s)`); carregar();
 }
 
 /* ---------- WhatsApp e Instagram (Meta) · SQL 218 ----------
