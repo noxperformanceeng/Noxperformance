@@ -125,9 +125,9 @@ async function buscar() {
   } catch (e) {
     const msg = curto((e as Error).message ?? e, 400); console.error('rhid-ponto', msg);
     // senha recusada: desliga (o cron para de tentar e não bloqueia o operador); outros erros: tenta na próxima hora
-    const login = e instanceof ErroLogin;
-    await db.from('rhid_api').update({ situacao: login ? 'desligado' : 'erro', ultima_busca: agora,
-      ultimo_status: 'Erro: ' + msg + (login ? ' — ligação desligada; cadastre o operador de novo' : ''), atualizado_em: agora }).eq('id', 1);
+    const senhaRecusada = e instanceof ErroLogin;
+    await db.from('rhid_api').update({ situacao: senhaRecusada ? 'desligado' : 'erro', ultima_busca: agora,
+      ultimo_status: 'Erro: ' + msg + (senhaRecusada ? ' — ligação desligada; cadastre o operador de novo' : ''), atualizado_em: agora }).eq('id', 1);
     return { erro: msg };
   }
 }
