@@ -6,7 +6,7 @@
 <title>Pedidos de compra · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612141418">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612141421">
 <style>
   .pc-alertas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
   .pc-alertas button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 8px; padding: 6px 10px; font: 500 12.5px var(--fonte); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
@@ -52,12 +52,13 @@
 <body data-modulo="compras" data-titulo="Pedidos de compra" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612141418"></script>
-<script src="../../assets/js/ui.js?v=202612141418"></script>
-<script src="../../assets/js/auth.js?v=202612141418"></script>
-<script src="../../assets/js/layout.js?v=202612141418"></script>
-<script src="../../assets/js/destino-estoque.js?v=202612141418"></script>
-<script src="../../assets/js/cadastro.js?v=202612141418"></script>
+<script src="../../assets/js/supabase.js?v=202612141421"></script>
+<script src="../../assets/js/ui.js?v=202612141421"></script>
+<script src="../../assets/js/auth.js?v=202612141421"></script>
+<script src="../../assets/js/layout.js?v=202612141421"></script>
+<script src="../../assets/js/destino-estoque.js?v=202612141421"></script>
+<script src="../../assets/js/cadastro.js?v=202612141421"></script>
+<script src="../../assets/js/ordem-recebimento.js?v=202612141421"></script>
 <script>
 /* =====================================================================
    Pedidos de compra
@@ -683,15 +684,18 @@ function secaoPedido(r) {
   const tits = ex.titulos[r.id] || [], recs = ex.recebimentos[r.id] || [], evs = (ex.eventos[r.id] || []).slice().reverse();
   const podeAlt = CTX.pode('compras', 'alterar'), podeCriar = CTX.pode('compras', 'criar'), podeEntrada = podeAlt || CTX.pode('estoque', 'alterar') || (CTX.pode('pagar', 'alterar') && SEM_ALMOX.has(Number(r.id)));
   const btn = (id, txt, cls = '') => `<button type="button" class="btn ${cls}" data-pc="${id}">${txt}</button>`;
+  // PDF do fornecedor (com preços) só para compras; o almoxarifado imprime a ordem de recebimento interna (sem preços, com a instrução)
+  const botoesImpressao = () => podeCriar ? [btn('imprimir', 'Imprimir / PDF'), btn('ordem_receb', 'Ordem de recebimento (almoxarifado)', 'discreto')]
+    : [btn('ordem_receb', '🖨 Ordem de recebimento (sem preços)')];
   const acoes = [];
   if (EDITAVEL.includes(s) && podeCriar) acoes.push(btn('enviar_aprovacao', CTX.admin || ACOES.has('compras.aprovar') ? 'Aprovar e lançar a compra' : 'Enviar para aprovação', 'primario'));
   if (s === 'em_aprovacao' && possoAprovar(r)) { acoes.push(btn('aprovar', 'Aprovar' + (n ? ' · ' + esc(nomeNivel(r, n)) : ''), 'primario')); acoes.push(btn('recusar', 'Recusar…')); }
   if (pos.includes(s) && s !== 'recebido') {
     if (podeEntrada) acoes.push(btn('receber', 'Dar entrada da NF…', 'primario'));
-    acoes.push(btn('imprimir', 'Imprimir / PDF'));
+    acoes.push(...botoesImpressao());
     if (podeCriar && !ehML(r)) acoes.push(btn('enviar_fornecedor', r.enviado_em ? 'Mandar de novo ao fornecedor…' : 'Mandar ao fornecedor (opcional)…', 'discreto'));
   }
-  if (s === 'recebido') acoes.push(btn('imprimir', 'Imprimir / PDF'));
+  if (s === 'recebido') acoes.push(...botoesImpressao());
   if (temDesenho(r)) acoes.push(btn('desenhos', 'Baixar desenhos (ZIP)'));
   if (s === 'recebido_parcial' && podeAlt) acoes.push(btn('encerrar', 'Encerrar saldo…'));
   if (['em_aprovacao', 'aprovado', 'enviado'].includes(s) && podeAlt && !Number(r.valor_recebido)) acoes.push(btn('reabrir', 'Alterar pedido…', s === 'em_aprovacao' ? 'discreto' : ''));
@@ -777,6 +781,7 @@ async function executarAcao(r, a, m) {
     const c = await pedirTexto('Encerrar saldo de ' + r.numero, `Motivo (fica cancelado, não será entregue: ${fl})`, true, 'Encerrar'); if (!c) return;
     const { error } = await db.rpc('pedido_compra_encerrar', { p_id: r.id, p_motivo: c }); if (error) return aviso('Não deu: ' + error.message, true); fim('Saldo encerrado · projeção removida'); }
   else if (a === 'pdf') { const d = await gerarPdf(r, true); if (d) aviso('PDF gerado'); }  else if (a === 'imprimir') imprimirPdf(r);
+  else if (a === 'ordem_receb') abrirOrdemRecebimento(ordemRecebimentoDe(r));
   else if (a === 'desenhos') await baixarDesenhos(r);
   else if (a === 'enviar_fornecedor') abrirEnvio(r, m);
   else if (a === 'receber') {
@@ -789,6 +794,16 @@ async function executarAcao(r, a, m) {
 
 /* ---------- PDF ---------- */
 function carregarScript(src) { return new Promise((ok, err) => { if (document.querySelector(`script[src="${src}"]`)) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = err; document.head.appendChild(s); }); }
+// Dados da ordem de recebimento (documento interno do almoxarifado: sem preços, com a instrução)
+function ordemRecebimentoDe(r) {
+  const emp = EMPRESAS.find(e => e.id === r.empresa_id) || {}, f = forn(r.fornecedor_id) || {};
+  return { numero: r.numero, empresa: `Nox Performance Engineering${emp.nome ? ' · ' + emp.nome : ''}`, fornecedor: nomeComFantasia(f),
+    data_pedido: r.data_pedido, entrega: r.data_entrega_prevista, comprador: usu(r.comprador_id), instrucao: r.instrucao_almox,
+    observacoes: r.observacoes, internas: r.observacoes_internas, sem_nf: r.sem_nf_declarado ? (r.sem_nf_motivo || 'sim') : null,
+    itens: (ex.itens[r.id] || []).map(i => ({ codigo: prod(i.produto_id)?.codigo || i.codigo_fornecedor || '', descricao: i.descricao, unidade: i.unidade,
+      quantidade: i.quantidade, recebido: i.quantidade_recebida })) };
+}
+
 async function gerarPdf(r, baixar) {
   try {
     await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
@@ -1749,7 +1764,7 @@ const cfg = {
     recalcular();
     m.querySelectorAll('[data-pc]').forEach(b => b.onclick = () => executarAcao(r, b.dataset.pc, m));
     const qs = new URLSearchParams(location.search);
-    if (qs.get('imprimir') && qs.get('abrir') === String(r.id) && !window.__impFeito) { window.__impFeito = true; imprimirPdf(r); }
+    if (qs.get('imprimir') && qs.get('abrir') === String(r.id) && !window.__impFeito) { window.__impFeito = true; CTX.pode('compras', 'criar') ? imprimirPdf(r) : abrirOrdemRecebimento(ordemRecebimentoDe(r)); }
     m.querySelectorAll('[data-reenviar]').forEach(b => b.onclick = async () => {
       const t = await pedirTexto('Reenviar NF ao financeiro', 'O que foi acertado? (opcional)', false, 'Reenviar'); if (t === null) return;
       const { error } = await db.rpc('pc_recebimento_acao', { p_rec: Number(b.dataset.reenviar), p_acao: 'reenviar', p_motivo: t });

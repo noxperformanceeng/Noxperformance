@@ -6,7 +6,7 @@
 <title>Recebimento · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612141418">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612141421">
 <style>
   /* Pensada para tablet: cartões grandes, botões grandes, pouca coisa por tela */
   .rc-abas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
@@ -50,12 +50,13 @@
   <div id="lista"><div class="rc-vazio">Carregando…</div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612141418"></script>
-<script src="../../assets/js/ui.js?v=202612141418"></script>
-<script src="../../assets/js/auth.js?v=202612141418"></script>
-<script src="../../assets/js/layout.js?v=202612141418"></script>
-<script src="../../assets/js/destino-estoque.js?v=202612141418"></script>
-<script src="../../assets/js/nf-vinculo.js?v=202612141418"></script>
+<script src="../../assets/js/supabase.js?v=202612141421"></script>
+<script src="../../assets/js/ui.js?v=202612141421"></script>
+<script src="../../assets/js/auth.js?v=202612141421"></script>
+<script src="../../assets/js/layout.js?v=202612141421"></script>
+<script src="../../assets/js/destino-estoque.js?v=202612141421"></script>
+<script src="../../assets/js/nf-vinculo.js?v=202612141421"></script>
+<script src="../../assets/js/ordem-recebimento.js?v=202612141421"></script>
 <script>
 /* Recebimento no almoxarifado (pensado para tablet).
    1) A caminho: pedidos aprovados que ainda não chegaram → botão "Chegou".
@@ -87,7 +88,7 @@ const podeMexer = () => CTX.pode('almoxarifado', 'criar') || CTX.pode('estoque',
 
 async function carregar() {
   const [p, c, s, u] = await Promise.all([
-    db.from('pedidos_compra').select('id, numero, situacao, fornecedor_id, data_pedido, data_entrega_prevista, origem, instrucao_almox, sem_nf_declarado, sem_nf_motivo, atualizado_em')
+    db.from('pedidos_compra').select('id, numero, situacao, fornecedor_id, data_pedido, data_entrega_prevista, origem, instrucao_almox, sem_nf_declarado, sem_nf_motivo, observacoes, observacoes_internas, comprador_id, atualizado_em')
       .neq('origem', 'tiny').in('situacao', [...ABERTO, 'recebido']),
     db.from('almox_chegadas').select('*').gte('chegou_em', new Date(Date.now() - 120 * 864e5).toISOString()),
     db.rpc('almox_itens_solicitacao'), db.rpc('usuarios_nomes')]);
@@ -155,7 +156,7 @@ function cardPedido(x, modo) {
       ? `<button class="btn primario" data-chegou="${x.id}">📦 Chegou</button>`
       : modo === 'nf' ? `<button class="btn primario" data-vincular="${x.id}">🧾 Vincular NF</button><button class="btn" data-desconf="${ch.id}" title="Contou errado: volta para Para conferir">Desfazer conferência</button>`
       : `<button class="btn primario" data-conferir="${x.id}">✔ Conferir</button><button class="btn" data-desfazer="${ch.id}" title="Registrou a chegada por engano">Desfazer</button>`}
-      ${modo === 'nf' ? '' : `<button class="btn" data-lista="${x.id}" title="Lista para conferir no papel (sem preços)">🖨 Lista</button>`}</div>` : ''}
+      ${modo === 'nf' ? '' : `<button class="btn" data-lista="${x.id}" title="Ordem de recebimento para conferir no papel (sem preços, com a instrução)">🖨 Ordem de recebimento</button>`}</div>` : ''}
   </div>`;
 }
 
@@ -302,13 +303,13 @@ function abrirRetirada(ids) {
   };
 }
 
-function imprimirLista(x) {
+function imprimirLista(x) {   // ordem de recebimento interna (sem preços, com a instrução), a mesma de Pedidos de compra
   const its = ITENS[x.id] || [], ch = chegadaAberta(x.id), sols = solDoPedido(x.id);
-  imprimirRelatorio({
-    titulo: `Conferência ${x.numero} · ${nomeForn(x.fornecedor_id)}${ch?.nf_numero ? ' · NF ' + ch.nf_numero : ''}${x.instrucao_almox ? ' · ' + x.instrucao_almox : ''}`,
-    colunas: ['Item', 'Un', 'Pedido', 'Já recebido', 'A conferir', 'Chegou (anotar)', 'Para quem'],
-    linhas: its.map(i => [descItem(i), i.unidade || '', qtd(i.quantidade), qtd(i.quantidade_recebida), qtd(falta(i)), '', sols.map(s => `${s.solicitacao} ${s.solicitante || ''}`).join(', ')])
-  });
+  abrirOrdemRecebimento({ numero: x.numero, fornecedor: nomeForn(x.fornecedor_id), data_pedido: x.data_pedido, entrega: x.data_entrega_prevista,
+    comprador: nomeUsu(x.comprador_id), instrucao: x.instrucao_almox, observacoes: x.observacoes, internas: x.observacoes_internas,
+    sem_nf: x.sem_nf_declarado ? (x.sem_nf_motivo || 'sim') : null, nf: ch?.nf_numero,
+    itens: its.map(i => ({ codigo: PROD[i.produto_id]?.codigo || '', descricao: descItem(i), unidade: i.unidade, quantidade: i.quantidade, recebido: i.quantidade_recebida,
+      para: sols.map(t => `${t.solicitacao} ${t.solicitante || ''}`.trim()).join(', ') })) });
 }
 
 (async () => {
