@@ -6,7 +6,7 @@
 <title>Recebimento · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612132018">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612141418">
 <style>
   /* Pensada para tablet: cartões grandes, botões grandes, pouca coisa por tela */
   .rc-abas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
@@ -50,12 +50,12 @@
   <div id="lista"><div class="rc-vazio">Carregando…</div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612132018"></script>
-<script src="../../assets/js/ui.js?v=202612132018"></script>
-<script src="../../assets/js/auth.js?v=202612132018"></script>
-<script src="../../assets/js/layout.js?v=202612132018"></script>
-<script src="../../assets/js/destino-estoque.js?v=202612132018"></script>
-<script src="../../assets/js/nf-vinculo.js?v=202612132018"></script>
+<script src="../../assets/js/supabase.js?v=202612141418"></script>
+<script src="../../assets/js/ui.js?v=202612141418"></script>
+<script src="../../assets/js/auth.js?v=202612141418"></script>
+<script src="../../assets/js/layout.js?v=202612141418"></script>
+<script src="../../assets/js/destino-estoque.js?v=202612141418"></script>
+<script src="../../assets/js/nf-vinculo.js?v=202612141418"></script>
 <script>
 /* Recebimento no almoxarifado (pensado para tablet).
    1) A caminho: pedidos aprovados que ainda não chegaram → botão "Chegou".
@@ -181,7 +181,7 @@ function desenhar() {
   else if (aba === 'retirada') html = listaSel(g.retirada, '🤝 Registrar retirada…', 'btRetirar');
   else html = g.feitos.length ? `<div class="cartao"><table><thead><tr><th>Quando</th><th>O quê</th><th>Detalhe</th></tr></thead><tbody>${g.feitos.slice(0, 200).map(f => {
       if (f.tipo === 'conf') { const p = PEDS.find(x => x.id === f.k.pedido_id);
-        return `<tr><td>${dataHoraBR(f.em)}</td><td><span class="tg ok">Conferido</span> ${esc(p?.numero || '')}</td><td>${esc(nomeForn(p?.fornecedor_id))}${f.k.nf_numero ? ' · NF ' + esc(f.k.nf_numero) : ''}${f.k.conferido_por ? ' · por ' + esc(nomeUsu(f.k.conferido_por)) : ''}</td></tr>`; }
+        return `<tr><td>${dataHoraBR(f.em)}</td><td><span class="tg ok">Conferido</span> ${esc(p?.numero || '')}</td><td>${esc(nomeForn(p?.fornecedor_id))}${f.k.nf_numero ? ' · NF ' + esc(f.k.nf_numero) : ''}${f.k.conferido_por ? ' · por ' + esc(nomeUsu(f.k.conferido_por)) : ''}${p?.instrucao_almox ? `<br>📌 ${esc(p.instrucao_almox)}` : ''}</td></tr>`; }
       return `<tr><td>${dataHoraBR(f.em)}</td><td><span class="tg pc">Retirado</span> ${esc(f.s.solicitacao)}</td><td>${qtd(f.s.quantidade)} ${esc(f.s.unidade || '')} · ${esc(f.s.descricao || '')} · retirou: <b>${esc(f.s.retirado_quem || '')}</b></td></tr>`; }).join('')}</tbody></table></div>` : '';
   el.innerHTML = html || '<div class="rc-vazio">Nada aqui agora 👍</div>';
   ligar();
@@ -225,6 +225,7 @@ function ligar() {
 function abrirChegada(x) {
   const m = abrirModal(`<h2>Chegou · ${esc(x.numero)}</h2>
     <p class="sub" style="margin:0 0 8px">${esc(nomeForn(x.fornecedor_id))}. Registre que chegou; a conferência item por item vem depois, em "Para conferir".</p>
+    ${x.instrucao_almox ? `<div class="rc-instr" style="margin:0 0 8px">📌 ${esc(x.instrucao_almox)}</div>` : ''}
     <div class="grade-campos">
       <div class="campo"><label>NF nº <span class="sub">(se veio com nota)</span></label><input id="cNf" inputmode="numeric"></div>
       <div class="campo"><label>Volumes / caixas</label><input id="cVol" inputmode="numeric" placeholder="1"></div>
@@ -247,6 +248,7 @@ async function abrirConferencia(x) {
   const { data: cands } = await db.rpc('almox_nf_candidatas', { p_pedido: x.id });
   const lista = cands || [];
   const m = abrirModal(`<h2>Conferir · ${esc(x.numero)} · ${esc(nomeForn(x.fornecedor_id))}</h2>
+    ${x.instrucao_almox ? `<div class="rc-instr" style="font-size:15px;margin:0 0 8px">📌 <b>Instrução deste pedido:</b> ${esc(x.instrucao_almox)}</div>` : ''}
     <p class="sub" style="margin:0 0 8px">Conte o que chegou e diga onde guardou.${x.sem_nf_declarado ? ' Esta OC é <b>sem NF</b> (fornecedor não emite): o estoque entra ao confirmar.' : ' O estoque entra quando a NF for vinculada.'}</p>
     <div class="sub-ed"><div class="secao">O que chegou</div><table><thead><tr><th>Item</th><th>Pedido</th><th>Faltava chegar</th><th>Chegou agora</th></tr></thead><tbody>
       ${its.map(i => `<tr data-item="${i.id}"><td>${esc(descItem(i))}</td><td>${qtd(i.quantidade)} ${esc(i.unidade || '')}</td><td>${qtd(falta(i))}</td>
@@ -273,6 +275,11 @@ async function abrirConferencia(x) {
     if (error) { q('#cfOk').disabled = false; return aviso('Não registrou: ' + error.message, true); }
     aviso(data?.situacao === 'aguardando_nf' ? `${x.numero} conferido · está em "Aguardando NF" (vincule quando a NF aparecer)` : `${x.numero} conferido · estoque atualizado · foi para o financeiro lançar`);
     m.remove(); carregar();
+    if (x.instrucao_almox) {   // o que fazer com o material depois de conferir (ex.: entregar para alguém)
+      const k = abrirModal(`<h2>📌 Agora, com o material do ${esc(x.numero)}</h2><div class="rc-instr" style="font-size:16px">${esc(x.instrucao_almox)}</div>
+        <div class="acoes"><button class="btn primario" id="iOk">Entendi</button></div>`);
+      k.querySelector('#iOk').onclick = () => k.remove();
+    }
   };
 }
 
