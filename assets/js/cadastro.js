@@ -133,6 +133,8 @@ async function outroCadastroAoSalvar(cfg, m, dados) {
 async function montarCadastro(cfg) {
   const ctx = await iniciarTela();
   if (!ctx) return;
+  // antesMontar: a tela ajusta campos/colunas conforme quem entrou (ex.: almoxarifado não vê preços em Pedidos de compra)
+  if (cfg.antesMontar) cfg.antesMontar(ctx);
   // somenteLeitura: tela só de consulta (ex.: histórico importado) — sem novo, sem edição, sem ações em lote
   const podeCriar = !cfg.somenteLeitura && ctx.pode(cfg.modulo, 'criar'), podeAlterar = !cfg.somenteLeitura && ctx.pode(cfg.modulo, 'alterar'), podeTotal = ctx.pode(cfg.modulo, 'total');
   const podeEditar = podeAlterar;   // seleção em lote e edição de existentes

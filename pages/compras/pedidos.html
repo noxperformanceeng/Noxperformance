@@ -6,7 +6,7 @@
 <title>Pedidos de compra · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612141421">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612150248">
 <style>
   .pc-alertas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
   .pc-alertas button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 8px; padding: 6px 10px; font: 500 12.5px var(--fonte); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
@@ -21,6 +21,11 @@
   /* colunas numéricas do item não encolhem (com nome de produto longo, Qtd e Un ficavam sem largura e o número sumia) */
   #itens [data-k=unidade] { min-width: 46px; } #itens [data-k=quantidade] { min-width: 64px; } #itens [data-k=valor_unitario] { min-width: 84px; }
   #itens [data-k=desconto] { min-width: 64px; } #itens [data-k=ipi_pct] { min-width: 46px; }
+  /* almoxarifado (sem compras.criar e sem contas a pagar): pedido sem preços na tela */
+  .sem-preco #itens > table > thead th:is(:nth-child(4), :nth-child(5), :nth-child(6), :nth-child(9)),
+  .sem-preco #itens > table > tbody > tr:not(.hist-precos) > td:is(:nth-child(4), :nth-child(5), :nth-child(6)),
+  .sem-preco #itens td[data-k=total], .sem-preco #itens [data-k=preco], .sem-preco #totPed, .sem-preco .hist-precos,
+  .sem-preco :is([data-campo=valor_total], [data-campo=conta_bancaria_id]) { display: none !important; }
   .sub-ed .rm { background: none; border: 0; color: var(--erro); cursor: pointer; font-size: 16px; }
   .sub-ed td.num { text-align: right; padding-top: 7px; white-space: nowrap; }
   .sub-ed .ro { color: var(--texto-suave); font-size: 11px; margin-top: 2px; }
@@ -52,13 +57,13 @@
 <body data-modulo="compras" data-titulo="Pedidos de compra" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612141421"></script>
-<script src="../../assets/js/ui.js?v=202612141421"></script>
-<script src="../../assets/js/auth.js?v=202612141421"></script>
-<script src="../../assets/js/layout.js?v=202612141421"></script>
-<script src="../../assets/js/destino-estoque.js?v=202612141421"></script>
-<script src="../../assets/js/cadastro.js?v=202612141421"></script>
-<script src="../../assets/js/ordem-recebimento.js?v=202612141421"></script>
+<script src="../../assets/js/supabase.js?v=202612150248"></script>
+<script src="../../assets/js/ui.js?v=202612150248"></script>
+<script src="../../assets/js/auth.js?v=202612150248"></script>
+<script src="../../assets/js/layout.js?v=202612150248"></script>
+<script src="../../assets/js/destino-estoque.js?v=202612150248"></script>
+<script src="../../assets/js/cadastro.js?v=202612150248"></script>
+<script src="../../assets/js/ordem-recebimento.js?v=202612150248"></script>
 <script>
 /* =====================================================================
    Pedidos de compra
@@ -80,6 +85,10 @@ const celRec = x => `<td class="num">${num(x.quantidade_recebida || 0)} / ${num(
 const reais = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const num = v => v == null || v === '' ? '' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 4 });
 // IPI do item: (quantidade × unitário − desconto) × IPI %, arredondado em centavos (mesma conta do banco)
+// almoxarifado: vê o pedido (itens, quantidades, entrega, instrução) mas não os valores
+let SEM_PRECO = false;
+const semPreco = ctx => !ctx.admin && !ctx.pode('compras', 'criar') && !ctx.pode('pagar');
+const rsp = v => SEM_PRECO ? 'R$ •••' : reais(v);
 const valorIpi = (base, pct) => Math.round(base * (Number(pct) || 0)) / 100;
 const hojeISO = () => new Date().toLocaleDateString('sv-SE');
 // Entrega por item: vazio = vale a "Entrega prevista" do pedido. Atrasado = algum item que falta entregar já passou da data.
@@ -722,7 +731,7 @@ function secaoPedido(r) {
       <tr><td>Pedido ML</td><td><b>${esc(String(ml.ml_order_id))}</b> · ${esc(ml.conta || '')} · ${dataHoraBR(ml.data_compra)}${ml.vinculo === 'automatico' ? ' <span class="tg ok">ligado sozinho</span>' : ''}</td></tr>
       <tr><td>Item no ML</td><td><b>${esc(ml.itens || '')}</b></td></tr>
       <tr><td>Vendedor</td><td>${esc(ml.vendedor || '')}</td></tr>
-      <tr><td>Pagamento</td><td>${reais(ml.valor_total)}${Number(ml.frete) ? ` (frete ${reais(ml.frete)})` : ''} · ${esc(ml.forma_pagamento || '')}${ml.parcelas > 1 ? ` · ${ml.parcelas}x` : ''} · <span class="tg ${pagML(ml).cls}">${esc(pagML(ml).t)}</span> <small class="sub">${esc(pagML(ml).d)}</small></td></tr>
+      <tr><td>Pagamento</td><td>${rsp(ml.valor_total)}${Number(ml.frete) && !SEM_PRECO ? ` (frete ${reais(ml.frete)})` : ''} · ${esc(ml.forma_pagamento || '')}${ml.parcelas > 1 ? ` · ${ml.parcelas}x` : ''} · <span class="tg ${pagML(ml).cls}">${esc(pagML(ml).t)}</span> <small class="sub">${esc(pagML(ml).d)}</small></td></tr>
       <tr><td>Entrega</td><td><span class="tg ${ml.envio_status === 'delivered' ? 'ok' : 'pc'}">${esc(ML_ENVIO[ml.envio_status] || ml.envio_status || 'sem envio')}</span>${ml.previsao ? ` · previsão ${dataCurta(ml.previsao)}` : ''}${ml.rastreio ? ` · rastreio <b>${esc(ml.rastreio)}</b>` : ''}</td></tr>
     </tbody></table>`;
   const edML = EDITAVEL.includes(s) && CTX.pode('compras', 'criar');
@@ -742,7 +751,7 @@ function secaoPedido(r) {
         ${t.projecao ? (t.origem_ref?.recebimento_id ? ' <span class="tg alerta">NF recebida · aguardando o financeiro</span>' : ' <span class="tg pc">projeção · aguardando NF</span>') : ''}</td><td>${dataCurta(t.data_vencimento)}</td><td class="num">${reais(t.valor)}</td><td class="num">${reais(t.valor_pago)}</td><td>${esc(t.situacao)}</td></tr>`).join('')}</tbody></table>`
       : '<p class="sub" style="margin:0">Entra no contas a pagar quando o pedido for aprovado (como projeção). Vira título real depois que o almoxarifado dá entrada da NF e o financeiro confere e lança.</p>'}
     ${recs.length ? `<div class="secao">Notas recebidas</div><table class="lista-mini"><thead><tr><th>NF</th><th>Emissão</th><th>Recebida em</th><th>Valor</th><th>Entrada por</th><th>Financeiro</th></tr></thead><tbody>
-      ${recs.map(x => `<tr><td>${esc(x.nf_numero)}${x.nf_serie ? '-' + esc(x.nf_serie) : ''}</td><td>${dataCurta(x.nf_data_emissao)}</td><td>${dataCurta(x.data_recebimento)}</td><td class="num">${reais(x.valor_nf)}</td><td>${esc(usu(x.criado_por))}</td>
+      ${recs.map(x => `<tr><td>${esc(x.nf_numero)}${x.nf_serie ? '-' + esc(x.nf_serie) : ''}</td><td>${dataCurta(x.nf_data_emissao)}</td><td>${dataCurta(x.data_recebimento)}</td><td class="num">${rsp(x.valor_nf)}</td><td>${esc(usu(x.criado_por))}</td>
         <td>${x.situacao_financeiro === 'lancado' ? `<span class="tg ok">lançada</span> <small>${esc(usu(x.lancado_por) || '')}</small>` : x.situacao_financeiro === 'devolvido' ? '<span class="tg erro">devolvida</span>' : '<span class="tg alerta">aguardando o financeiro</span>'}</td></tr>`).join('')}</tbody></table>` : ''}
     <div class="secao">Linha do tempo</div>
     <ul class="linha-tempo">${evs.map(e => `<li class="${esc(e.acao)}">${esc(e.detalhe || e.acao)}<br><small>${dataHoraBR(e.em)} · ${esc(usu(e.por) || 'sistema')}</small></li>`).join('') || '<li>—</li>'}</ul>`;
@@ -1589,6 +1598,12 @@ const cfg = {
     { v: 'historico', n: 'Histórico', teste: r => FINAL.includes(r.situacao) || r.origem === 'tiny' },
     { v: '', n: 'Todos' }] },
   totais: ['valor_total'],
+  antesMontar(ctx) {
+    SEM_PRECO = semPreco(ctx); if (!SEM_PRECO) return;
+    cfg.totais = [];
+    const fora = ['valor_total', 'frete', 'outras_despesas', 'desconto', 'conta_bancaria_id', 'pagamento_pix', 'pagamento_codigo_barras', 'pagamento_link'];
+    cfg.campos.forEach(c => { if (fora.includes(c.id)) { c.lista = false; c.semExportar = true; } });
+  },
   valorTotal: (r, c) => r.situacao === 'cancelado' ? 0 : r[c],
   ordenarPor: { data_pedido: r => String(9e15 - Date.parse(r.data_pedido)) + String(1e12 - r.id).padStart(13, '0') },
   periodos: [{ campo: 'data_pedido', label: 'Data do pedido' }, { campo: 'data_entrega_prevista', label: 'Entrega prevista' }, { campo: 'criado_em', label: 'Lançamento no sistema' }],
@@ -1696,7 +1711,7 @@ const cfg = {
   ],
   textoBuscaExtra: (r, e) => [nomeComFantasia(forn(r.fornecedor_id)), ...(e.itens[r.id] || []).flatMap(i => [i.descricao, i.codigo_fornecedor, prod(i.produto_id)?.codigo]),
     ...(e.recebimentos[r.id] || []).map(x => 'NF ' + x.nf_numero), numeroCurto(r.numero), r.orcamento_numero, r.ml_item_id].filter(Boolean).join(' '),
-  subtituloLinha: (r, e) => [r.enviado_em ? `enviado ${dataCurta(r.enviado_em)} por ${r.enviado_via || ''}` : '', Number(r.valor_recebido) ? 'recebido ' + reais(r.valor_recebido) : '',
+  subtituloLinha: (r, e) => [r.enviado_em ? `enviado ${dataCurta(r.enviado_em)} por ${r.enviado_via || ''}` : '', Number(r.valor_recebido) && !SEM_PRECO ? 'recebido ' + reais(r.valor_recebido) : '',
     r.situacao === 'recebido_parcial' ? `falta entregar ${(e.itens[r.id] || []).filter(falta).length} de ${(e.itens[r.id] || []).length} item(ns)` : '', r.saldo_encerrado_em ? 'saldo encerrado' : ''].filter(Boolean).join(' · '),
   pendencias: [
     { id: 'ml_alerta', nome: 'Conferir compra do ML', cor: 'erro', teste: r => r.situacao !== 'cancelado' && !!ML[r.id]?.alerta },
@@ -1733,6 +1748,10 @@ const cfg = {
     box.addEventListener('click', e => { const b = e.target.closest('[data-hist]'); if (b) { e.preventDefault(); mostrarHistorico(b.closest('tr')); } });
     const antes = [...m.querySelectorAll('.secao')].find(s => s.textContent === 'Valores');
     antes.parentNode.insertBefore(box, antes);
+    if (SEM_PRECO) {   // almoxarifado: some com as seções de valores e de pagamento
+      m.classList.add('sem-preco');
+      m.querySelectorAll('.secao').forEach(sc => { if (['Valores', 'Pagamento antecipado'].includes(sc.textContent.trim())) { sc.style.display = 'none'; if (sc.nextElementSibling?.classList.contains('grade-campos')) sc.nextElementSibling.style.display = 'none'; } });
+    }
     if (editavel && podeEd) {
       m.querySelector('#addItem').onclick = () => { m.querySelector('#itens tbody').insertAdjacentHTML('beforeend', linhaProduto({ data_entrega_prevista: m.querySelector('#f_data_entrega_prevista')?.value })); };
       m.querySelector('#addConj')?.addEventListener('click', () => abrirConjunto());
