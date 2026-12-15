@@ -39,6 +39,7 @@ const tempoReal = (() => {
     quarentena_pagar: ['titulos_pagar', 'pagamentos', 'categorias_financeiras', 'contas_bancarias'],
     aprovacoes_historico_lista: ['aprovacoes_historico'],
     recados_pessoas: ['usuarios'],
+    recados_quadro_pessoas: ['usuarios', 'permissoes', 'permissoes_usuario'],
     compra_conjunto: ['pedidos_compra', 'pedidos_compra_itens', 'produto_arquivos', 'produto_estrutura', 'produtos'],
     desenhos_vigentes: ['produto_arquivos', 'produtos'],
     intake_familias: ['produtos'],
