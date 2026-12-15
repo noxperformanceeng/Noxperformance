@@ -3,7 +3,9 @@
 //   POST ?acao=enviar&origem_id=..&nome=..&pasta=..  (corpo = o arquivo)  → grava e registra em documentos_contabeis
 //   GET  ?acao=existentes                                                  → ids já recebidos (para não repetir)
 //   GET  ?acao=baixar&id=..                                                → devolve o arquivo
+//   POST ?acao=anexar&doc=..&titulo=..&categoria=boleto|nota               → anexa o documento ao título do contas a pagar
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { chaveServidor } from '../_shared/chaves.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -13,7 +15,7 @@ const cors = {
 const json = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
-const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+const db = createClient(Deno.env.get('SUPABASE_URL')!, chaveServidor(), { auth: { persistSession: false } });
 
 async function chaveOk(req: Request) {
   const { data } = await db.from('integracao_config').select('valor').eq('chave', 'onvio_chave').maybeSingle();
@@ -54,6 +56,29 @@ Deno.serve(async (req) => {
     const { data, error } = await db.storage.from('contabil').download(r.caminho);
     if (error || !data) return json({ erro: error?.message || 'falhou' }, 500);
     return new Response(data, { headers: { ...cors, 'Content-Type': data.type || 'application/octet-stream' } });
+  }
+
+  // anexa um documento já recebido (guia, extrato) a um título do contas a pagar, sem repetir
+  if (acao === 'anexar') {
+    const docId = Number(u.searchParams.get('doc')), tituloId = Number(u.searchParams.get('titulo'));
+    const categoria = u.searchParams.get('categoria') === 'nota' ? 'nota' : 'boleto';
+    const { data: d } = await db.from('documentos_contabeis').select('caminho, nome_padrao, nome_original, tamanho').eq('id', docId).maybeSingle();
+    const { data: t } = await db.from('titulos_pagar').select('id, empresa_id').eq('id', tituloId).maybeSingle();
+    if (!d || !t) return json({ erro: 'documento ou título não achado' }, 404);
+    const nome = d.nome_padrao || d.nome_original;
+    const { data: ja } = await db.from('titulos_anexos').select('id').eq('tipo', 'pagar').eq('titulo_id', t.id).eq('nome', nome).limit(1);
+    if (ja?.length) return json({ ok: true, id: ja[0].id, ja_existia: true });
+    const { data: arq, error: e1 } = await db.storage.from('contabil').download(d.caminho);
+    if (e1 || !arq) return json({ erro: e1?.message || 'falhou' }, 500);
+    const caminho = `pagar/${t.empresa_id}/${t.id}/${Date.now()}_${nome.replace(/[^\w.-]+/g, '_')}`;
+    const mime = arq.type || 'application/pdf';
+    const up = await db.storage.from('financeiro').upload(caminho, arq, { contentType: mime });
+    if (up.error) return json({ erro: up.error.message }, 500);
+    const { data, error } = await db.from('titulos_anexos').insert({
+      tipo: 'pagar', titulo_id: t.id, categoria, nome, caminho, mime, tamanho: d.tamanho ?? arq.size,
+    }).select('id').single();
+    if (error) { await db.storage.from('financeiro').remove([caminho]); return json({ erro: error.message }, 500); }
+    return json({ ok: true, id: data.id, caminho });
   }
 
   return json({ erro: 'ação desconhecida' }, 400);
