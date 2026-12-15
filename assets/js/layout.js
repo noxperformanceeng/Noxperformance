@@ -7,7 +7,7 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202612150257';
+const VERSAO_TELAS = '202612150454';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
@@ -35,7 +35,7 @@ const MENU = [
     { id: 'marketplaces',  nome: 'Anúncios × produtos', arquivo: 'pages/comercial/anuncios.html', desc: 'Qual anúncio é qual produto' },
     { id: 'canais_venda',  nome: 'Canais de venda', arquivo: 'pages/cadastros/canais-venda.html', desc: 'Contas do Mercado Livre, Shopee e outros' },
     { id: 'canais_venda',  nome: 'Tarifas de marketplace', arquivo: 'pages/cadastros/tarifas-marketplace.html', desc: 'Comissões e fretes por canal' },
-    { id: 'ind_marketing', nome: 'Indicadores de marketing', arquivo: null, desc: 'Resultado das campanhas' }
+    { id: 'ind_marketing', nome: 'Indicadores de marketing', arquivo: 'pages/indicadores/marketing.html', exige: 'painel_ml', desc: 'ADS do Mercado Livre e da Shopee e leads, mês a mês' }
   ]},
   { grupo: 'Compras', slug: 'compras', icone: 'compras', itens: [
     { id: 'solicitacoes_compra', nome: 'Solicitações de compra', arquivo: 'pages/compras/solicitacoes.html', desc: 'Pedidos da equipe para comprar' },

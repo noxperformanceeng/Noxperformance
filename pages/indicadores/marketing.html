@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Indicadores de marketing · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612150454">
+<style>
+  .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+  @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .periodo { font-size: 12.5px; color: var(--texto-suave); margin: -4px 0 10px; }
+  .bloco { margin: 0 0 16px; } .bloco h2 { font-size: 15px; margin: 0 0 6px; } .bloco td, .bloco th { padding: 7px 10px; font-size: 13px; }
+  .bloco th.num { text-align: right; } #fMes { width: auto; }
+  .bloco .tabela-rolagem { max-height: none; }
+  tr.total td { font-weight: 700; border-top: 2px solid var(--linha); } tr.sel td { background: var(--fundo); }
+  .obs-bloco { font-size: 12.5px; color: var(--texto-suave); margin: 6px 0 0; }
+  .bom { color: #2e9e55; font-weight: 600; } .medio { color: #b8860b; font-weight: 600; } .ruim { color: #d93025; font-weight: 600; }
+  .var { font-weight: 600; font-size: 12px; } .var.pos { color: var(--ok); } .var.neg { color: var(--erro); }
+</style>
+</head>
+<body data-modulo="ind_marketing" data-titulo="Indicadores de marketing">
+<main id="conteudo">
+  <div class="cab-tela"><div><h1>Indicadores de marketing</h1>
+    <p class="sub">Quanto foi gasto em ADS no Mercado Livre e na Shopee, quanto voltou em venda e quantos leads chegaram pelo WhatsApp e Instagram. Aqui só se olha: nada é mudado nas campanhas.</p></div>
+  </div>
+  <div class="barra-ferr"><div></div><div class="ferr"><select id="fMes" title="Mês"></select><span id="rel"></span></div></div>
+  <div id="periodo"></div>
+  <div id="kpis" class="kpis"></div>
+  <div id="corpo"><div class="vazio">Carregando…</div></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/js/supabase.js?v=202612150454"></script>
+<script src="../../assets/js/ui.js?v=202612150454"></script>
+<script src="../../assets/js/auth.js?v=202612150454"></script>
+<script src="../../assets/js/layout.js?v=202612150454"></script>
+<script>
+/* =====================================================================
+   Indicadores de marketing (só leitura). Não tem tabela própria, junta o que as outras telas já leem:
+   · ml_anuncio_semana: ADS e vendas do Mercado Livre, por semana (segunda a domingo)
+   · painel_shopee(de, até): ADS e vendas da Shopee, por dia
+   · crm_leads: leads do WhatsApp, Instagram etc.
+   O ML só entrega semana fechada. Por isso o mês aqui é feito de semanas inteiras, e a semana conta no mês da
+   sua quinta-feira (mesma regra do Painel do Mercado Livre); Shopee e leads usam os mesmos dias.
+   ===================================================================== */
+const $ = s => document.querySelector(s);
+const R$ = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+const R$2 = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const N = (v, d = 0) => Number(v || 0).toLocaleString('pt-BR', { maximumFractionDigits: d });
+const n1 = v => v == null ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const pct = (v, d = 1) => v == null || !isFinite(v) ? '—' : (v * 100).toLocaleString('pt-BR', { maximumFractionDigits: d }) + '%';
+const dm = iso => iso.slice(8, 10) + '/' + iso.slice(5, 7);
+const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const hoje = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+const segunda = d => somaDias(d, -((new Date(d + 'T12:00:00Z').getUTCDay() + 6) % 7));
+const mesDa = s => somaDias(s, 3).slice(0, 7);          // mês da semana = mês da quinta-feira dela
+const MESES_N = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const nomeMes = m => `${MESES_N[Number(m.slice(5)) - 1]} de ${m.slice(0, 4)}`, mes3 = m => `${MESES_N[Number(m.slice(5)) - 1].slice(0, 3)}/${m.slice(2, 4)}`;
+const CANAL_LEAD = { whatsapp: 'WhatsApp', instagram: 'Instagram', telefone: 'Telefone', mercado_livre: 'Mercado Livre', shopee: 'Shopee', site: 'Site', loja: 'Loja / balcão', indicacao: 'Indicação', outro: 'Outro' };
+const ABERTOS = ['novo', 'em_negociacao', 'nao_responde'];   // mesmas etapas do CRM
+
+// Régua do Paulo: ROAS acima de 30 · ACOS ideal < 2%, aceitável até 2,5%, 3% a 5% ajustar, > 5% muito alto
+const roas = x => x.ag ? x.ar / x.ag : null, acos = x => x.ar ? x.ag / x.ar : null;
+const htmlRoas = x => roas(x) == null ? '—' : `<span class="${roas(x) >= 30 ? 'bom' : 'ruim'}">${n1(roas(x))}</span>`;
+const htmlAcos = x => acos(x) == null ? '—' : `<span class="${acos(x) <= .025 ? 'bom' : acos(x) <= .03 ? 'medio' : 'ruim'}">${pct(acos(x))}</span>`;
+function situacao(x) {
+  if (!x.ag) return ['Sem ADS', 'neutro'];
+  if (!x.ar) return ['Gastou sem vender', 'erro'];
+  const a = acos(x);
+  return a < .02 ? ['Ideal', 'ok'] : a <= .025 ? ['Aceitável', 'ok'] : a < .03 ? ['Atenção', 'alerta'] : a <= .05 ? ['Ajustar ROAS/orçamento', 'alerta'] : ['Muito alto', 'erro'];
+}
+// bom: 1 = subir é bom, -1 = subir é ruim, 0 = sem cor
+function variacao(a, b, bom = 1) { if (!b || a == null) return ''; const v = (a - b) / b, c = !bom || Math.abs(v) < .005 ? '' : (v > 0) === (bom > 0) ? ' pos' : ' neg';
+  return `<span class="var${c}">${v >= 0 ? '▲' : '▼'} ${pct(Math.abs(v), 0)}</span>`; }
+
+let CANAIS = [], MESES = [], MES = new Map();
+const novoMes = m => ({ m, sems: new Set(), canais: new Map(), leads: new Map() });
+const somar = (o, k, x) => { const t = o.get(k) || o.set(k, { v: 0, ag: 0, ar: 0, cl: 0 }).get(k); for (const c in x) t[c] += Number(x[c] || 0); };
+
+async function carregar() {
+  try {
+    // começa na primeira semana com ADS lido (o ML só devolve 90 dias para trás); no máximo os últimos 13 meses
+    const ini = await db.from('ml_anuncio_semana').select('semana').gt('ads_custo', 0).gte('semana', somaDias(segunda(hoje()), -7 * 56)).order('semana').limit(1);
+    if (ini.error) throw ini.error;
+    const de = ini.data?.[0]?.semana || somaDias(segunda(hoje()), -7 * 12), ate = hoje();
+    const [cs, ml, sh, leads] = await Promise.all([
+      db.from('canais_venda').select('id, nome, plataforma').order('id'),
+      buscarTodos(() => db.from('ml_anuncio_semana').select('canal_id, semana, vendas_valor, ads_custo, ads_receita, ads_cliques').gte('semana', de)
+        .or('ads_custo.gt.0,vendas_valor.gt.0').order('semana').order('item_id')),
+      db.rpc('painel_shopee', { p_de: de, p_ate: ate }),
+      buscarTodos(() => db.from('crm_leads').select('id, data_contato, canal, etapa').gte('data_contato', de).lte('data_contato', ate).order('id'))]);
+    if (cs.error) throw cs.error; if (sh.error) throw sh.error;
+    const shopee = (cs.data || []).find(c => c.plataforma === 'shopee')?.id;
+    MES = new Map();
+    for (let s = de; s <= ate; s = somaDias(s, 7)) { const m = mesDa(s); (MES.get(m) || MES.set(m, novoMes(m)).get(m)).sems.add(s); }
+    const doDia = d => MES.get(mesDa(segunda(d)));
+    for (const x of ml) { const m = MES.get(mesDa(x.semana)); if (m) somar(m.canais, x.canal_id, { v: x.vendas_valor, ag: x.ads_custo, ar: x.ads_receita, cl: x.ads_cliques }); }
+    for (const x of sh.data?.ads || []) { const m = doDia(x.dia); if (m) somar(m.canais, shopee, { ag: x.gasto, ar: x.vendas, cl: x.cliques }); }
+    for (const x of sh.data?.dias || []) { const m = doDia(x.dia); if (m) somar(m.canais, shopee, { v: x.vendas }); }
+    for (const x of leads) { const m = doDia(x.data_contato); if (!m) continue;
+      const t = m.leads.get(x.canal) || m.leads.set(x.canal, { n: 0, vend: 0, ab: 0, perd: 0 }).get(x.canal);
+      t.n++; x.etapa === 'venda_concluida' ? t.vend++ : ABERTOS.includes(x.etapa) ? t.ab++ : t.perd++; }
+    CANAIS = (cs.data || []).filter(c => [...MES.values()].some(m => m.canais.has(c.id)));
+    MESES = [...MES.keys()].sort().reverse();
+    const f = $('#fMes'), sel = f.value;
+    f.innerHTML = MESES.map((m, i) => `<option value="${m}">${nomeMes(m)}${i === 0 ? ' (em andamento)' : ''}</option>`).join('');
+    if (MESES.includes(sel)) f.value = sel;
+    desenhar();
+  } catch (e) { $('#corpo').innerHTML = `<div class="vazio">Não carregou: ${esc(e.message || String(e))}</div>`; }
+}
+
+const junta = (xs, ks) => xs.reduce((t, x) => { ks.forEach(k => t[k] += x[k]); return t; }, Object.fromEntries(ks.map(k => [k, 0])));
+const totCanais = m => junta([...m.canais.values()], ['v', 'ag', 'ar', 'cl']), totLeads = m => junta([...m.leads.values()], ['n', 'vend', 'ab', 'perd']);
+// dias já completos do mês (o mês em andamento conta até ontem), para comparar a média por dia
+function datas(m) { const s = [...m.sems].sort(), de = s[0], fim = somaDias(s.at(-1), 6), ontem = somaDias(hoje(), -1), and = fim >= hoje(), ate = and ? (ontem < de ? de : ontem) : fim;
+  return { de, fim, and, dias: Math.round((Date.parse(ate) - Date.parse(de)) / 864e5) + 1 }; }
+const canalVazio = { v: 0, ag: 0, ar: 0, cl: 0 };
+
+function desenhar() {
+  const m = MES.get($('#fMes').value); if (!m) { $('#corpo').innerHTML = '<div class="vazio">Sem números ainda.</div>'; return; }
+  const ant = MES.get(MESES[MESES.indexOf(m.m) + 1]), d = datas(m), da = ant && datas(ant);
+  const t = totCanais(m), l = totLeads(m), ta = ant ? totCanais(ant) : canalVazio, la = ant ? totLeads(ant) : { n: 0, vend: 0 };
+  const pd = (a, b, bom) => ant ? `${variacao(a / d.dias, b / da.dias, bom)} por dia vs ${mes3(ant.m)}` : 'primeiro mês com ADS lido';
+  const k = (tit, valor, ctx) => `<div class="kpi"><div class="kpi-tit">${tit}</div><div class="kpi-valor">${valor}</div><div class="kpi-ctx">${ctx}</div></div>`;
+  $('#periodo').innerHTML = `<p class="periodo">${nomeMes(m.m)[0].toUpperCase() + nomeMes(m.m).slice(1)}: ${m.sems.size} semana${m.sems.size > 1 ? 's' : ''}, de ${dm(d.de)} a ${dm(d.fim)}${d.and ? ' (em andamento)' : ''}. ${
+    ant ? `Gasto, venda e leads são comparados pela média por dia, porque alguns meses têm 4 semanas e outros, 5.` : 'O Mercado Livre não devolve ADS de antes desta data.'}</p>`;
+  $('#kpis').innerHTML = [
+    k('Gasto em ADS', R$(t.ag), pd(t.ag, ta.ag, 0)),
+    k('Venda pelo ADS', R$(t.ar), pd(t.ar, ta.ar)),
+    k('ROAS geral', htmlRoas(t), `meta: acima de 30${ant ? ` · ${mes3(ant.m)}: ${n1(roas(ta))}` : ''}`),
+    k('ACOS geral', htmlAcos(t), `ideal abaixo de 2%, até 2,5%${ant ? ` · ${mes3(ant.m)}: ${pct(acos(ta))}` : ''}`),
+    k('Peso do ADS nas vendas', pct(t.v ? t.ar / t.v : null, 0), `${R$(t.ar)} de ${R$(t.v)} nos marketplaces`),
+    k('Custo por clique', t.cl ? R$2(t.ag / t.cl) : '—', `${N(t.cl)} cliques${ant && ta.cl ? ` · ${mes3(ant.m)}: ${R$2(ta.ag / ta.cl)}` : ''}`),
+    k('Leads recebidos', N(l.n), pd(l.n, la.n)),
+    k('Leads que compraram', N(l.vend), `${pct(l.n ? l.vend / l.n : null)} dos leads${ant && la.n ? ` · ${mes3(ant.m)}: ${pct(la.vend / la.n)}` : ''}`),
+  ].join('');
+
+  const linha = (nome, x, a, cls = '') => { const [s, c] = situacao(x); return `<tr class="${cls}"><td>${esc(nome)}</td><td class="num nw">${R$2(x.ag)}</td><td class="num nw">${R$2(x.ar)}</td>
+    <td class="num">${htmlRoas(x)}</td><td class="num">${a && roas(a) != null ? n1(roas(a)) : '—'}</td><td class="num">${htmlAcos(x)}</td><td class="num">${N(x.cl)}</td><td class="num nw">${x.cl ? R$2(x.ag / x.cl) : '—'}</td>
+    <td class="num">${pct(x.v ? x.ar / x.v : null, 0)}</td><td><span class="tg ${c}">${s}</span></td></tr>`; };
+  const leads = [...m.leads].sort((a, b) => b[1].n - a[1].n);
+  const hist = [...MESES].reverse().map(x => MES.get(x));
+  $('#corpo').innerHTML = `
+    <div class="cartao bloco"><h2>ADS por canal</h2><div class="tabela-rolagem"><table><thead><tr><th>Canal</th><th class="num">Gasto</th><th class="num">Venda pelo ADS</th><th class="num">ROAS</th><th class="num">ROAS ${ant ? mes3(ant.m) : 'anterior'}</th>
+      <th class="num">ACOS</th><th class="num">Cliques</th><th class="num">Custo por clique</th><th class="num">Peso nas vendas</th><th>Situação</th></tr></thead><tbody>
+      ${CANAIS.map(c => linha(c.nome, m.canais.get(c.id) || canalVazio, ant?.canais.get(c.id))).join('')}${linha('Total', t, ant && ta, 'total')}</tbody></table></div>
+      <p class="obs-bloco">ROAS = venda pelo ADS ÷ gasto. ACOS = gasto ÷ venda pelo ADS: ideal abaixo de 2%, aceitável até 2,5%, de 3% a 5% ajustar ROAS ou orçamento, acima de 5% muito alto. Campanha por campanha: Painel do Mercado Livre › Campanhas de ADS.</p></div>
+    <div class="cartao bloco"><h2>Mês a mês</h2><div class="tabela-rolagem"><table><thead><tr><th>Mês</th><th class="num">Gasto</th><th class="num">Venda pelo ADS</th><th class="num">ROAS geral</th><th class="num">ACOS</th>
+      ${CANAIS.map(c => `<th class="num">ROAS ${esc(c.nome)}</th>`).join('')}<th class="num">Leads</th><th class="num">Compraram</th></tr></thead><tbody>
+      ${hist.map(h => { const x = totCanais(h), y = totLeads(h); return `<tr class="${h === m ? 'sel' : ''}"><td class="nw">${mes3(h.m)}${datas(h).and ? ' (em andamento)' : ''}</td><td class="num nw">${R$(x.ag)}</td><td class="num nw">${R$(x.ar)}</td><td class="num">${htmlRoas(x)}</td><td class="num">${htmlAcos(x)}</td>
+        ${CANAIS.map(c => `<td class="num">${htmlRoas(h.canais.get(c.id) || canalVazio)}</td>`).join('')}<td class="num">${N(y.n)}</td><td class="num">${N(y.vend)}</td></tr>`; }).join('')}</tbody></table></div></div>
+    <div class="cartao bloco"><h2>Leads por canal</h2><div class="tabela-rolagem"><table><thead><tr><th>Canal</th><th class="num">Leads</th><th class="num">Compraram</th><th class="num">Conversão</th><th class="num">Em aberto</th><th class="num">Não fecharam</th></tr></thead><tbody>
+      ${leads.map(([c, x]) => `<tr><td>${esc(CANAL_LEAD[c] || c || 'Sem canal')}</td><td class="num">${N(x.n)}</td><td class="num">${N(x.vend)}</td><td class="num">${pct(x.vend / x.n)}</td><td class="num">${N(x.ab)}</td><td class="num">${N(x.perd)}</td></tr>`).join('')
+        || '<tr><td colspan="6" class="vazio">Nenhum lead neste mês.</td></tr>'}</tbody></table></div>
+      <p class="obs-bloco">Vem do CRM, pela data do primeiro contato. O canal é por onde a pessoa chamou; ainda não dá para saber qual anúncio trouxe ela. Anúncio pago no Instagram, Facebook e Google não entra nesta tela.</p></div>`;
+}
+
+function relatorio() {
+  const m = MES.get($('#fMes').value), n2 = v => v == null ? '' : Math.round(v * 100) / 100;
+  const l = (mes, nome, x) => [mes3(mes), nome, n2(x.ag), n2(x.ar), n2(roas(x)), acos(x) == null ? '' : pct(acos(x)), x.cl, n2(x.v)];
+  return { titulo: 'Indicadores de marketing' + (m ? ' · ' + nomeMes(m.m) : ''), arquivo: 'indicadores_marketing', colunas: ['Mês', 'Canal', 'Gasto ADS', 'Venda pelo ADS', 'ROAS', 'ACOS', 'Cliques', 'Vendas do canal'],
+    linhas: m ? [...CANAIS.map(c => l(m.m, c.nome, m.canais.get(c.id) || canalVazio)), l(m.m, 'Total', totCanais(m))] : [] };
+}
+
+(async () => {
+  const ctx = await iniciarTela(); if (!ctx) return;
+  // os números vêm de telas que mostram faturamento: sem elas, a tela ficaria pela metade
+  if (!ctx.pode('painel_ml') || !ctx.pode('painel_shopee') || !ctx.pode('crm')) { $('#corpo').innerHTML = '<div class="vazio">Esta tela precisa também do acesso ao Painel do Mercado Livre, ao Painel da Shopee e ao CRM. Fale com o administrador.</div>'; return; }
+  botoesRelatorio('rel', relatorio);
+  $('#fMes').onchange = desenhar;
+  await carregar();
+})();
+</script>
+</body>
+</html>
