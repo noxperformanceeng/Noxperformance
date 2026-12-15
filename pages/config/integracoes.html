@@ -80,9 +80,7 @@ async function carregar() {
       </tbody></table>
       ${podeEditar ? `<div class="acoes-integ">${Object.entries(RECURSOS).map(([k, n]) => `<button class="btn fino" type="button" data-ler="${s}|${k}">Ler ${n.toLowerCase()}</button>`).join('')}</div>` : ''}</div>`;
   });
-  html += `<div class="cartao"><h3>Mercado Pago <span class="selo">Extrato</span></h3>
-    <p class="sub">Extrato das contas Mercado Pago 30 e 37 para a conciliação. Enquanto a leitura automática não estiver ligada, use Importar extrato na tela Extratos e conciliação.</p>
-    <div class="acoes-integ"><a class="btn fino" href="${RAIZ}pages/financeiro/conciliacao.html">Abrir conciliação</a></div></div>`;
+  html += await cartaoMercadoPago(data.ml);
   html += await cartaoItau();
   html += await cartaoRhid();
   // Certificado digital A1 por empresa (SEFAZ: notas emitidas contra a NOX)
@@ -123,6 +121,39 @@ async function carregar() {
   }).join('') : '<tr><td colspan="11" class="vazio">Nenhuma leitura ainda.</td></tr>';
 
   clearTimeout(timer); if (rodando) timer = setTimeout(carregar, 8000);
+}
+
+/* ---------- Mercado Pago · extrato automático ----------
+   Todo dia às 6h10 o sistema pede ao Mercado Pago o relatório até o dia anterior e grava por volta das 7h35 (função
+   mp-extrato, com a mesma autorização da conta do Mercado Livre). A situação sai do próprio extrato já gravado. */
+async function cartaoMercadoPago(ml) {
+  const dia = d => d.split('-').reverse().join('/');
+  const de = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  const ext = (...a) => db.from('extrato_lancamentos').select(...a);
+  const [{ data: contas, error: e1 }, { data: canais, error: e2 }] = await Promise.all([
+    db.from('contas_bancarias').select('id, descricao, empresa_id').eq('tipo', 'pagamentos').eq('situacao', 'ativo').order('descricao'),
+    db.from('canais_venda').select('conta_bancaria_id, id_externo').eq('plataforma', 'mercado_livre')]);
+  const linhas = await Promise.all((contas || []).map(async c => {
+    const canal = (canais || []).find(x => x.conta_bancaria_id === c.id), m = (ml || []).find(x => String(x.ml_user_id) === String(canal?.id_externo));
+    const [u, p] = await Promise.all([ext('criado_em').eq('conta_bancaria_id', c.id).order('criado_em', { ascending: false }).limit(1),
+      ext('id', { count: 'exact', head: true }).eq('conta_bancaria_id', c.id).eq('conciliacao', 'pendente').gte('data', de(45))]);
+    const ultimo = u.data?.[0]?.criado_em;
+    // linhas que entraram na última leitura (a gravação leva segundos; 10 min de folga)
+    const l = ultimo ? await ext('data', { count: 'exact' }).eq('conta_bancaria_id', c.id).gte('criado_em', new Date(Date.parse(ultimo) - 6e5).toISOString()).order('data', { ascending: false }).limit(1) : {};
+    const erro = u.error || p.error || l.error, dias = ultimo ? Math.floor((Date.now() - Date.parse(ultimo)) / 864e5) : null;
+    const selo = erro ? '<span class="selo">Sem informação</span>' : m && m.situacao !== 'ativo' ? '<span class="selo erro">Conta desconectada</span>'
+      : !ultimo ? '<span class="selo erro">Sem extrato</span>' : dias >= 3 ? `<span class="selo erro">Sem extrato novo há ${dias} dias</span>` : '<span class="selo ok">Ativo</span>';
+    return `<tr><td><b>${esc(nomeEmp(c.empresa_id))}</b></td><td class="n">${selo}</td></tr>
+      ${erro ? `<tr><td colspan="2" style="color:var(--erro)">${esc(erro.message || 'Não consegui ler o extrato')}</td></tr>` : `
+      <tr><td>Último extrato recebido</td><td class="n">${ultimo ? dataHoraBR(ultimo) : '—'}</td></tr>
+      ${l.data?.length ? `<tr><td>Resultado</td><td class="n">${l.count} linha(s) nova(s), movimento até ${dia(l.data[0].data)}</td></tr>` : ''}
+      <tr><td>A conciliar (últimos 45 dias)</td><td class="n">${p.count ?? 0} linha(s)</td></tr>`}
+      ${m?.ultimo_erro ? `<tr><td colspan="2" style="color:var(--erro)">${esc(m.ultimo_erro)}</td></tr>` : ''}`;
+  }));
+  return `<div class="cartao"><h3>Mercado Pago · extrato automático <span class="selo">API</span></h3>
+    <p class="sub">Extrato das contas Mercado Pago 30 e 37 para a conciliação. Chega sozinho uma vez por dia, por volta das 7h35 (horário de Brasília), com o movimento até o dia anterior. Não precisa importar arquivo.</p>
+    ${e1 || e2 ? `<p style="color:var(--erro)">${esc((e1 || e2).message)}</p>` : `<table>${linhas.join('') || '<tr><td>Sem acesso às contas do Mercado Pago.</td></tr>'}</table>`}
+    <div class="acoes-integ"><a class="btn fino" href="${RAIZ}pages/financeiro/conciliacao.html">Abrir conciliação</a></div></div>`;
 }
 
 /* ---------- Itaú · extrato automático pela API · SQL 244 ----------
