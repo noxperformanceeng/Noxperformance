@@ -6,7 +6,7 @@
 <title>Perguntas do Mercado Livre · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612150248">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612150255">
 <style>
   .pq { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; padding: 12px 14px; margin-bottom: 10px; }
   /* nada pode alargar o cartão: texto longo, link e respostas parecidas quebram a linha dentro dele */
@@ -32,9 +32,10 @@
   .pq .ind { position: relative; }
   .pq .ind input { width: 280px; padding: 5px 8px; font-size: 12.5px; }
   .pq .ind .res { position: absolute; z-index: 20; top: 100%; left: 0; width: 520px; max-width: 80vw; background: #fff; border: 1px solid var(--borda);
-    border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.12); max-height: 320px; overflow: auto; }
+    border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.12); max-height: 420px; overflow: auto; overscroll-behavior: contain; }
   .pq .ind .res div { display: flex; gap: 8px; align-items: center; padding: 6px 8px; cursor: pointer; font-size: 12.5px; border-bottom: 1px solid var(--fundo); }
   .pq .ind .res div:hover { background: var(--fundo); } .pq .ind .res img { width: 34px; height: 34px; object-fit: contain; }
+  .pq .ind .res .tot, .pq .ind .res .tot:hover { position: sticky; top: 0; z-index: 1; cursor: default; background: #fff; color: var(--texto-suave); font-size: 11.5px; }
   .pq .ind .res small { color: var(--texto-suave); display: block; }
   .pq .estado { font-size: 12.5px; margin-top: 6px; } .pq .estado.erro { color: var(--erro); } .pq .estado.ok { color: var(--ok); }
   .pq .ia { font-size: 12.5px; margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--texto-suave); }
@@ -77,10 +78,10 @@
   <div id="lista"><div class="cartao vazio">Carregando…</div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612150248"></script>
-<script src="../../assets/js/ui.js?v=202612150248"></script>
-<script src="../../assets/js/auth.js?v=202612150248"></script>
-<script src="../../assets/js/layout.js?v=202612150248"></script>
+<script src="../../assets/js/supabase.js?v=202612150255"></script>
+<script src="../../assets/js/ui.js?v=202612150255"></script>
+<script src="../../assets/js/auth.js?v=202612150255"></script>
+<script src="../../assets/js/layout.js?v=202612150255"></script>
 <script>
 /* =====================================================================
    Perguntas do Mercado Livre
@@ -115,7 +116,7 @@ function saudacao() { const h = new Date().getHours(); return (h < 12 ? 'Ótimo 
 async function carregar() {
   const [p, it, c, u] = await Promise.all([
     buscarTodos(() => db.from('ml_perguntas').select('*').order('criada_em', { ascending: false })),
-    buscarTodos(() => db.from('ml_itens').select('item_id, canal_id, titulo, link, foto, preco, situacao')),
+    buscarTodos(() => db.from('ml_itens').select('item_id, canal_id, titulo, link, foto, preco, situacao').order('item_id')),
     db.from('canais_venda').select('id, nome, plataforma').order('nome'),
     db.from('usuarios').select('id, nome'),
     db.rpc('ml_status').then(r => r, () => ({ data: [] })),
@@ -322,10 +323,10 @@ function ligarCartoes() {
     inp.oninput = () => {
       const w = [...palavras(inp.value)]; if (!w.length) { res.hidden = true; return; }
       const achados = [...ITENS.values()].filter(i => i.situacao === 'active' && i.link && w.every(p => semAc(`${i.titulo} ${i.item_id}`).includes(p)))
-        .sort((a, b) => (!!FULL.get(b.item_id) - !!FULL.get(a.item_id)) || ((b.canal_id === q.canal_id) - (a.canal_id === q.canal_id))).slice(0, 10);
-      res.innerHTML = achados.length ? achados.map(i => `<div data-it="${esc(i.item_id)}">${i.foto ? `<img src="${esc(i.foto)}" alt="">` : ''}<span>${esc(i.titulo)}${seloFull(i.item_id)}<small>${esc(i.item_id)} · ${esc(canalNome(i.canal_id))}${i.preco ? ' · ' + Number(i.preco).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : ''}</small></span></div>`).join('')
+        .sort((a, b) => (!!FULL.get(b.item_id) - !!FULL.get(a.item_id)) || ((b.canal_id === q.canal_id) - (a.canal_id === q.canal_id)) || String(a.titulo).localeCompare(b.titulo, 'pt-BR'));
+      res.innerHTML = achados.length ? `<div class="tot">${achados.length === 1 ? '1 anúncio ativo' : achados.length + ' anúncios ativos'}${achados.length > 10 ? ': role a lista ou digite mais palavras (motor, ano, filtro…)' : ''}</div>` + achados.map(i => `<div data-it="${esc(i.item_id)}">${i.foto ? `<img src="${esc(i.foto)}" alt="" loading="lazy">` : ''}<span>${esc(i.titulo)}${seloFull(i.item_id)}<small>${esc(i.item_id)} · ${esc(canalNome(i.canal_id))}${i.preco ? ' · ' + Number(i.preco).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : ''}</small></span></div>`).join('')
         : '<div><span>Nenhum anúncio ativo com essas palavras</span></div>';
-      res.hidden = false;
+      res.hidden = false; res.scrollTop = 0;
       res.querySelectorAll('[data-it]').forEach(d => d.onmousedown = e => {
         e.preventDefault();
         const i = ITENS.get(d.dataset.it), t = inp.closest('.pq').querySelector('textarea'), id = inp.dataset.ind;
@@ -336,6 +337,7 @@ function ligarCartoes() {
         RASC[id] = t.value; inp.value = ''; res.hidden = true; desenhar();
       });
     };
+    res.onmousedown = e => e.preventDefault();   // clicar na barra de rolagem não fecha a lista
     inp.onblur = () => setTimeout(() => res.hidden = true, 150);
   });
   $('#lista').querySelectorAll('[data-enviar]').forEach(b => b.onclick = async () => {
