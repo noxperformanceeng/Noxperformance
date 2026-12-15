@@ -23,7 +23,7 @@
 <body data-modulo="integracoes" data-titulo="Integrações">
 <main id="conteudo">
   <div class="cab-tela"><div><h1>Integrações</h1>
-    <p class="sub">Ligações do sistema com Mercado Livre, Tiny, Mercado Pago, Itaú, relógio de ponto (RHiD) e SEFAZ (certificado digital), por empresa. Tudo que vem de fora entra primeiro numa área de conferência e só depois vira título ou pedido, conferido com o extrato.</p></div>
+    <p class="sub">Ligações do sistema com Mercado Livre, Tiny, Mercado Pago, Itaú, Inter, relógio de ponto (RHiD) e SEFAZ (certificado digital), por empresa. Tudo que vem de fora entra primeiro numa área de conferência e só depois vira título ou pedido, conferido com o extrato.</p></div>
     <button class="btn" id="btnAtualizar" type="button">Atualizar</button></div>
   <div class="integ" id="cartoes"><div class="cartao vazio">Carregando…</div></div>
   <h2>Leituras recentes</h2>
@@ -82,6 +82,7 @@ async function carregar() {
   });
   html += await cartaoMercadoPago(data.ml);
   html += await cartaoItau();
+  html += await cartaoInter();
   html += await cartaoRhid();
   // Certificado digital A1 por empresa (SEFAZ: notas emitidas contra a NOX)
   const [{ data: certs }, { data: ctl }] = await Promise.all([db.from('sefaz_certificados').select('*'), db.from('sefaz_dfe_controle').select('*')]);
@@ -103,6 +104,8 @@ async function carregar() {
   ligarMeta();
   document.getElementById('itauAtivar')?.addEventListener('click', ativarItau);
   document.getElementById('itauBuscar')?.addEventListener('click', buscarItau);
+  document.getElementById('interAtivar')?.addEventListener('click', ativarInter);
+  document.getElementById('interBuscar')?.addEventListener('click', buscarInter);
   document.getElementById('rhidAtivar')?.addEventListener('click', ativarRhid);
   document.getElementById('rhidBuscar')?.addEventListener('click', buscarRhid);
   document.querySelectorAll('[data-cert]').forEach(b => b.onclick = () => enviarCertificado(Number(b.dataset.cert)));
@@ -212,6 +215,83 @@ function ativarItau() {
 async function buscarItau() {
   const b = document.getElementById('itauBuscar'); b.disabled = true; b.textContent = 'Buscando…';
   const { data, error } = await db.functions.invoke('itau-extrato', { body: { acao: 'buscar' } });
+  b.disabled = false; b.textContent = 'Buscar extrato agora';
+  if (error || data?.erro) return aviso('Não buscou: ' + (data?.erro || error.message), true);
+  const r = data.empresas || [];
+  aviso(r.map(x => `${nomeEmp(x.empresa)}: ${x.erro ? 'erro — ' + x.erro : x.pulou ? x.pulou : `${x.lidos} lançamento(s), ${x.novos} novo(s)`}`).join(' · ') || 'Nada para buscar', r.some(x => x.erro));
+  carregar();
+}
+
+/* ---------- Inter · extrato automático pela API · SQL 255 ----------
+   No Internet Banking do Inter (Soluções para sua empresa › Nova integração › Saldo e Extrato) o banco entrega Client ID,
+   Client Secret e o .zip com chave e certificado. O administrador envia tudo aqui, por empresa; vai direto para o cofre. */
+async function cartaoInter() {
+  const { data: st, error } = await db.from('inter_api').select('*');
+  if (error) return '';
+  const linhas = empresas.filter(e => sufixo(e.id)).map(e => {
+    const x = (st || []).find(y => y.empresa_id === e.id);
+    const dias = x?.certificado_ate ? Math.floor((Date.parse(x.certificado_ate) - Date.now()) / 864e5) : null;
+    const selo = !x || x.situacao === 'desligado' ? '<span class="selo erro">Não ativado</span>' : x.situacao === 'erro' ? '<span class="selo erro">Erro</span>'
+      : dias != null && dias < 0 ? '<span class="selo erro">Certificado vencido</span>'
+      : dias != null && dias <= 30 ? `<span class="selo erro">Certificado vence em ${dias} dia(s)</span>` : /^Erro/.test(x.ultimo_status || '') ? '<span class="selo erro">Ativo · erro na busca</span>' : '<span class="selo ok">Ativo</span>';
+    return `<tr><td><b>${esc(e.nome)}</b></td><td>${selo}</td></tr>
+      ${x?.certificado_ate ? `<tr><td>Certificado válido até</td><td class="n">${new Date(x.certificado_ate).toLocaleDateString('pt-BR')}</td></tr>` : ''}
+      ${x?.inicio_api ? `<tr><td>Extrato pela API desde</td><td class="n">${x.inicio_api.split('-').reverse().join('/')}</td></tr>` : ''}
+      ${x?.ultimo_status ? `<tr><td colspan="2" style="${/^Erro/.test(x.ultimo_status) ? 'color:var(--erro)' : ''}">${x.ultima_busca ? dataHoraBR(x.ultima_busca) + ' · ' : ''}${esc(x.ultimo_status)}</td></tr>` : ''}`;
+  }).join('');
+  const algumAtivo = (st || []).some(x => x.situacao === 'ativo');
+  return `<div class="cartao"><h3>Inter · extrato automático <span class="selo">API</span></h3>
+    <p class="sub">Extrato das contas Inter 30 e Inter 37 direto do banco, a cada 2 horas (8h35 às 20h35), para a conciliação. Não precisa mais baixar arquivo do Inter.</p>
+    <table>${linhas}</table>
+    <div class="acoes-integ">${ctx.admin ? `<button class="btn fino${algumAtivo ? '' : ' primario'}" type="button" id="interAtivar">Ativar / trocar certificado do Inter…</button>` : ''}
+      ${algumAtivo && ctx.pode('conciliacao', 'editar') ? '<button class="btn fino" type="button" id="interBuscar">Buscar extrato agora</button>' : ''}</div></div>`;
+}
+
+function ativarInter() {
+  const opcoes = empresas.filter(e => sufixo(e.id)).map(e => `<option value="${e.id}">${esc(e.nome)}</option>`).join('');
+  const m = abrirModal(`<h2>Inter · ativar o extrato automático</h2>
+    <p class="sub" style="margin:0 0 8px">No Internet Banking do Inter desta empresa: <b>Soluções para sua empresa › Nova integração</b>, permissão
+      <b>Saldo e Extrato › Consultar extrato e saldo</b>. Depois, em <b>Baixar chave e certificado</b>, o Inter mostra o Client ID e o Client Secret
+      (só uma vez) e baixa um .zip. Preencha abaixo — tudo vai direto para o cofre criptografado e não aparece mais.</p>
+    <div class="grade-campos">
+      <div class="campo l2"><label>Empresa</label><select id="nEmp">${opcoes}</select></div>
+      <div class="campo l2"><label>Client ID</label><input id="nId" autocomplete="off" spellcheck="false"></div>
+      <div class="campo l2"><label>Client Secret</label><input id="nSec" type="password" autocomplete="new-password" spellcheck="false"></div>
+      <div class="campo l2"><label>Arquivo .zip do Inter (ou o .crt e o .key)</label><input type="file" id="nArq" accept=".zip,.crt,.key,.pem" multiple></div>
+    </div>
+    <div id="nRes"></div>
+    <div class="acoes"><button class="btn" id="nX" type="button">Fechar</button><button class="btn primario" id="nOk" type="button">Ativar</button></div>`);
+  m.querySelector('#nX').onclick = () => m.remove();
+  m.querySelector('#nOk').onclick = async () => {
+    const arqs = [...m.querySelector('#nArq').files], id = m.querySelector('#nId').value.trim(), sec = m.querySelector('#nSec').value.trim();
+    if (!id || !sec) return aviso('Preencha o Client ID e o Client Secret', true);
+    if (!arqs.length) return aviso('Escolha o .zip que o Inter baixou', true);
+    if (arqs.some(f => f.size > 100000)) return aviso('Arquivo grande demais para o certificado do Inter', true);
+    const b64 = f => new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = erro; r.readAsDataURL(f); });
+    const corpo = { acao: 'ativar', empresa_id: Number(m.querySelector('#nEmp').value), client_id: id, client_secret: sec };
+    for (const f of arqs) {
+      if (/\.zip$/i.test(f.name)) corpo.zip_b64 = await b64(f);
+      else if (/\.key$/i.test(f.name)) corpo.key_b64 = await b64(f);
+      else corpo.crt_b64 = await b64(f);
+    }
+    const bt = m.querySelector('#nOk'); bt.disabled = true; bt.textContent = 'Conferindo com o Inter…';
+    const { data, error } = await db.functions.invoke('inter-extrato', { body: corpo });
+    m.querySelector('#nSec').value = ''; m.querySelector('#nArq').value = '';
+    let msg = data?.erro; if (!msg && error?.context) { try { msg = (await error.context.json()).erro; } catch { /* segue */ } }
+    bt.disabled = false; bt.textContent = 'Ativar';
+    if (error || msg) return aviso(msg || error?.message || 'Não ativou', true);
+    const b = data.busca || {};
+    m.querySelector('#nRes').innerHTML = `<p><span class="selo ok">Ativado</span> certificado válido até ${new Date(data.certificado_ate).toLocaleDateString('pt-BR')}
+      ${data.conta ? '' : ' · <b>conta Inter desta empresa não encontrada em Contas bancárias</b>'}</p>
+      <p class="sub">${b.erro ? `<span style="color:var(--erro)">Primeira busca: ${esc(b.erro)}</span>` : `Primeira busca: ${b.lidos ?? 0} lançamento(s), ${b.novos ?? 0} novo(s) na conciliação.`}
+      Se a outra empresa também usa o Inter, escolha ela acima e repita.</p>`;
+    m.querySelector('#nId').value = ''; carregar();
+  };
+}
+
+async function buscarInter() {
+  const b = document.getElementById('interBuscar'); b.disabled = true; b.textContent = 'Buscando…';
+  const { data, error } = await db.functions.invoke('inter-extrato', { body: { acao: 'buscar' } });
   b.disabled = false; b.textContent = 'Buscar extrato agora';
   if (error || data?.erro) return aviso('Não buscou: ' + (data?.erro || error.message), true);
   const r = data.empresas || [];
