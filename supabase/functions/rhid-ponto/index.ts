@@ -29,16 +29,19 @@ async function login(email: string, senha: string, dominio?: string | null) {
   if (j.expiredPassword) throw new ErroLogin('a senha do operador venceu no RHiD: defina uma nova lá e cadastre de novo aqui');
   return j.accessToken as string;
 }
+// O RHiD é um serviço WCF: pede JSON explícito; erro vem como página HTML (tira as marcações para ler o motivo)
+const CAB = (tok: string) => ({ Authorization: 'Bearer ' + tok, Accept: 'application/json', 'Content-Type': 'application/json' });
+const textoErro = (t: string) => curto(t.replace(/<!DOCTYPE[^>]*>|<\?xml[^>]*>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' '), 220);
 async function getJson(tok: string, caminho: string) {
-  const r = await fetch(API + caminho, { headers: { Authorization: 'Bearer ' + tok } });
-  if (!r.ok) throw new Error(`RHiD ${caminho}: HTTP ${r.status} ${curto(await r.text(), 150)}`);
+  const r = await fetch(API + caminho, { headers: CAB(tok) });
+  if (!r.ok) throw new Error(`RHiD ${caminho}: HTTP ${r.status} ${textoErro(await r.text())}`);
   return r.json();
 }
 async function baixarAfd(tok: string, caminho: string, idEq: number, de: string, ate: string) {
   const u = `${API}${caminho}?idEquipamento=${idEq}&dataIni=${de}&dataFinal=${ate}&nsrInicial=0&limit=50000`;
-  const r = await fetch(u, { headers: { Authorization: 'Bearer ' + tok } });
+  const r = await fetch(u, { headers: CAB(tok) });
   const t = await r.text();
-  if (!r.ok) throw new Error(`HTTP ${r.status} ${curto(t, 150)}`);
+  if (!r.ok) throw new Error(`HTTP ${r.status} ${textoErro(t)}`);
   return t;
 }
 
@@ -56,8 +59,12 @@ function lerAfd(txt: string) {
 
 // Lista do RHiD com o motivo, se falhar (vai no diagnóstico quando nada é achado)
 async function listar(tok: string, caminho: string) {
-  try { const j = await getJson(tok, caminho + '?start=0&length=1000'); return { records: (j?.records || []) as any[], nota: `${caminho}: ${(j?.records || []).length} de ${j?.totalRecords ?? '?'}` }; }
-  catch (e) { return { records: [] as any[], nota: curto((e as Error).message, 160) }; }
+  let nota = '';
+  for (const q of ['?start=0&length=1000', '']) {               // com e sem paginação
+    try { const j = await getJson(tok, caminho + q); return { records: (j?.records || []) as any[], nota: `${caminho}${q}: ${(j?.records || []).length} de ${j?.totalRecords ?? '?'}` }; }
+    catch (e) { nota += (nota ? ' / ' : '') + curto((e as Error).message, 200); }
+  }
+  return { records: [] as any[], nota };
 }
 // Candidatos a fonte do AFD: cada equipamento (AFD do relógio) e cada empresa como REP-P / coletor (id + 99000000)
 async function descobrirFontes(tok: string) {
@@ -79,12 +86,18 @@ async function descobrirFontes(tok: string) {
 
 async function ativar(email: string, senha: string, dominio: string | null, por: string) {
   const tok = await login(email, senha, dominio);
-  const { achadas, testados, notas } = await descobrirFontes(tok);
-  if (!achadas.length) throw new Error(`o login funcionou, mas nenhum dos ${testados} caminhos de AFD trouxe marcações dos últimos 30 dias. `
-    + `Confira, no operador do RHiD, a aba Empresas (marcar as empresas da NOX). Detalhes: ${curto(notas.join(' | '), 600)}`);
+  // login aceito: guarda já (o sistema tenta achar o arquivo do ponto de novo a cada hora, se agora não achar)
   const { error } = await db.rpc('rhid_cred_guardar', { p_valor: senha });
   if (error) throw new Error('não guardou a senha no cofre: ' + error.message);
   const agora = new Date().toISOString();
+  await db.from('rhid_api').upsert({ id: 1, situacao: 'erro', email, dominio, fontes: null, ativado_em: agora, ativado_por: por,
+    ultimo_status: 'Login aceito; procurando o arquivo do ponto…', atualizado_em: agora });
+  const { achadas, testados, notas } = await descobrirFontes(tok);
+  if (!achadas.length) {
+    const msg = `o login funcionou, mas nenhum dos ${testados} caminhos de AFD trouxe marcações dos últimos 30 dias. Detalhes: ${curto(notas.join(' | '), 600)}`;
+    await db.from('rhid_api').update({ ultimo_status: 'Erro: ' + msg, ultima_busca: agora, atualizado_em: agora }).eq('id', 1);
+    throw new Error(msg);
+  }
   const { error: e2 } = await db.from('rhid_api').upsert({ id: 1, situacao: 'ativo', email, dominio, fontes: achadas, ativado_em: agora, ativado_por: por,
     ultimo_status: 'Ligado: ' + achadas.map(a => a.nome).join(', '), atualizado_em: agora });
   if (e2) throw new Error('não gravou a ligação: ' + e2.message);
@@ -99,6 +112,13 @@ async function buscar() {
     const { data: senha } = await db.rpc('rhid_cred_ler');
     if (!senha) throw new Error('senha do operador não está no cofre: cadastre de novo na tela Integrações');
     const tok = await login(cfg.email, senha as string, cfg.dominio);
+    // ainda sem saber de onde vem o arquivo do ponto: tenta descobrir de novo
+    if (!(cfg.fontes || []).length) {
+      const { achadas, testados, notas } = await descobrirFontes(tok);
+      if (!achadas.length) throw new Error(`nenhum dos ${testados} caminhos de AFD trouxe marcações. ${curto(notas.join(' | '), 500)}`);
+      cfg.fontes = achadas;
+      await db.from('rhid_api').update({ fontes: achadas }).eq('id', 1);
+    }
     // desde 2 dias antes da última marcação do relógio (no máximo 89 dias para trás)
     const { data: ult } = await db.from('rh_marcacoes').select('data').eq('origem', 'relogio').order('data', { ascending: false }).limit(1);
     const ate = hojeBR(), lim = somaDias(ate, -89);
