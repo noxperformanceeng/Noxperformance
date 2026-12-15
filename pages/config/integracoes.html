@@ -94,7 +94,8 @@ async function carregar() {
       <p class="sub">Certificado A1 (.pfx) deste CNPJ, guardado no cofre criptografado. Usado para baixar da SEFAZ as NF-e emitidas contra a empresa.</p>
       ${c ? `<table><tr><td>Titular</td><td class="n">${esc(c.titular || '')}</td></tr><tr><td>CNPJ</td><td class="n">${esc(c.cnpj)}</td></tr>
         <tr><td>Válido até</td><td class="n">${new Date(c.valido_ate).toLocaleDateString('pt-BR')}</td></tr><tr><td>Enviado em</td><td class="n">${dataHoraBR(c.enviado_em)}</td></tr>
-        <tr><td>Última busca na SEFAZ</td><td class="n">${k?.consultado_em ? dataHoraBR(k.consultado_em) + ' · ' + esc(k.ultimo_status || '') : 'ainda não'}</td></tr></table>` : ''}
+        <tr><td>Última busca na SEFAZ</td><td class="n">${k?.consultado_em ? dataHoraBR(k.consultado_em) + ' · ' + esc(k.ultimo_status || '') : 'ainda não'}</td></tr>
+        <tr><td>Última busca que deu certo</td><td class="n">${k?.ultimo_ok_em ? dataHoraBR(k.ultimo_ok_em) : 'nenhuma registrada'}</td></tr></table>` : ''}
       ${ctx.admin ? `<div class="acoes-integ"><button class="btn fino${c ? '' : ' primario'}" type="button" data-cert="${e.id}">${c ? 'Trocar certificado…' : 'Enviar certificado…'}</button>${c ? `<button class="btn fino discreto" type="button" data-cert-rm="${e.id}">Remover</button>` : ''}</div>` : ''}</div>`;
   });
   html += await cartaoMeta();

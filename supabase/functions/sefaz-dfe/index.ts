@@ -85,7 +85,8 @@ async function buscarEmpresa(empresa: number, forcar: boolean) {
     }
   }
 
-  await db.from('sefaz_dfe_controle').upsert({ empresa_id: empresa, ultimo_nsu: ult, max_nsu: max, consultado_em: new Date().toISOString(),
+  // ultimo_ok_em: a SEFAZ respondeu de verdade (a trava do "fechar sem NF" depende disso · SQL 252)
+  await db.from('sefaz_dfe_controle').upsert({ empresa_id: empresa, ultimo_nsu: ult, max_nsu: max, consultado_em: new Date().toISOString(), ultimo_ok_em: new Date().toISOString(),
     proxima_apos: espera ? new Date(Date.now() + 61 * 60e3).toISOString() : null, ultimo_status: status.slice(0, 200) });
   return { empresa, status, ultimo_nsu: ult, max_nsu: max, gravados, falhas };
 }

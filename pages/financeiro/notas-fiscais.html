@@ -310,7 +310,7 @@ function desenharCnpjs(linhas) {
         <button data-aba="lancar"><b>${n('conferida') + n('aprovada')}</b> para dar entrada / lançar</button>
         <button class="erro" data-aba="canceladas"><b>${ls.filter(r => r.situacao_sefaz !== 'autorizada' && r.situacao !== 'ignorada').length}</b> canceladas na SEFAZ</button>
       </div>
-      <div class="sefaz">SEFAZ: ${c?.consultado_em ? `última busca ${dataHoraBR(c.consultado_em)} · ${esc(c.ultimo_status || '')}` : 'busca automática aguardando o certificado digital A1 deste CNPJ'}</div></div>`;
+      <div class="sefaz">SEFAZ: ${c?.consultado_em ? `última busca ${dataHoraBR(c.consultado_em)} · ${esc(c.ultimo_status || '')}${c.ultimo_ok_em && /^Erro/.test(c.ultimo_status || '') ? ` · última que deu certo: ${dataHoraBR(c.ultimo_ok_em)}` : ''}` : 'busca automática aguardando o certificado digital A1 deste CNPJ'}</div></div>`;
   }).join('');
   box.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => document.querySelector(`#cAbas [data-v="${b.dataset.aba}"]`)?.click());
   const novo = document.getElementById('cNovo');
