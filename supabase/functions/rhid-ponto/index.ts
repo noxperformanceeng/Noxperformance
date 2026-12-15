@@ -54,27 +54,34 @@ function lerAfd(txt: string) {
   return out.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x.data) && /^\d{2}:\d{2}$/.test(x.hora));
 }
 
-// Candidatos a fonte do AFD: cada equipamento (AFD do relógio) e cada empresa como coletor REP-P (id + 99000000)
+// Lista do RHiD com o motivo, se falhar (vai no diagnóstico quando nada é achado)
+async function listar(tok: string, caminho: string) {
+  try { const j = await getJson(tok, caminho + '?start=0&length=1000'); return { records: (j?.records || []) as any[], nota: `${caminho}: ${(j?.records || []).length} de ${j?.totalRecords ?? '?'}` }; }
+  catch (e) { return { records: [] as any[], nota: curto((e as Error).message, 160) }; }
+}
+// Candidatos a fonte do AFD: cada equipamento (AFD do relógio) e cada empresa como REP-P / coletor (id + 99000000)
 async function descobrirFontes(tok: string) {
-  const [dev, emp] = await Promise.all([getJson(tok, '/device').catch(() => ({ records: [] })), getJson(tok, '/company').catch(() => ({ records: [] }))]);
+  const [dev, emp] = await Promise.all([listar(tok, '/device'), listar(tok, '/company')]);
   const cand: { caminho: string; id_equipamento: number; nome: string }[] = [];
   for (const d of dev.records || []) for (const c of ['/report/afd/download671', '/report/afd/download'])
     cand.push({ caminho: c, id_equipamento: Number(d.id), nome: `Equipamento ${d.name || d.serial || d.id}` });
-  for (const e of emp.records || []) for (const c of ['/report/afd_coletor_marcacao/download671', '/report/afd_coletor_marcacao/download'])
+  for (const e of emp.records || []) for (const c of ['/report/afd/download671', '/report/afd_coletor_marcacao/download671', '/report/afd_coletor_marcacao/download'])
     cand.push({ caminho: c, id_equipamento: Number(e.id) + 99000000, nome: `Coletor ${e.tradingName || e.name || e.id}` });
-  const ate = hojeBR(), de = somaDias(ate, -30), achadas: typeof cand = [], vistos = new Set<number>();
+  const ate = hojeBR(), de = somaDias(ate, -30), achadas: typeof cand = [], vistos = new Set<number>(), notas = [dev.nota, emp.nota];
   for (const c of cand) {
     if (vistos.has(c.id_equipamento)) continue;                 // já achou layout para este equipamento
-    try { if (lerAfd(await baixarAfd(tok, c.caminho, c.id_equipamento, de, ate)).length) { achadas.push(c); vistos.add(c.id_equipamento); } }
-    catch { /* esse caminho não serve para este equipamento */ }
+    try { const t = await baixarAfd(tok, c.caminho, c.id_equipamento, de, ate), n = lerAfd(t).length;
+      if (n) { achadas.push(c); vistos.add(c.id_equipamento); } else notas.push(`${c.caminho}?id=${c.id_equipamento}: 0 marcações (${t.split(/\r?\n/).filter(Boolean).length} linhas)`); }
+    catch (e) { notas.push(`${c.caminho}?id=${c.id_equipamento}: ${curto((e as Error).message, 100)}`); }
   }
-  return { achadas, testados: cand.length };
+  return { achadas, testados: cand.length, notas };
 }
 
 async function ativar(email: string, senha: string, dominio: string | null, por: string) {
   const tok = await login(email, senha, dominio);
-  const { achadas, testados } = await descobrirFontes(tok);
-  if (!achadas.length) throw new Error(`o login funcionou, mas nenhum dos ${testados} caminhos de AFD trouxe marcações dos últimos 30 dias. Confira se o operador tem acesso ao relatório de AFD no RHiD.`);
+  const { achadas, testados, notas } = await descobrirFontes(tok);
+  if (!achadas.length) throw new Error(`o login funcionou, mas nenhum dos ${testados} caminhos de AFD trouxe marcações dos últimos 30 dias. `
+    + `Confira, no operador do RHiD, a aba Empresas (marcar as empresas da NOX). Detalhes: ${curto(notas.join(' | '), 600)}`);
   const { error } = await db.rpc('rhid_cred_guardar', { p_valor: senha });
   if (error) throw new Error('não guardou a senha no cofre: ' + error.message);
   const agora = new Date().toISOString();
@@ -159,6 +166,6 @@ Deno.serve(async req => {
     if (body.acao === 'buscar') return resp(await buscar());
     return resp({ erro: 'Ação desconhecida' }, 400);
   } catch (e) {
-    return resp({ erro: curto((e as Error).message ?? e, 300) }, 500);
+    return resp({ erro: curto((e as Error).message ?? e, 900) }, 500);
   }
 });
