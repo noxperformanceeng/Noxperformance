@@ -6,17 +6,30 @@
 <title>Recados · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../assets/css/style.css?v=202611242100">
+<link rel="stylesheet" href="../assets/css/style.css?v=202612150456">
 </head>
 <body data-modulo="" data-titulo="Recados">
 <main id="conteudo">
-  <div class="cab-tela"><div><h1>Recados</h1><p class="sub">Pedidos e avisos entre a equipe. Viu o recado, aja: marque "Comecei", responda ou anexe o que precisar e, ao terminar, "Feito".</p></div>
-    <button type="button" class="btn primario" id="btnRecado" style="margin-left:auto">✉ Mandar recado</button></div>
-  <div class="abas" id="rcAbas" style="margin:-4px 0 14px"><button type="button" class="aba ativa" data-v="pend">Pendentes</button><button type="button" class="aba" data-v="hist">Histórico e busca (todos os recados)</button></div>
+  <div class="cab-tela"><div><h1>Recados</h1><p class="sub">Arraste o cartão conforme for fazendo e clique nele para abrir. "Meus recados" é particular; os quadros dos setores são da equipe.</p></div>
+    <button type="button" class="btn primario" id="btnRecado" style="margin-left:auto">＋ Novo cartão</button></div>
+  <div class="abas qd-abas" id="rcAbas"></div>
+  <div id="vQuadro">
+    <div class="rc-hfiltros qd-filtros">
+      <input type="search" id="qBusca" placeholder="Buscar nos cartões">
+      <select id="qPessoa" aria-label="Pessoa"><option value="">Qualquer pessoa</option></select>
+      <select id="qEtq" aria-label="Etiqueta"><option value="">Qualquer etiqueta</option></select>
+      <label><input type="checkbox" id="qAtras"> Só atrasados</label>
+      <label id="qSisL" title="Recados que o sistema manda sozinho em seu nome (ordem de compra, local de estoque...)" hidden><input type="checkbox" id="qSis"> Mostrar os automáticos</label>
+      <button type="button" class="btn discreto fino" id="qLimpar">Limpar</button>
+      <span class="bloco-sub" id="qInfo" style="margin-left:auto;align-self:center"></span>
+    </div>
+    <div class="qd" id="quadro"></div>
+  </div>
   <section class="bloco" aria-labelledby="tHist" id="vHist" hidden>
     <div class="bloco-cab"><h2 id="tHist">Histórico e busca</h2><span class="bloco-sub" id="hContagem"></span><div id="hRel" style="margin-left:auto"></div></div>
     <div class="rc-hfiltros">
       <input type="search" id="hBusca" placeholder="Buscar no texto ou na resposta">
+      <select id="hQuadro" aria-label="Quadro"><option value="">Todos os quadros</option><option value="-">Só particulares</option></select>
       <select id="hDir"><option value="">Mandados e recebidos</option><option value="para">Recebidos (para mim)</option><option value="de">Que eu mandei</option></select>
       <select id="hPessoa"><option value="">Qualquer pessoa</option></select>
       <select id="hSit"><option value="">Qualquer situação</option><option value="aberto">Em aberto</option><option value="novo">Ainda não viu</option><option value="visto">Visto</option><option value="andamento">Em andamento</option><option value="feito">Feito</option><option value="atrasado">Atrasado</option></select>
@@ -24,19 +37,12 @@
       <button type="button" class="btn discreto fino" id="hLimpar">Limpar</button>
     </div>
     <div id="hist"></div></section>
-  <div id="vPend">
-  <section class="bloco mesa-rec" aria-labelledby="tRec"><div class="bloco-cab"><h2 id="tRec">Para você</h2></div><div id="rec"></div></section>
-  <section class="bloco" aria-labelledby="tEnv" style="margin-top:16px"><div class="bloco-cab"><h2 id="tEnv">Que eu mandei</h2>
-    <div class="seg" role="group" aria-label="Filtro"><button type="button" data-f="abertos" aria-pressed="true">Em aberto</button><button type="button" data-f="todos" aria-pressed="false">Todos (30 dias)</button></div></div>
-    <div id="env"></div></section>
-  <section class="bloco" aria-labelledby="tFei" style="margin-top:16px"><div class="bloco-cab"><h2 id="tFei">Que eu já fiz (30 dias)</h2></div><div id="fei"></div></section>
-  </div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../assets/js/supabase.js?v=202611242100"></script>
-<script src="../assets/js/ui.js?v=202611242100"></script>
-<script src="../assets/js/auth.js?v=202611242100"></script>
-<script src="../assets/js/layout.js?v=202611242100"></script>
+<script src="../assets/js/supabase.js?v=202612150456"></script>
+<script src="../assets/js/ui.js?v=202612150456"></script>
+<script src="../assets/js/auth.js?v=202612150456"></script>
+<script src="../assets/js/layout.js?v=202612150456"></script>
 <style>
   .rc-hfiltros { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 2px 0 10px; font-size: 13px; }
   .rc-hfiltros input[type=search] { flex: 1 1 220px; max-width: 320px; }
@@ -57,18 +63,56 @@
   .rc-env.aberto .rc-ultresp { display: none; }
   .rc-nova { font-size: 11px; font-weight: 700; color: #fff; background: var(--erro); border-radius: 20px; padding: 1px 8px; margin-left: 6px; white-space: nowrap; }
   .rc-pessoa .btn { padding: 1px 8px; font-size: 11.5px; margin-left: 6px; }
+  /* quadro */
+  .qd-abas { margin: -4px 0 8px; gap: 2px 4px; } .qd-abas .aba { padding: 6px 11px; font-size: 13px; }
+  .qd-filtros { margin-bottom: 8px; } .qd-filtros input[type=checkbox] { padding: 0; }
+  .qd { display: flex; gap: 10px; align-items: flex-start; overflow-x: auto; height: calc(100vh - 196px); min-height: 340px; padding-bottom: 6px; }
+  .qd-col { flex: 0 0 272px; max-height: 100%; display: flex; flex-direction: column; background: #e9ebef; border-radius: 12px; }
+  .qd-col.sistema { background: #e4e9f3; } .qd-col.alvo { box-shadow: 0 0 0 2px var(--texto-suave); }
+  .qd-cab { min-height: 38px; display: flex; align-items: center; gap: 6px; padding: 10px 12px 6px; font-size: 13.5px; font-weight: 600; }
+  .qd-cab .n { color: var(--texto-suave); font-weight: 500; } .qd-cab button { margin-left: auto; border: 0; background: none; cursor: pointer; color: var(--texto-suave); font-size: 16px; line-height: 1; padding: 2px 6px; border-radius: 6px; }
+  .qd-cab button:hover { background: #d9dce2; }
+  .qd-corpo { overflow-y: auto; padding: 2px 8px 8px; min-height: 46px; flex: 1 1 auto; }
+  .qd-vazio { font-size: 12px; color: var(--texto-suave); padding: 6px 4px; margin: 0; }
+  .qd-c { position: relative; background: var(--superficie); border: 1px solid #dfe2e7; border-radius: 9px; padding: 8px 10px; margin-top: 6px; cursor: pointer; font-size: 13px; line-height: 1.4; }
+  .qd-c:hover, .qd-c:focus-visible { border-color: #9aa1ac; outline: 0; } .qd-c[draggable=true] { cursor: grab; } .qd-c.arrastando { opacity: .4; }
+  .qd-c.atras { border-left: 3px solid var(--destaque); } .qd-c.novo-aviso { border-color: var(--destaque); }
+  .qd-txt { margin: 2px 0 0; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; }
+  .sistema .qd-txt { -webkit-line-clamp: 2; font-size: 12.5px; } .qd-c small { color: var(--texto-suave); font-size: 11.5px; }
+  .qd-etqs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 3px; }
+  .qd-etq { font-size: 11px; font-weight: 600; border-radius: 5px; padding: 1px 7px; border: 0; }
+  .qd-pe { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; font-size: 11.5px; color: var(--texto-suave); }
+  .qd-pe .rc-prazo { margin-left: 0; } .qd-av { margin-left: auto; min-width: 24px; height: 24px; border-radius: 50%; background: #3d434d; color: #fff; font-size: 10.5px; font-weight: 600; display: grid; place-items: center; }
+  .qd-ok { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--linha); background: var(--superficie); color: var(--ok); cursor: pointer; font-size: 13px; line-height: 1; opacity: 0; }
+  .qd-c:hover .qd-ok, .qd-ok:focus-visible { opacity: 1; }
+  .qd-marca { height: 3px; border-radius: 3px; background: var(--destaque); margin-top: 5px; }
+  .qd-add { margin: 0 8px 8px; padding: 6px 8px; border: 0; background: none; text-align: left; border-radius: 7px; color: #4b5563; font: 500 13px var(--fonte); cursor: pointer; } .qd-add:hover { background: #d9dce2; }
+  .qd-nova { flex: 0 0 190px; margin: 0; padding: 10px 12px; background: #eef0f3; border-radius: 12px; }
+  /* cartão aberto */
+  .modal.form.ct { max-width: 900px; } .ct-grade { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 20px; }
+  .ct-texto { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; line-height: 1.5; margin: 0 0 12px; }
+  .ct h3 { font-size: 12.5px; font-weight: 600; margin: 14px 0 6px; } .ct-lado h3:first-child { margin-top: 0; }
+  .ct-tar { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; font-size: 13.5px; } .ct-tar label { flex: 1; display: flex; gap: 8px; margin: 0; font-size: 13.5px !important; font-weight: 400; white-space: normal !important; color: var(--texto); }
+  .ct-tar.ok span { text-decoration: line-through; color: var(--texto-suave); } .ct-tar button { border: 0; background: none; color: var(--texto-suave); cursor: pointer; }
+  .ct-barra { height: 6px; border-radius: 6px; background: #e9ebef; overflow: hidden; margin-bottom: 4px; } .ct-barra i { display: block; height: 100%; background: var(--ok); }
+  .ct-lin { display: flex; gap: 6px; margin-top: 6px; align-items: flex-end; } .ct-lin input, .ct-lin textarea { flex: 1; }
+  .ct-lado .btn { width: 100%; justify-content: center; margin-top: 6px; } .ct-etqs { display: flex; flex-wrap: wrap; gap: 5px; } .ct-etqs .qd-etq { cursor: pointer; opacity: .6; padding: 3px 9px; } .ct-etqs .qd-etq[aria-pressed=true] { opacity: 1; box-shadow: 0 0 0 1.5px currentColor; }
+  .ct-pess { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--linha); font-size: 13.5px; }
+  @media (max-width: 760px) { .ct-grade { grid-template-columns: minmax(0, 1fr); gap: 8px; } .qd-col { flex-basis: 84vw; } .qd { height: calc(100vh - 240px); } .qd-ok { opacity: 1; } }
 </style>
 <script>
-/* Recados (tabela recados: cada um vê só os que mandou e os que recebeu).
-   Vários destinatários: uma linha por pessoa com o mesmo "grupo". Situação: não viu → visto → em andamento → feito.
-   Anexos (recados_anexos + pasta privada "recados"): quem manda anexa no recado; quem recebe anexa na resposta. */
+/* Recados em quadro (SQL 254). Particular: só quem mandou e quem recebeu. Quadro de setor: a equipe (permissão da tela do setor).
+   A coluna do cartão sai da situação: feito_em → Feito; lista_id → lista criada; iniciado_em → Em andamento; senão Novo
+   (ou "Do sistema", se o recado foi criado por uma rotina). Vários destinatários: uma linha por pessoa, mesmo "grupo".
+   Anexos (recados_anexos + pasta privada "recados"), conversa (recados_mensagens) e tarefas (recados_tarefas). */
 const $ = id => document.getElementById(id);
 const hojeISO = () => new Date().toLocaleDateString('sv-SE');
 const dm = d => d ? String(d).slice(0, 10).split('-').reverse().slice(0, 2).join('/') : '';
 const dhm = d => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-let CTX, PESSOAS = null, FILTRO = 'abertos', ANEXOS = {}, HIST = [], MSGS = {};
-const NOVAS = new Set();   // recados com mensagem nova nesta visita (o selo fica até sair da tela)
-const ABERTOS = new Set();   // recados abertos por clique (continuam abertos quando a tela se atualiza sozinha)
+let CTX, PESSOAS = null, ANEXOS = {}, HIST = [], MSGS = {};
+let ABA = 'meus', DADOS = [], TAREFAS = {}, QUADROS = [], LISTAS = [], EQUIPE = [], ABERTO = null, ARRASTA = null, PENDENTE = false;
+const LIMITE = {};   // quantos cartões cada coluna mostra ('aba:coluna' → n)
+const ABERTOS = new Set();   // linhas do histórico abertas por clique
 const nomePessoa = id => ((PESSOAS || []).find(p => p.id === id)?.nome || 'alguém').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
 const prazoTxt = d => { if (!d) return ''; const h = hojeISO();
   return d < h ? `<span class="rc-prazo atrasado">prazo ${dm(d)} · atrasado</span>` : `<span class="rc-prazo">${d === h ? 'para hoje' : 'até ' + dm(d)}</span>`; };
@@ -83,7 +127,6 @@ const anexosHtml = ids => { const l = ids.flatMap(id => ANEXOS[id] || []).filter
 // Conversa do recado (as mensagens das duas pessoas, em ordem)
 const conversaHtml = r => { const l = MSGS[r.id] || []; if (!l.length) return '';
   return `<div class="rc-conv">${l.map(m => `<div class="rc-msg${m.autor_id === CTX.usuario.id ? ' eu' : ''}"><small>${m.autor_id === CTX.usuario.id ? 'Você' : esc(nomePessoa(m.autor_id))} · ${dhm(m.criado_em)}</small>${esc(m.texto)}</div>`).join('')}</div>`; };
-const seloNova = r => NOVAS.has(r.id) ? '<span class="rc-nova">💬 resposta nova</span>' : '';
 const inputArquivos = id => `<div class="campo"><label>Anexos (opcional · imagem, print, PDF, planilha · até 15 MB cada)</label><input type="file" id="${id}" multiple accept="image/*,.pdf,.xlsx,.xls,.csv,.docx,.doc"></div>`;
 
 // envia os arquivos para a pasta do próprio usuário e liga cada um aos recados informados
@@ -106,108 +149,312 @@ async function abrirAnexo(caminho) {
   window.open(data.signedUrl, '_blank', 'noopener');
 }
 
+/* ---------- Dados ---------- */
+const ETQ = { urgente: ['Urgente', '#fde2e4', '#9f1d2b'], compras: ['Compras', '#ede9fe', '#4c1d95'], estoque: ['Estoque', '#d9f2ee', '#0f5c52'], vendas: ['Vendas', '#ffe8d1', '#8a3b06'],
+  producao: ['Produção', '#e3e7ee', '#374151'], financeiro: ['Financeiro', '#dcf3e2', '#14602f'], rh: ['RH', '#fbe3f1', '#86195a'], sistema: ['Sistema', '#dfe9fd', '#1e40af'] };
+const etq = (e, extra = '') => ETQ[e] ? `<span class="qd-etq" style="background:${ETQ[e][1]};color:${ETQ[e][2]}"${extra}>${ETQ[e][0]}</span>` : '';
+const nomeQuadro = r => r.quadro_id ? (QUADROS.find(q => q.id === r.quadro_id)?.nome || 'Setor') : 'Particular';
+const atrasado = r => !r.feito_em && r.prazo && r.prazo < hojeISO();
+const iniciais = id => nomePessoa(id).split(/\s+/).map(p => p[0]).slice(0, 2).join('').toUpperCase();
+const pos = r => r.posicao ?? -Date.parse(r.criado_em) / 1000;   // sem ordem própria: o mais novo em cima
+const eu = () => CTX.usuario.id;
+const podeMover = r => r.quadro_id ? QUADROS.some(q => q.id === r.quadro_id) : r.para_id === eu();
+const temNova = r => (r.para_id === eu() && r.nova_msg_para) || (r.de_id === eu() && r.nova_msg_de);
+async function porIds(tabela, ids) {   // busca em partes: muitos recados não cabem num pedido só
+  const partes = []; for (let i = 0; i < ids.length; i += 200) partes.push(ids.slice(i, i + 200));
+  return (await Promise.all(partes.map(p => buscarTodos(() => db.from(tabela).select('*').in('recado_id', p).order('id'))))).flat();
+}
 async function carregar() {
-  if (!PESSOAS) PESSOAS = (await db.rpc('recados_pessoas')).data || [];
-  if ($('hPessoa').options.length === 1) $('hPessoa').innerHTML += PESSOAS.filter(p => p.id !== CTX.usuario.id)
-    .sort((a, b) => nomePessoa(a.id).localeCompare(nomePessoa(b.id))).map(p => `<option value="${p.id}">${esc(nomePessoa(p.id))}</option>`).join('');
-  if (!$('vHist').hidden) carregarHist();   // tempo real: o histórico também se atualiza sozinho
-  const eu = CTX.usuario.id, desde = new Date(Date.now() - 30 * 864e5).toISOString();
-  const { data, error } = await db.from('recados').select('*').or(`feito_em.is.null,feito_em.gte.${desde}`).order('criado_em', { ascending: false }).limit(400);
-  if (error) return aviso('Não carregou os recados: ' + error.message, true);
-  const ids = data.map(r => r.id);
-  ANEXOS = {};
-  MSGS = {};
-  if (ids.length) { const [{ data: an }, { data: ms }] = await Promise.all([
-      db.from('recados_anexos').select('*').in('recado_id', ids).order('criado_em'),
-      db.from('recados_mensagens').select('*').in('recado_id', ids).order('criado_em')]);
-    (an || []).forEach(a => (ANEXOS[a.recado_id] ||= []).push(a));
-    (ms || []).forEach(m => (MSGS[m.recado_id] ||= []).push(m)); }
-  data.forEach(r => { if ((r.para_id === eu && r.nova_msg_para) || (r.de_id === eu && r.nova_msg_de)) NOVAS.add(r.id); });
-  const rec = data.filter(r => r.para_id === eu && !r.feito_em), fei = data.filter(r => r.para_id === eu && r.feito_em);
-  // o que eu mandei, agrupado (mesmo recado para várias pessoas = uma linha)
-  const grupos = new Map();
-  data.filter(r => r.de_id === eu).forEach(r => { const k = r.grupo || 'r' + r.id; (grupos.get(k) || grupos.set(k, []).get(k)).push(r); });
-  const ordemG = g => g.some(r => NOVAS.has(r.id)) ? -1 : g.every(r => r.feito_em) ? 3 : g.some(r => estado(r) === 'novo') ? 0 : g.some(r => estado(r) === 'visto') ? 1 : 2;
-  const env = [...grupos.values()].filter(g => FILTRO === 'todos' || g.some(r => !r.feito_em || NOVAS.has(r.id)))
-    .sort((a, b) => ordemG(a) - ordemG(b) || (b[0].criado_em > a[0].criado_em ? 1 : -1));
-  $('tRec').textContent = rec.length ? `Para você (${rec.length})` : 'Para você';
-  $('rec').innerHTML = rec.length ? rec.map(r => `<div class="rc-linha${ABERTOS.has(r.id) ? ' aberto' : ''}" data-id="${r.id}">
-      <div class="rc-txt"><small>${esc(nomePessoa(r.de_id))} · ${dhm(r.criado_em)} ${prazoTxt(r.prazo)} ${sit(r)}${seloNova(r)}</small><p class="rc-corpo" title="Clique para ver o recado inteiro">${esc(r.texto)}</p>
-        ${conversaHtml(r)}${anexosHtml([r.id])}</div>
-      <div class="rc-acoes">${/pedidos\.html\?abrir=\d+/.test(r.link || '') ? `<a class="btn fino" href="../${esc(r.link)}&imprimir=1" title="Abre o PDF do pedido já pronto para imprimir">🖨 Imprimir pedido</a>` : ''}${r.link ? `<a class="btn fino" href="../${esc(r.link)}">Abrir tela</a>` : ''}${r.iniciado_em ? '' : '<button class="btn fino" data-inicio title="Avisa quem mandou que você já está fazendo">▶ Comecei</button>'}<button class="btn fino" data-resp>Responder / anexar</button><button class="btn fino primario" data-feito>✓ Feito</button></div></div>`).join('')
-    : vazio('Nenhum recado pendente para você.');
-  $('env').innerHTML = env.length ? env.map(g => { const r = g[0], k = r.grupo || 'r' + r.id, varios = g.length > 1;
-      const quem = varios ? `${g.length} pessoas` : nomePessoa(r.para_id), feitos = g.filter(x => x.feito_em).length;
-      const resumo = varios ? `<span class="rc-sit ${feitos === g.length ? 'feito' : ''}">${feitos} de ${g.length} feitos</span>` : sit(r);
-      const pessoas = g.slice().sort((a, b) => nomePessoa(a.para_id).localeCompare(nomePessoa(b.para_id))).map(x => `<div class="rc-pessoa"><span>${esc(nomePessoa(x.para_id))}${seloNova(x)}${x.resposta ? `<small class="rc-resp rc-ultresp">↳ ${esc(x.resposta)}</small>` : ''}${conversaHtml(x)}</span><span>${sit(x)}<button type="button" class="btn fino" data-resp-env="${x.id}" title="Responder ${esc(nomePessoa(x.para_id))}">Responder</button></span></div>`).join('');
-      return `<div class="rc-env${ABERTOS.has(k) ? ' aberto' : ''}" data-env="${k}" title="Clique para ver o recado inteiro"><span><b>${esc(quem)}</b> ${prazoTxt(r.prazo)}${varios ? (g.some(x => NOVAS.has(x.id)) ? '<span class="rc-nova">💬 resposta nova</span>' : '') : seloNova(r)}<small class="rc-corpo">${esc(r.texto)}</small>
-        ${varios ? `<div class="rc-pessoas">${pessoas}</div>` : `${r.resposta ? `<small class="rc-resp rc-corpo rc-ultresp">↳ ${esc(r.resposta)}</small>` : ''}${conversaHtml(r)}`}${anexosHtml(g.map(x => x.id))}</span>
-        <span style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">${resumo}${varios ? '' : `<button type="button" class="btn fino" data-resp-env="${r.id}">Responder</button>`}</span></div>`; }).join('')
-    : vazio(FILTRO === 'abertos' ? 'Todos os recados que você mandou já foram feitos.' : 'Você não mandou recados nos últimos 30 dias.');
-  $('fei').innerHTML = fei.length ? fei.map(r => `<div class="rc-env${ABERTOS.has('f' + r.id) ? ' aberto' : ''}" data-env="f${r.id}" title="Clique para ver o recado inteiro"><span><b>De ${esc(nomePessoa(r.de_id))}</b><small class="rc-corpo">${esc(r.texto)}</small>${r.resposta ? `<small class="rc-resp rc-corpo">↳ ${esc(r.resposta)}</small>` : ''}${anexosHtml([r.id])}</span>${sit(r)}</div>`).join('') : vazio('Nada concluído nos últimos 30 dias.');
-  // quem está com a tela aberta já viu
-  if (document.visibilityState === 'visible') {   // quem está com a tela aberta já leu as mensagens novas
-    const lp = data.filter(r => r.para_id === eu && r.nova_msg_para).map(r => r.id), ld = data.filter(r => r.de_id === eu && r.nova_msg_de).map(r => r.id);
-    if (lp.length) db.from('recados').update({ nova_msg_para: false }).in('id', lp).then(() => {});
-    if (ld.length) db.from('recados').update({ nova_msg_de: false }).in('id', ld).then(() => {});
-  }
-  const novos = rec.filter(r => !r.visto_em).map(r => r.id);
-  if (novos.length && document.visibilityState === 'visible') await db.from('recados').update({ visto_em: new Date().toISOString() }).in('id', novos);
+  if (ARRASTA) { PENDENTE = true; return; }   // não redesenha no meio de um arrasto
+  const desde = new Date(Date.now() - 30 * 864e5).toISOString();
+  let dados, an, ms, ta;
+  try {
+    const [p, q, l, e, d] = await Promise.all([db.rpc('recados_pessoas'), db.from('recados_quadros').select('*').eq('ativo', true).order('ordem'),
+      db.from('recados_listas').select('*').is('arquivada_em', null).order('ordem').order('id'), db.rpc('recados_quadro_pessoas'),
+      buscarTodos(() => db.from('recados').select('*').or(`feito_em.is.null,feito_em.gte.${desde}`).order('id'))]);
+    const erro = p.error || q.error || l.error || e.error; if (erro) throw erro;
+    PESSOAS = p.data || []; QUADROS = q.data || []; LISTAS = l.data || []; EQUIPE = e.data || []; dados = d;
+    [an, ms, ta] = await Promise.all(['recados_anexos', 'recados_mensagens', 'recados_tarefas'].map(t => porIds(t, d.map(r => r.id))));
+  } catch (e) { return aviso('Não carregou os recados: ' + e.message, true); }
+  if (ARRASTA) { PENDENTE = true; return; }
+  DADOS = dados; ANEXOS = {}; MSGS = {}; TAREFAS = {};
+  DADOS.forEach(r => { ANEXOS[r.id] = []; MSGS[r.id] = []; TAREFAS[r.id] = []; });
+  an.forEach(x => ANEXOS[x.recado_id]?.push(x)); ms.forEach(x => MSGS[x.recado_id]?.push(x)); ta.forEach(x => TAREFAS[x.recado_id]?.push(x));
+  if (!['meus', 'env', 'hist'].includes(ABA) && !QUADROS.some(q => q.id === ABA)) ABA = 'meus';
+  preencherFiltros(); desenhar(); if (ABA === 'hist') carregarHist();
+  if (ABERTO) redesenharCartao();
+  marcarVistos();
 }
-async function comecei(id) {
-  const { error } = await db.from('recados').update({ iniciado_em: new Date().toISOString() }).eq('id', id);
-  if (error) return aviso('Não salvou: ' + error.message, true);
-  aviso('Marcado como em andamento'); carregar();
+// Viu: o recado é meu e está na aba aberta
+async function marcarVistos() {
+  if (document.visibilityState !== 'visible' || ABA === 'env' || ABA === 'hist') return;
+  const novos = DADOS.filter(r => r.para_id === eu() && !r.visto_em && !r.feito_em && (ABA === 'meus' || r.quadro_id === ABA));
+  if (!novos.length) return;
+  const agora = new Date().toISOString();
+  const { error } = await db.from('recados').update({ visto_em: agora }).in('id', novos.map(r => r.id));
+  if (!error) novos.forEach(r => { r.visto_em = agora; });
 }
-function responderRecado(id, feito) {
-  const m = abrirModal(`<h2>${feito ? 'Marcar como feito' : 'Responder recado'}</h2>
-    <div class="campo"><label>${feito ? 'Comentário (opcional)' : 'Resposta (opcional se for só anexo)'}</label><textarea id="rcR" rows="3" maxlength="2000"></textarea></div>
-    ${inputArquivos('rcA')}
-    <div class="acoes"><button class="btn" id="rcN">Voltar</button><button class="btn primario" id="rcS">${feito ? '✓ Feito' : 'Enviar'}</button></div>`);
-  m.querySelector('#rcR').focus(); m.querySelector('#rcN').onclick = () => m.remove();
-  m.querySelector('#rcS').onclick = async () => {
-    const t = m.querySelector('#rcR').value.trim(), arqs = [...m.querySelector('#rcA').files];
-    if (!feito && !t && !arqs.length) return aviso('Escreva a resposta ou anexe um arquivo', true);
-    m.querySelector('#rcS').disabled = true;
-    const n = await anexar(arqs, [id]);
-    if (t) { const { error } = await db.from('recados_mensagens').insert({ recado_id: id, texto: t });
-      if (error) { m.querySelector('#rcS').disabled = false; return aviso('Não enviou: ' + error.message, true); } }
-    if (feito) { const { error } = await db.from('recados').update({ feito_em: new Date().toISOString() }).eq('id', id);
-      if (error) { m.querySelector('#rcS').disabled = false; return aviso('Não salvou: ' + error.message, true); } }
-    aviso(feito ? 'Recado concluído' : n && !t ? 'Anexo enviado' : 'Resposta enviada'); m.remove(); carregar();
-  };
+function preencherFiltros() {
+  const guarda = (id, html) => { const v = $(id).value; $(id).innerHTML = html; $(id).value = v; if ($(id).selectedIndex < 0) $(id).selectedIndex = 0; };
+  const pess = PESSOAS.slice().sort((a, b) => nomePessoa(a.id).localeCompare(nomePessoa(b.id))), op = l => '<option value="">Qualquer pessoa</option>' + l.map(p => `<option value="${p.id}">${esc(nomePessoa(p.id))}</option>`).join('');
+  guarda('qPessoa', op(pess)); guarda('hPessoa', op(pess.filter(p => p.id !== eu())));
+  guarda('qEtq', '<option value="">Qualquer etiqueta</option>' + Object.entries(ETQ).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join(''));
+  guarda('hQuadro', '<option value="">Todos os quadros</option><option value="-">Só particulares</option>' + QUADROS.map(q => `<option value="${q.id}">${esc(q.nome)}</option>`).join(''));
 }
-async function novoRecado() {
-  if (!PESSOAS) PESSOAS = (await db.rpc('recados_pessoas')).data || [];
-  const op = PESSOAS.filter(p => p.id !== CTX.usuario.id).sort((a, b) => nomePessoa(a.id).localeCompare(nomePessoa(b.id)));
-  const m = abrirModal(`<h2>Mandar recado</h2>
-    <div class="campo"><label>Para * <small id="rcQt" class="rc-qt"></small></label>
-      <div class="rc-escolha"><label class="rc-todos"><input type="checkbox" id="rcTodos"> <b>Todos</b></label>
-        ${op.map(p => `<label><input type="checkbox" class="rcP" value="${p.id}"> ${esc(nomePessoa(p.id))}</label>`).join('')}</div></div>
-    <div class="campo"><label>Recado *</label><textarea id="rcT" rows="4" maxlength="2000" placeholder="O que a pessoa precisa fazer"></textarea></div>
+
+/* ---------- Quadro ---------- */
+const listasDaAba = () => LISTAS.filter(l => ABA === 'meus' ? l.dono_id === eu() : l.quadro_id === ABA);
+const daAba = aba => DADOS.filter(r => aba === 'meus' ? r.para_id === eu() : aba === 'env' ? r.de_id === eu() && r.para_id !== eu() && (!r.automatico || $('qSis').checked || temNova(r)) : r.quadro_id === aba);
+function colunaDe(r) {
+  if (r.feito_em) return 'feito';
+  if (r.lista_id && listasDaAba().some(l => l.id === r.lista_id)) return String(r.lista_id);
+  return r.iniciado_em ? 'andamento' : r.automatico ? 'sistema' : 'novo';
+}
+function passa(r) {
+  const b = semAcento($('qBusca').value.trim()), p = $('qPessoa').value, e = $('qEtq').value;
+  return (!b || semAcento([r.texto, nomePessoa(r.de_id), nomePessoa(r.para_id), ...(MSGS[r.id] || []).map(m => m.texto), ...(TAREFAS[r.id] || []).map(t => t.texto)].join(' ')).includes(b))
+    && (!p || r.de_id === p || r.para_id === p) && (!e || (r.etiquetas || []).includes(e)) && (!$('qAtras').checked || atrasado(r));
+}
+function desenharAbas() {
+  const n = a => daAba(a).filter(r => !r.feito_em).length;
+  const abas = [['meus', 'Meus recados', n('meus')], ['env', 'Que eu mandei', n('env')], ...QUADROS.map(q => [q.id, q.nome, n(q.id)]), ['hist', 'Histórico e busca']];
+  $('rcAbas').innerHTML = abas.map(([id, nome, q]) => `<button type="button" class="aba${id === ABA ? ' ativa' : ''}" data-v="${id}">${esc(nome)}${q ? `<span class="n">${q}</span>` : ''}</button>`).join('');
+  $('vHist').hidden = ABA !== 'hist'; $('vQuadro').hidden = ABA === 'hist'; $('qSisL').hidden = ABA !== 'env';
+}
+function peCartao(ids, r, avatar) {
+  const t = ids.flatMap(i => TAREFAS[i] || []), m = ids.reduce((s, i) => s + (MSGS[i] || []).length, 0), a = new Set(ids.flatMap(i => (ANEXOS[i] || []).map(x => x.caminho))).size;
+  return `<div class="qd-pe">${r.feito_em ? `<span>feito ${dhm(r.feito_em)}</span>` : prazoTxt(r.prazo)}${t.length ? `<span title="Tarefas feitas">☑ ${t.filter(x => x.feita_em).length}/${t.length}</span>` : ''}${m ? `<span title="Mensagens">💬 ${m}</span>` : ''}${a ? `<span title="Anexos">📎 ${a}</span>` : ''}${avatar}</div>`;
+}
+function cartaoHtml(r) {
+  const meu = r.para_id === eu(), nova = temNova(r), pode = podeMover(r);
+  const quem = r.automatico ? '' : ABA === 'meus' ? `De ${esc(nomePessoa(r.de_id))}${r.quadro_id ? ' · ' + esc(nomeQuadro(r)) : ''}` : r.de_id === r.para_id ? '' : `De ${esc(nomePessoa(r.de_id))}`;
+  return `<div class="qd-c${atrasado(r) ? ' atras' : ''}${nova ? ' novo-aviso' : ''}" data-c="${r.id}" tabindex="0" ${pode ? 'draggable="true"' : ''}>
+    ${(r.etiquetas || []).length ? `<div class="qd-etqs">${r.etiquetas.map(e => etq(e)).join('')}</div>` : ''}
+    ${quem || nova ? `<small>${quem}${nova ? '<span class="rc-nova">resposta nova</span>' : ''}</small>` : ''}<p class="qd-txt">${esc(r.texto)}</p>
+    ${peCartao([r.id], r, ABA === 'meus' ? '' : `<span class="qd-av" title="${meu ? 'Com você' : 'Com ' + esc(nomePessoa(r.para_id))}">${esc(iniciais(r.para_id))}</span>`)}
+    ${pode && !r.feito_em ? `<button type="button" class="qd-ok" data-ok title="Marcar como feito" aria-label="Marcar como feito">✓</button>` : ''}</div>`;
+}
+// "Que eu mandei": o mesmo recado para várias pessoas é um cartão só, na situação de quem está mais atrás
+const ORD = { novo: 0, visto: 1, andamento: 2, feito: 3 };
+function gruposEnviados() {
+  const g = new Map(); daAba('env').forEach(r => { const k = r.grupo || 'r' + r.id; (g.get(k) || g.set(k, []).get(k)).push(r); });
+  return [...g.values()].filter(x => x.some(passa));
+}
+function grupoHtml(g) {
+  const r = g.find(x => !x.feito_em) || g[0], nova = g.some(temNova), varios = g.length > 1;
+  return `<div class="qd-c${g.some(atrasado) ? ' atras' : ''}${nova ? ' novo-aviso' : ''}" data-g="${r.grupo || ''}" data-c="${r.id}" tabindex="0">
+    ${(r.etiquetas || []).length ? `<div class="qd-etqs">${r.etiquetas.map(e => etq(e)).join('')}</div>` : ''}
+    <small>Para ${varios ? `${g.length} pessoas · ${g.filter(x => x.feito_em).length} de ${g.length} feitos` : esc(nomePessoa(r.para_id))}${r.quadro_id ? ' · ' + esc(nomeQuadro(r)) : ''}${nova ? '<span class="rc-nova">resposta nova</span>' : ''}</small>
+    <p class="qd-txt">${esc(r.texto)}</p>${peCartao(g.map(x => x.id), r, '')}</div>`;
+}
+function desenhar() {
+  desenharAbas(); if (ABA === 'hist') return;
+  const env = ABA === 'env', cx = $('quadro'), rolX = cx.scrollLeft, rol = {};
+  cx.querySelectorAll('.qd-col').forEach(c => { rol[c.dataset.col] = c.querySelector('.qd-corpo').scrollTop; });
+  const colunas = env ? [['novo', 'Ainda não viu'], ['visto', 'Viu, não começou'], ['andamento', 'Em andamento'], ['feito', 'Feito']]
+    : [['sistema', 'Do sistema'], ['novo', 'Novo'], ['andamento', 'Em andamento'], ...listasDaAba().map(l => [String(l.id), l.nome, l]), ['feito', 'Feito']];
+  const por = {}; colunas.forEach(c => { por[c[0]] = []; });
+  if (env) gruposEnviados().forEach(g => por[g.map(estado).sort((a, b) => ORD[a] - ORD[b])[0]].push(g));
+  else daAba(ABA).filter(passa).forEach(r => por[colunaDe(r)].push(r));
+  const cr = x => Date.parse((env ? x[0] : x).criado_em), ft = x => env ? Math.max(...x.map(r => Date.parse(r.feito_em))) : Date.parse(x.feito_em);
+  for (const k in por) por[k].sort(k === 'feito' ? (a, b) => ft(b) - ft(a) : env ? (a, b) => b.some(temNova) - a.some(temNova) || cr(b) - cr(a) : (a, b) => pos(a) - pos(b) || b.id - a.id);
+  const setor = !env && ABA !== 'meus', vazios = { novo: 'Nenhum cartão novo.', andamento: 'Arraste para cá o que você começou.', feito: 'Nada feito nos últimos 30 dias.' };
+  cx.innerHTML = colunas.filter(([id]) => id !== 'sistema' || daAba(ABA).some(r => colunaDe(r) === 'sistema')).map(([id, nome, lista]) => {
+    const l = por[id], lim = LIMITE[ABA + ':' + id] || (id === 'sistema' || id === 'feito' ? 15 : 40);
+    return `<section class="qd-col ${id === 'sistema' ? 'sistema' : ''}" data-col="${id}" aria-label="${esc(nome)}">
+      <div class="qd-cab"><span title="${id === 'sistema' ? 'Recados criados sozinhos pelo sistema. Arraste para Em andamento quando começar.' : id === 'feito' ? 'Últimos 30 dias. Os mais antigos estão em Histórico e busca.' : esc(nome)}">${esc(nome)}</span><span class="n">${l.length}</span>${lista ? `<button type="button" data-lista="${lista.id}" title="Opções da lista" aria-label="Opções da lista ${esc(nome)}">⋯</button>` : ''}</div>
+      <div class="qd-corpo">${l.length ? l.slice(0, lim).map(env ? grupoHtml : cartaoHtml).join('') : `<p class="qd-vazio">${!env && vazios[id] || 'Nenhum cartão.'}</p>`}
+        ${l.length > lim ? `<button type="button" class="qd-add" style="margin:6px 0 0" data-mais="${id}">Mostrar mais ${Math.min(40, l.length - lim)} de ${l.length - lim}</button>` : ''}</div>
+      ${setor && id !== 'feito' && id !== 'sistema' ? `<button type="button" class="qd-add" data-add="${id}">＋ Adicionar cartão</button>` : ''}</section>`; }).join('')
+    + (env ? '' : '<button type="button" class="qd-add qd-nova" id="qNova">＋ Nova lista</button>');
+  cx.scrollLeft = rolX; cx.querySelectorAll('.qd-col').forEach(c => { c.querySelector('.qd-corpo').scrollTop = rol[c.dataset.col] || 0; });
+  const atr = (env ? daAba('env') : daAba(ABA)).filter(r => atrasado(r) && passa(r)).length;
+  $('qInfo').textContent = atr ? `${atr} atrasado${atr > 1 ? 's' : ''}` : '';
+}
+
+/* ---------- Mover ---------- */
+async function mover(r, destino, posicao = null) {
+  const antes = { ...r }, agora = new Date().toISOString();
+  // mostra na hora; se o banco recusar (recado que se fecha sozinho), volta ao lugar
+  Object.assign(r, { lista_id: /^\d+$/.test(destino) ? Number(destino) : null, posicao: posicao ?? r.posicao,
+    iniciado_em: destino === 'novo' ? null : destino === 'feito' ? r.iniciado_em : r.iniciado_em || agora, feito_em: destino === 'feito' ? r.feito_em || agora : null });
+  desenhar();
+  const { error } = await db.rpc('recado_mover', { p_id: r.id, p_destino: destino, p_posicao: posicao });
+  if (error) { Object.assign(r, antes); desenhar(); aviso(error.message, true); return false; }
+  return true;
+}
+function ligarArrasto() {
+  const cx = $('quadro'), marca = document.createElement('div'); marca.className = 'qd-marca';
+  const limpar = () => { marca.remove(); cx.querySelectorAll('.alvo, .arrastando').forEach(x => x.classList.remove('alvo', 'arrastando')); };
+  cx.addEventListener('dragstart', e => { const c = e.target.closest?.('.qd-c[draggable=true]'); if (!c) return;
+    ARRASTA = DADOS.find(r => r.id === Number(c.dataset.c)); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.dataset.c); setTimeout(() => c.classList.add('arrastando')); });
+  cx.addEventListener('dragover', e => { if (!ARRASTA) return; const col = e.target.closest('.qd-col'); if (!col) return;
+    const id = col.dataset.col; if (id === 'sistema' && !ARRASTA.automatico) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+    cx.querySelectorAll('.alvo').forEach(x => x !== col && x.classList.remove('alvo')); col.classList.add('alvo');
+    const r = cx.getBoundingClientRect(); if (e.clientX > r.right - 60) cx.scrollLeft += 14; else if (e.clientX < r.left + 60) cx.scrollLeft -= 14;
+    if (id === 'feito') return marca.remove();
+    const corpo = col.querySelector('.qd-corpo'), prox = [...corpo.querySelectorAll('.qd-c:not(.arrastando)')].find(c => { const q = c.getBoundingClientRect(); return e.clientY < q.top + q.height / 2; });
+    corpo.insertBefore(marca, prox || corpo.querySelector('[data-mais]')); });
+  cx.addEventListener('drop', e => { const r = ARRASTA, col = e.target.closest('.qd-col'); if (!r || !col) return; e.preventDefault();
+    let dest = col.dataset.col; if (dest === 'sistema') { if (!r.automatico) return; dest = 'novo'; }
+    const viz = (el, dir) => { while (el && !(el.matches('.qd-c') && Number(el.dataset.c) !== r.id)) el = el[dir]; return el ? pos(DADOS.find(x => x.id === Number(el.dataset.c))) : null; };
+    const a = marca.parentNode ? viz(marca.previousElementSibling, 'previousElementSibling') : null, b = marca.parentNode ? viz(marca.nextElementSibling, 'nextElementSibling') : null;
+    const p = dest === 'feito' ? null : a !== null && b !== null ? (a + b) / 2 : a !== null ? a + 1 : b !== null ? b - 1 : null;
+    ARRASTA = null; limpar();
+    // cartão de setor visto em "Meus recados": as listas particulares não valem para ele
+    if (ABA === 'meus' && r.quadro_id && (/^\d+$/.test(dest) || dest === colunaDe(r))) { if (/^\d+$/.test(dest)) aviso(`Este cartão é do quadro ${nomeQuadro(r)}. Para pôr numa lista, abra esse quadro.`, true); return; }
+    if (dest === 'feito' && r.feito_em) return;
+    mover(r, dest, p); });
+  cx.addEventListener('dragend', () => { ARRASTA = null; limpar(); if (PENDENTE) { PENDENTE = false; carregar(); } });
+}
+
+/* ---------- Listas ---------- */
+function novaLista() {
+  const m = abrirModal(`<h2>Nova lista</h2><div class="campo"><label>Nome da lista</label><input id="nlN" maxlength="40" placeholder="Aguardando fornecedor"></div>
+    <p class="bloco-sub">${ABA === 'meus' ? 'Só você vê esta lista.' : 'A lista aparece para toda a equipe do quadro.'}</p>
+    <div class="acoes"><button class="btn" data-n>Voltar</button><button class="btn primario" data-s>Criar lista</button></div>`);
+  const i = m.querySelector('#nlN'); i.focus(); m.querySelector('[data-n]').onclick = () => m.remove();
+  const salvar = async () => { const nome = i.value.trim(); if (!nome) return aviso('Escreva o nome da lista', true);
+    const ls = listasDaAba(), { error } = await db.from('recados_listas').insert({ nome, ordem: ls.length ? Math.max(...ls.map(l => l.ordem)) + 1 : 1, ...(ABA === 'meus' ? { dono_id: eu() } : { quadro_id: ABA }) });
+    if (error) return aviso('Não criou a lista: ' + error.message, true); m.remove(); carregar(); };
+  m.querySelector('[data-s]').onclick = salvar; i.onkeydown = e => { if (e.key === 'Enter') salvar(); };
+}
+function opcoesLista(id) {
+  const ls = listasDaAba(), k = ls.findIndex(l => l.id === id), l = ls[k]; if (!l) return;
+  const m = abrirModal(`<h2>Lista</h2><div class="campo"><label>Nome da lista</label><input id="olN" maxlength="40" value="${esc(l.nome)}"></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">${k > 0 ? '<button class="btn fino" data-d="-1">← Mover para a esquerda</button>' : ''}${k < ls.length - 1 ? '<button class="btn fino" data-d="1">Mover para a direita →</button>' : ''}<button class="btn fino" data-arq>Arquivar lista</button></div>
+    <p class="bloco-sub" style="margin-top:8px">Ao arquivar, os cartões voltam para "Em andamento". Nenhum é apagado.</p>
+    <div class="acoes"><button class="btn" data-n>Voltar</button><button class="btn primario" data-s>Salvar nome</button></div>`);
+  const gravar = async (x, d) => { const { error } = await db.from('recados_listas').update(d).eq('id', x); if (error) aviso('Não salvou: ' + error.message, true); return !error; };
+  m.querySelector('[data-n]').onclick = () => m.remove();
+  m.querySelector('[data-s]').onclick = async () => { const nome = m.querySelector('#olN').value.trim(); if (!nome) return aviso('Escreva o nome da lista', true); if (await gravar(id, { nome })) { m.remove(); carregar(); } };
+  m.querySelector('[data-arq]').onclick = async () => { if (await gravar(id, { arquivada_em: new Date().toISOString() })) { m.remove(); carregar(); } };
+  m.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => { const v = k + Number(b.dataset.d), nova = ls.slice(); nova.splice(v, 0, nova.splice(k, 1)[0]);
+    const ok = await Promise.all(nova.map((x, i) => x.ordem === i + 1 || gravar(x.id, { ordem: i + 1 }))); if (ok.every(Boolean)) { m.remove(); carregar(); } });
+}
+
+/* ---------- Cartão aberto ---------- */
+function abrirCartao(id, grupo) {
+  const g = grupo && DADOS.filter(r => r.grupo === grupo && r.de_id === eu());
+  if (g && g.length > 1) return abrirGrupo(g);
+  const r = DADOS.find(x => x.id === id); if (!r) return;
+  const m = abrirModal(`<div class="ct-grade"><div><small id="ctQuem" class="bloco-sub"></small><p class="ct-texto" id="ctTexto"></p><div id="ctAnexos"></div>
+      <h3>Tarefas</h3><div id="ctTar"></div><div class="ct-lin"><input id="ctTarN" maxlength="200" placeholder="Nova tarefa" aria-label="Nova tarefa"><button type="button" class="btn fino" id="ctTarB">Adicionar</button></div>
+      <h3>Conversa</h3><div id="ctConv"></div><div class="ct-lin"><textarea id="ctMsg" rows="2" maxlength="2000" placeholder="Escreva uma resposta" aria-label="Resposta"></textarea><button type="button" class="btn fino" id="ctMsgB">Enviar</button></div></div>
+    <div class="ct-lado" id="ctLado"></div></div><div class="acoes"><button class="btn" id="ctFechar">Fechar</button></div>`);
+  m.querySelector('.modal').classList.add('form', 'ct');
+  ABERTO = { id, m }; const q = s => m.querySelector(s);
+  new MutationObserver((_, o) => { if (!m.isConnected) { o.disconnect(); if (ABERTO?.m === m) ABERTO = null; } }).observe(document.body, { childList: true });
+  q('#ctFechar').onclick = () => m.remove();
+  const atual = () => DADOS.find(x => x.id === id) || r;
+  const tarefa = async () => { const t = q('#ctTarN').value.trim(); if (!t) return aviso('Escreva a tarefa', true);
+    const { error } = await db.from('recados_tarefas').insert({ recado_id: id, texto: t }); if (error) return aviso('Não salvou: ' + error.message, true); q('#ctTarN').value = ''; await carregar(); q('#ctTarN')?.focus(); };
+  q('#ctTarB').onclick = tarefa; q('#ctTarN').onkeydown = e => { if (e.key === 'Enter') tarefa(); };
+  q('#ctMsgB').onclick = async () => { const t = q('#ctMsg').value.trim(); if (!t) return aviso('Escreva a resposta', true); q('#ctMsgB').disabled = true;
+    const { error } = await db.from('recados_mensagens').insert({ recado_id: id, texto: t }); q('#ctMsgB').disabled = false;
+    if (error) return aviso('Não enviou: ' + error.message, true); q('#ctMsg').value = ''; carregar(); };
+  m.addEventListener('click', async e => {
+    const x = e.target.closest('button, input'); if (!x) return; const d = x.dataset;
+    if (d.arq) abrirAnexo(d.arq);
+    else if (d.tira) { const { error } = await db.from('recados_tarefas').delete().eq('id', Number(d.tira)); if (error) return aviso('Não tirou: ' + error.message, true); carregar(); }
+    else if (d.tar) { const { error } = await db.from('recados_tarefas').update({ feita_em: x.checked ? new Date().toISOString() : null }).eq('id', Number(d.tar)); if (error) { x.checked = !x.checked; return aviso('Não salvou: ' + error.message, true); } carregar(); }
+    else if (d.etq) { const c = atual(), l = c.etiquetas || [], n = l.includes(d.etq) ? l.filter(y => y !== d.etq) : [...l, d.etq];
+      const { error } = await db.rpc('recado_etiquetar', { p_id: id, p_etiquetas: n }); if (error) return aviso(error.message, true); carregar(); }
+    else if (d.ir) { if (await mover(atual(), d.ir)) { if (d.ir === 'feito') { m.remove(); aviso('Cartão concluído'); } carregar(); } }
+    else if ('anexar' in d) q('#ctArq').click();
+    else if ('editar' in d) editarCartao([atual()]);
+    else if ('passar' in d) passarCartao(atual());
+  });
+  m.addEventListener('change', async e => {
+    if (e.target.id === 'ctMover') { await mover(atual(), e.target.value); carregar(); }
+    if (e.target.id === 'ctArq' && e.target.files.length) { const n = await anexar([...e.target.files], [id]); if (n) aviso(n > 1 ? `${n} anexos enviados` : 'Anexo enviado'); carregar(); }
+  });
+  redesenharCartao();
+  // abriu: a resposta nova foi lida
+  if (temNova(r)) { const c = r.para_id === eu() ? { nova_msg_para: false } : { nova_msg_de: false }; Object.assign(r, c); db.from('recados').update(c).eq('id', id).then(() => desenhar()); }
+}
+function redesenharCartao() {
+  const { id, m } = ABERTO, r = DADOS.find(x => x.id === id), q = s => m.querySelector(s); if (!r) { m.remove(); return; }
+  const tar = TAREFAS[id] || [], feitas = tar.filter(t => t.feita_em).length, pode = podeMover(r), admin = CTX.admin;
+  q('#ctQuem').innerHTML = `${esc(nomeQuadro(r))} · de ${esc(nomePessoa(r.de_id))} para ${esc(nomePessoa(r.para_id))} · ${dhm(r.criado_em)} ${prazoTxt(r.prazo)} ${sit(r)}${r.editado_em ? ` · alterado em ${dhm(r.editado_em)}` : ''}`;
+  q('#ctTexto').textContent = r.texto; q('#ctAnexos').innerHTML = anexosHtml([id]);
+  q('#ctTar').innerHTML = (tar.length ? `<div class="ct-barra"><i style="width:${Math.round(feitas / tar.length * 100)}%"></i></div>` : '')
+    + tar.map(t => `<div class="ct-tar${t.feita_em ? ' ok' : ''}"><label title="${t.feita_em ? `Feita por ${esc(nomePessoa(t.feita_por))} em ${dhm(t.feita_em)}` : ''}"><input type="checkbox" data-tar="${t.id}"${t.feita_em ? ' checked' : ''}><span>${esc(t.texto)}</span></label>${t.criado_por === eu() ? `<button type="button" data-tira="${t.id}" title="Tirar tarefa" aria-label="Tirar tarefa">×</button>` : ''}</div>`).join('');
+  q('#ctConv').innerHTML = conversaHtml(r) || vazio('Nenhuma mensagem ainda.');
+  const listas = LISTAS.filter(l => r.quadro_id ? l.quadro_id === r.quadro_id : l.dono_id === r.para_id);
+  const onde = r.feito_em ? 'feito' : listas.some(l => l.id === r.lista_id) ? String(r.lista_id) : r.iniciado_em ? 'andamento' : 'novo';
+  const edita = !r.automatico && !r.feito_em && (r.de_id === eu() || (r.quadro_id && admin)), passaPessoa = !r.automatico && !r.feito_em && (r.quadro_id ? pode : r.de_id === eu() && !(MSGS[id] || []).length && !(ANEXOS[id] || []).some(a => a.enviado_por !== eu()));
+  q('#ctLado').innerHTML = `${pode ? `<h3>Mover para</h3><select id="ctMover">${[['novo', r.automatico ? 'Do sistema' : 'Novo'], ['andamento', 'Em andamento'], ...listas.map(l => [String(l.id), l.nome]), ['feito', 'Feito']].map(([v, n]) => `<option value="${v}"${v === onde ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      ${r.feito_em ? '' : `${r.iniciado_em ? '' : '<button type="button" class="btn fino" data-ir="andamento">▶ Comecei</button>'}<button type="button" class="btn primario fino" data-ir="feito">✓ Feito</button>`}` : ''}
+    ${r.link ? `<a class="btn fino" href="../${esc(r.link)}">Abrir tela</a>` : ''}${/pedidos\.html\?abrir=\d+/.test(r.link || '') ? `<a class="btn fino" href="../${esc(r.link)}&imprimir=1">🖨 Imprimir pedido</a>` : ''}
+    <h3>Etiquetas</h3><div class="ct-etqs">${Object.keys(ETQ).map(e => etq(e).replace('<span', `<button type="button" data-etq="${e}" aria-pressed="${(r.etiquetas || []).includes(e)}"`).replace('</span>', '</button>')).join('')}</div>
+    <h3>Cartão</h3><button type="button" class="btn fino" data-anexar>📎 Anexar arquivo</button><input type="file" id="ctArq" multiple hidden accept="image/*,.pdf,.xlsx,.xls,.csv,.docx,.doc">
+    ${edita ? '<button type="button" class="btn fino" data-editar>Alterar texto ou prazo</button>' : ''}${passaPessoa ? '<button type="button" class="btn fino" data-passar>Passar para outra pessoa</button>' : ''}`;
+}
+function abrirGrupo(g) {
+  const r = g[0], m = abrirModal(`<small class="bloco-sub">Mandado para ${g.length} pessoas · ${dhm(r.criado_em)} ${prazoTxt(r.prazo)}</small><p class="ct-texto">${esc(r.texto)}</p>${anexosHtml(g.map(x => x.id))}
+    ${g.slice().sort((a, b) => nomePessoa(a.para_id).localeCompare(nomePessoa(b.para_id))).map(x => `<div class="ct-pess"><span>${esc(nomePessoa(x.para_id))}${temNova(x) ? '<span class="rc-nova">resposta nova</span>' : ''}</span><span>${sit(x)} <button type="button" class="btn fino" data-um="${x.id}">Abrir</button></span></div>`).join('')}
+    <div class="acoes">${g.some(x => !x.feito_em) && !r.automatico ? '<button class="btn" data-ed>Alterar texto ou prazo</button>' : ''}<button class="btn" data-n>Fechar</button></div>`);
+  m.querySelector('.modal').style.maxWidth = '620px';
+  m.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.arq) abrirAnexo(b.dataset.arq); else if (b.dataset.um) { m.remove(); abrirCartao(Number(b.dataset.um)); }
+    else if ('ed' in b.dataset) { m.remove(); editarCartao(g.filter(x => !x.feito_em)); } else if ('n' in b.dataset) m.remove(); });
+}
+function editarCartao(rs) {
+  const r = rs[0], m = abrirModal(`<h2>Alterar cartão</h2><div class="campo"><label>Texto *</label><textarea id="edT" rows="6" maxlength="2000">${esc(r.texto)}</textarea></div><div class="campo"><label>Prazo (opcional)</label><input type="date" id="edD" value="${r.prazo || ''}"></div>
+    ${rs.length > 1 ? `<p class="bloco-sub">Vale para as ${rs.length} pessoas que receberam.</p>` : ''}<div class="acoes"><button class="btn" data-n>Voltar</button><button class="btn primario" data-s>Salvar</button></div>`);
+  m.querySelector('[data-n]').onclick = () => m.remove();
+  m.querySelector('[data-s]').onclick = async () => { const t = m.querySelector('#edT').value.trim(), p = m.querySelector('#edD').value || null; if (!t) return aviso('Escreva o recado', true);
+    const erro = (await Promise.all(rs.map(x => db.rpc('recado_editar', { p_id: x.id, p_texto: t, p_prazo: p })))).find(x => x.error); if (erro) return aviso(erro.error.message, true);
+    m.remove(); aviso('Cartão alterado'); carregar(); };
+}
+function passarCartao(r) {
+  const l = (r.quadro_id ? EQUIPE.filter(e => e.quadro_id === r.quadro_id) : PESSOAS.filter(p => p.id !== r.de_id)).filter(p => p.id !== r.para_id);
+  const m = abrirModal(`<h2>Passar para outra pessoa</h2><div class="campo"><label>Para</label><select id="psP">${l.map(p => `<option value="${p.id}">${esc(nomePessoa(p.id))}</option>`).join('')}</select></div>
+    ${r.quadro_id ? '' : `<p class="bloco-sub">${esc(nomePessoa(r.para_id))} deixa de ver este recado.</p>`}
+    <div class="acoes"><button class="btn" data-n>Voltar</button><button class="btn primario" data-s>Passar</button></div>`);
+  if (!l.length) { m.remove(); return aviso('Não há outra pessoa neste quadro', true); }
+  m.querySelector('[data-n]').onclick = () => m.remove();
+  m.querySelector('[data-s]').onclick = async () => { const para = m.querySelector('#psP').value, { error } = await db.rpc('recado_passar', { p_id: r.id, p_para: para }); if (error) return aviso(error.message, true);
+    m.remove(); aviso(`Cartão passado para ${nomePessoa(para)}`); carregar(); };
+}
+
+/* ---------- Novo cartão ---------- */
+function novoCartao(coluna) {
+  const onde0 = QUADROS.some(q => q.id === ABA) ? ABA : '';
+  const m = abrirModal(`<h2>Novo cartão</h2>
+    <div class="campo"><label>Onde</label><select id="rcO"><option value="">Particular (só você e quem receber)</option>${QUADROS.map(q => `<option value="${q.id}"${q.id === onde0 ? ' selected' : ''}>Quadro ${esc(q.nome)} (toda a equipe vê)</option>`).join('')}</select></div>
+    <div class="campo"><label><span id="rcPl"></span> * <small id="rcQt" class="rc-qt"></small></label><div id="rcPs"></div></div>
+    <div class="campo"><label>Recado *</label><textarea id="rcT" rows="4" maxlength="2000" placeholder="O que precisa ser feito"></textarea></div>
     <div class="campo"><label>Prazo (opcional)</label><input type="date" id="rcD"></div>
     ${inputArquivos('rcA')}
-    <div class="acoes"><button class="btn" id="rcN">Voltar</button><button class="btn primario" id="rcS">Mandar</button></div>`);
-  const marcados = () => [...m.querySelectorAll('.rcP:checked')].map(x => x.value);
-  const contar = () => { const n = marcados().length; m.querySelector('#rcQt').textContent = n ? `· ${n} pessoa${n > 1 ? 's' : ''}` : '';
-    m.querySelector('#rcTodos').checked = n === op.length; };
-  m.querySelector('#rcTodos').onchange = e => { m.querySelectorAll('.rcP').forEach(x => x.checked = e.target.checked); contar(); };
-  m.querySelectorAll('.rcP').forEach(x => x.onchange = contar);
-  m.querySelector('#rcN').onclick = () => m.remove();
-  m.querySelector('#rcS').onclick = async () => {
-    const para = marcados(), texto = m.querySelector('#rcT').value.trim(), arqs = [...m.querySelector('#rcA').files];
-    if (!para.length || !texto) return aviso('Escolha pelo menos uma pessoa e escreva o recado', true);
-    m.querySelector('#rcS').disabled = true;
-    const grupo = para.length > 1 ? crypto.randomUUID() : null, prazo = m.querySelector('#rcD').value || null;
-    const { data, error } = await db.from('recados').insert(para.map(p => ({ para_id: p, texto, prazo, grupo }))).select('id');
-    if (error) { m.querySelector('#rcS').disabled = false; return aviso('Não mandou: ' + error.message, true); }
-    await anexar(arqs, (data || []).map(r => r.id));
-    aviso(para.length > 1 ? `Recado enviado para ${para.length} pessoas` : 'Recado enviado: aparece na faixa azul e em Recados da pessoa'); m.remove(); carregar();
+    <div class="acoes"><button class="btn" id="rcN">Voltar</button><button class="btn primario" id="rcS">Criar cartão</button></div>`);
+  const q = s => m.querySelector(s), marcados = () => q('#rcO').value ? [q('#rcU').value] : [...m.querySelectorAll('.rcP:checked')].map(x => x.value);
+  const pessoas = () => { const o = q('#rcO').value; q('#rcQt').textContent = '';
+    if (o) { q('#rcPl').textContent = 'Responsável'; const l = EQUIPE.filter(e => e.quadro_id === o);
+      q('#rcPs').innerHTML = `<select id="rcU">${l.map(p => `<option value="${p.id}"${p.id === eu() ? ' selected' : ''}>${esc(nomePessoa(p.id))}${p.id === eu() ? ' (você)' : ''}</option>`).join('')}</select>`; return; }
+    q('#rcPl').textContent = 'Para';
+    const op = PESSOAS.filter(p => p.id !== eu()).sort((a, b) => nomePessoa(a.id).localeCompare(nomePessoa(b.id)));
+    q('#rcPs').innerHTML = `<div class="rc-escolha"><label class="rc-todos"><input type="checkbox" id="rcTodos"> <b>Todos</b></label>${op.map(p => `<label><input type="checkbox" class="rcP" value="${p.id}"> ${esc(nomePessoa(p.id))}</label>`).join('')}</div>`;
+    const contar = () => { const n = marcados().length; q('#rcQt').textContent = n ? `· ${n} pessoa${n > 1 ? 's' : ''}` : ''; q('#rcTodos').checked = n === op.length; };
+    q('#rcTodos').onchange = e => { m.querySelectorAll('.rcP').forEach(x => x.checked = e.target.checked); contar(); };
+    m.querySelectorAll('.rcP').forEach(x => x.onchange = contar); };
+  pessoas(); q('#rcO').onchange = pessoas; q('#rcT').focus(); q('#rcN').onclick = () => m.remove();
+  q('#rcS').onclick = async () => {
+    const quadro = q('#rcO').value || null, para = marcados(), texto = q('#rcT').value.trim(), arqs = [...q('#rcA').files], prazo = q('#rcD').value || null;
+    if (!para.length || !para[0] || !texto) return aviso('Escolha a pessoa e escreva o recado', true);
+    q('#rcS').disabled = true;
+    const grupo = para.length > 1 ? crypto.randomUUID() : null;
+    const { data, error } = await db.from('recados').insert(para.map(p => ({ para_id: p, texto, prazo, grupo, quadro_id: quadro }))).select('id');
+    if (error) { q('#rcS').disabled = false; return aviso('Não criou: ' + error.message, true); }
+    const ids = (data || []).map(r => r.id); await anexar(arqs, ids);
+    if (quadro && quadro === ABA && coluna && coluna !== 'novo') { const { error: e2 } = await db.rpc('recado_mover', { p_id: ids[0], p_destino: coluna, p_posicao: null }); if (e2) aviso(e2.message, true); }
+    aviso(para.length > 1 ? `Recado enviado para ${para.length} pessoas` : quadro ? 'Cartão criado no quadro' : 'Recado enviado'); m.remove(); carregar();
   };
 }
 
 // Histórico e busca: todos os recados que a pessoa mandou ou recebeu, sem limite de 30 dias (um por destinatário)
-const atrasado = r => !r.feito_em && r.prazo && r.prazo < hojeISO();
 async function carregarHist() {
   const de = $('hDe').value, ate = $('hAte').value, dir = $('hDir').value, eu = CTX.usuario.id;
   try {
@@ -220,8 +467,9 @@ async function carregarHist() {
   desenharHist();
 }
 function filtrarHist() {
-  const b = semAcento($('hBusca').value.trim()), pes = $('hPessoa').value, st = $('hSit').value, eu = CTX.usuario.id;
+  const qd = $('hQuadro').value, b = semAcento($('hBusca').value.trim()), pes = $('hPessoa').value, st = $('hSit').value, eu = CTX.usuario.id;
   return HIST.filter(r => {
+    if (qd && (qd === '-' ? r.quadro_id : r.quadro_id !== qd)) return false;
     if (pes && r.de_id !== pes && r.para_id !== pes) return false;
     if (st === 'aberto' && r.feito_em) return false;
     if (st === 'atrasado' && !atrasado(r)) return false;
@@ -233,9 +481,9 @@ function filtrarHist() {
 function desenharHist() {
   const l = filtrarHist(), eu = CTX.usuario.id;
   $('hContagem').textContent = `${l.length} recado${l.length === 1 ? '' : 's'}`;
-  $('hist').innerHTML = l.length ? `<div style="overflow:auto"><table class="rc-htab"><thead><tr><th>Enviado</th><th>De</th><th>Para</th><th>Recado</th><th>Prazo</th><th>Situação</th></tr></thead><tbody>${l.slice(0, 500).map(r => `
+  $('hist').innerHTML = l.length ? `<div style="overflow:auto"><table class="rc-htab"><thead><tr><th>Enviado</th><th>De</th><th>Para</th><th>Quadro</th><th>Recado</th><th>Prazo</th><th>Situação</th></tr></thead><tbody>${l.slice(0, 500).map(r => `
       <tr class="${ABERTOS.has('h' + r.id) ? 'aberto' : ''}" data-h="${r.id}"><td class="nw">${dhm(r.criado_em)}</td>
-        <td class="nw">${r.de_id === eu ? '<b>Eu</b>' : esc(nomePessoa(r.de_id))}</td><td class="nw">${r.para_id === eu ? '<b>Eu</b>' : esc(nomePessoa(r.para_id))}</td>
+        <td class="nw">${r.de_id === eu ? '<b>Eu</b>' : esc(nomePessoa(r.de_id))}</td><td class="nw">${r.para_id === eu ? '<b>Eu</b>' : esc(nomePessoa(r.para_id))}</td><td class="nw">${esc(nomeQuadro(r))}</td>
         <td class="txt" title="Clique para ver o recado inteiro"><p class="rc-corpo">${esc(r.texto)}</p>${r.resposta ? `<small class="rc-resp rc-corpo">↳ ${esc(r.resposta)}</small>` : ''}${anexosHtml([r.id])}</td>
         <td class="nw">${r.prazo ? (atrasado(r) ? `<span class="rc-prazo atrasado">${dm(r.prazo)} · atrasado</span>` : dm(r.prazo)) : ''}</td><td class="nw">${sit(r)}</td></tr>`).join('')}</tbody></table></div>
       ${l.length > 500 ? '<p class="bloco-sub">Mostrando os 500 mais recentes. Use os filtros ou exporte para ver todos.</p>' : ''}`
@@ -249,38 +497,39 @@ function desenharHist() {
 (async () => {
   CTX = await iniciarTela();
   if (!CTX) return;
-  $('btnRecado').onclick = novoRecado;
-  const alternar = (el, id) => { ABERTOS.has(id) ? ABERTOS.delete(id) : ABERTOS.add(id); el.classList.toggle('aberto'); };
-  document.querySelector('main').addEventListener('click', e => { const a = e.target.closest('[data-arq]'); if (a) { e.stopPropagation(); abrirAnexo(a.dataset.arq); } }, true);
-  $('rec').addEventListener('click', e => { const l = e.target.closest('[data-id]'); if (!l) return;
-    if (e.target.closest('[data-feito]')) responderRecado(Number(l.dataset.id), true);
-    else if (e.target.closest('[data-resp]')) responderRecado(Number(l.dataset.id), false);
-    else if (e.target.closest('[data-inicio]')) comecei(Number(l.dataset.id));
-    else if (e.target.closest('.rc-corpo')) alternar(l, Number(l.dataset.id)); });
-  $('env').addEventListener('click', e => { const b = e.target.closest('[data-resp-env]'); if (!b) return;
-    e.stopPropagation(); responderRecado(Number(b.dataset.respEnv), false); }, true);
-  ['env', 'fei'].forEach(id => $(id).addEventListener('click', e => { const l = e.target.closest('[data-env]');
-    if (l && !getSelection().toString()) alternar(l, l.dataset.env); }));
-  document.querySelector('.seg').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b) return;
-    FILTRO = b.dataset.f; document.querySelectorAll('.seg [data-f]').forEach(x => x.setAttribute('aria-pressed', x === b)); carregar(); });
+  $('btnRecado').onclick = () => novoCartao();
+  const trocar = a => { ABA = a; $('quadro').scrollLeft = 0; desenhar(); if (a === 'hist') carregarHist(); marcarVistos(); };
+  $('rcAbas').onclick = e => { const b = e.target.closest('[data-v]'); if (b) trocar(b.dataset.v); };
+  ligarArrasto();
+  const abrir = c => abrirCartao(Number(c.dataset.c), c.dataset.g);
+  $('quadro').addEventListener('click', e => { const t = e.target, c = t.closest('.qd-c');
+    if (t.closest('[data-ok]')) mover(DADOS.find(r => r.id === Number(c.dataset.c)), 'feito').then(ok => ok && aviso('Cartão concluído. Para desfazer, arraste de volta.'));
+    else if (t.closest('[data-mais]')) { const k = ABA + ':' + t.dataset.mais; LIMITE[k] = (LIMITE[k] || 40) + 40; desenhar(); }
+    else if (t.closest('[data-lista]')) opcoesLista(Number(t.closest('[data-lista]').dataset.lista));
+    else if (t.closest('[data-add]')) novoCartao(t.dataset.add);
+    else if (t.closest('#qNova')) novaLista();
+    else if (c && !getSelection().toString()) abrir(c); });
+  $('quadro').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.qd-c')) abrir(e.target); });
+  ligarBusca($('qBusca'), desenhar); ['qPessoa', 'qEtq', 'qAtras', 'qSis'].forEach(id => $(id).addEventListener('change', desenhar));
+  $('qLimpar').onclick = () => { ['qBusca', 'qPessoa', 'qEtq'].forEach(id => $(id).value = ''); $('qAtras').checked = false; desenhar(); };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') carregar(); });
   // histórico: começa nos últimos 90 dias; período e direção buscam de novo no banco, o resto filtra na tela
   const ini = () => { $('hDe').value = new Date(Date.now() - 90 * 864e5).toLocaleDateString('sv-SE'); $('hAte').value = ''; };
   ini();
   ['hDe', 'hAte', 'hDir'].forEach(id => $(id).addEventListener('change', carregarHist));
-  ['hPessoa', 'hSit'].forEach(id => $(id).addEventListener('change', desenharHist));
+  ['hPessoa', 'hSit', 'hQuadro'].forEach(id => $(id).addEventListener('change', desenharHist));
   ligarBusca($('hBusca'), desenharHist);
-  $('hLimpar').onclick = () => { ini(); ['hBusca', 'hDir', 'hPessoa', 'hSit'].forEach(id => $(id).value = ''); carregarHist(); };
-  $('hist').addEventListener('click', e => { const tr = e.target.closest('[data-h]'); if (!tr || !e.target.closest('td.txt') || getSelection().toString()) return;
+  $('hLimpar').onclick = () => { ini(); ['hBusca', 'hDir', 'hPessoa', 'hSit', 'hQuadro'].forEach(id => $(id).value = ''); carregarHist(); };
+  $('hist').addEventListener('click', e => { const a = e.target.closest('[data-arq]'); if (a) return abrirAnexo(a.dataset.arq);
+    const tr = e.target.closest('[data-h]'); if (!tr || !e.target.closest('td.txt') || getSelection().toString()) return;
     const k = 'h' + tr.dataset.h; ABERTOS.has(k) ? ABERTOS.delete(k) : ABERTOS.add(k); tr.classList.toggle('aberto'); });
   botoesRelatorio('hRel', () => ({ arquivo: 'recados_historico', titulo: 'Histórico de recados',
-    colunas: ['Enviado em', 'De', 'Para', 'Recado', 'Prazo', 'Situação', 'Visto em', 'Começou em', 'Feito em', 'Resposta'],
-    linhas: filtrarHist().map(r => [dhm(r.criado_em), nomePessoa(r.de_id), nomePessoa(r.para_id), r.texto, r.prazo ? dm(r.prazo) : '',
+    colunas: ['Enviado em', 'De', 'Para', 'Quadro', 'Recado', 'Prazo', 'Situação', 'Visto em', 'Começou em', 'Feito em', 'Resposta'],
+    linhas: filtrarHist().map(r => [dhm(r.criado_em), nomePessoa(r.de_id), nomePessoa(r.para_id), nomeQuadro(r), r.texto, r.prazo ? dm(r.prazo) : '',
       atrasado(r) ? 'atrasado' : ROT[estado(r)], dhm(r.visto_em), dhm(r.iniciado_em), dhm(r.feito_em), r.resposta || '']) }));
-  $('rcAbas').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return;
-    $('rcAbas').querySelectorAll('.aba').forEach(x => x.classList.toggle('ativa', x === b));
-    $('vHist').hidden = b.dataset.v !== 'hist'; $('vPend').hidden = b.dataset.v === 'hist'; if (b.dataset.v === 'hist') carregarHist(); };
-  await carregar();   // carregar() global: o sistema já recarrega sozinho quando alguém mexe em recados
+  await carregar();
+  // tempo real: com o cartão aberto, atualiza por dentro sem apagar o que está sendo digitado
+  ouvirMudancas(null, () => carregar());
 })();
 </script>
 </body>
