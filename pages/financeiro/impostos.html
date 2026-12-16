@@ -6,70 +6,253 @@
 <title>Impostos · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612150456">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612161535">
 <style>
-  .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  @media (max-width: 1000px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .barra-ferr .ferr select { width: auto; padding: 5px 8px; font-size: 13px; } #filtros { display: inline-flex; gap: 6px; } #filtros:empty { display: none; }
+  th.num { text-align: right; }
+  .kpi-valor { font-size: 22px; } .kpi .alerta-txt { color: var(--erro); }
+  .duas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; margin-bottom: 16px; }
+  @media (max-width: 1100px) { .duas { grid-template-columns: minmax(0, 1fr); } }
+  h2.tit-bloco { font-size: 14px; margin: 0 0 8px; display: flex; gap: 8px; align-items: baseline; } h2.tit-bloco small { font-weight: 400; color: var(--texto-suave); font-size: 12px; }
+  .lado td:first-child { color: var(--texto-suave); } .lado tr.forte td { font-weight: 650; color: var(--texto); border-top: 1px solid var(--texto-suave); }
+  .atencao { list-style: none; margin: 0; padding: 0; } .atencao li { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; gap: 10px; padding: 9px 14px; border-top: 1px solid var(--linha); align-items: start; font-size: 13px; }
+  .atencao li:first-child { border-top: 0; } .atencao b { font-weight: 600; } .atencao p { margin: 2px 0 0; font-size: 12.5px; color: var(--texto-suave); line-height: 1.4; }
+  .atencao .quando { font-size: 12px; font-weight: 600; color: var(--texto-suave); white-space: nowrap; } .atencao .quando.ja { color: var(--erro); }
+  tr.abre { cursor: pointer; } tr.abre td:first-child::before { content: "▸ "; color: var(--texto-suave); } tr.abre.on td:first-child::before { content: "▾ "; }
+  tr.det > td { background: #fafbfc; font-size: 12.5px; line-height: 1.5; padding: 10px 16px 14px; } tr.det table { width: auto; min-width: 420px; margin: 4px 0 8px; } tr.det th, tr.det td td { padding: 3px 14px 3px 0; border: 0; background: none; } tr.det p { margin: 0 0 6px; max-width: 900px; }
+  td small.sub2 { display: block; color: var(--texto-suave); font-size: 11.5px; } td.desc { max-width: 420px; } td.desc div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .barra-p { width: 110px; height: 6px; border-radius: 4px; background: var(--linha); overflow: hidden; margin-top: 4px; } .barra-p i { display: block; height: 100%; background: var(--ok); }
+  tr.tot td { font-weight: 650; border-top: 1px solid var(--texto-suave); }
   .empresa-bloco { margin-bottom: 22px; }
   .empresa-bloco h2 { font-size: 15px; margin: 0 0 8px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
   .empresa-bloco h2 small { font-weight: 400; color: var(--texto-suave); font-size: 12.5px; }
   td.pct { font-weight: 650; }
   .falta { display: inline-block; background: #fff4d6; color: #7a5600; border-radius: 10px; padding: 1px 8px; font-size: 11.5px; margin: 1px 2px 1px 0; white-space: nowrap; }
   .dif-alta { color: var(--erro); font-weight: 600; }
-  .dica { font-size: 12.5px; color: var(--texto-suave); margin: 0 0 12px; max-width: 980px; line-height: 1.5; }
+  .explica { font-size: 12.5px; color: var(--texto-suave); margin: 0 0 10px; max-width: 980px; line-height: 1.5; }
   tr.obs td { padding-top: 0; font-size: 11.5px; color: var(--texto-suave); border-top: none; }
 </style>
 </head>
 <body data-modulo="impostos" data-titulo="Impostos">
 <main id="conteudo">
   <div class="cab-tela"><div><h1>Impostos</h1>
-    <p class="sub">Quanto cada empresa paga de imposto sobre o faturamento, mês a mês, pelos documentos da contabilidade. O % é o número que vai para a precificação; a coluna "Vendas no sistema" serve para conferir se a apuração bate com o que vendemos.</p></div>
+    <p class="sub">Tudo o que é imposto das duas empresas: guias a pagar, dívidas, parcelamentos e quanto pesa no faturamento. As guias continuam no Contas a pagar; aqui elas só aparecem juntas.</p></div>
   </div>
-  <div class="barra-ferr"><div></div><div class="ferr"><select id="fAno" title="Ano"></select><span id="rel"></span></div></div>
-  <div id="kpis" class="kpis"></div>
-  <p class="dica">IRPJ e CSLL da NOX 30 (Lucro Presumido) são trimestrais: aqui o valor do trimestre aparece repartido pelos meses, na proporção do faturamento. Mês com guia faltando fica sem % (não entra na média). "Faturamento" é a receita da apuração do contador; "Vendas no sistema" são os pedidos registrados no mês (pela data do pedido), por isso pequenas diferenças são normais.</p>
+  <div class="barra-ferr"><div class="abas" id="abas"></div>
+    <div class="ferr"><select id="fEmp" title="Empresa"><option value="">NOX 30 e NOX 37</option><option value="1">NOX 30</option><option value="2">NOX 37</option></select>
+      <span id="filtros"></span><span id="rel"></span></div></div>
   <div id="corpo"><div class="vazio">Carregando…</div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612150456"></script>
-<script src="../../assets/js/ui.js?v=202612150456"></script>
-<script src="../../assets/js/auth.js?v=202612150456"></script>
-<script src="../../assets/js/layout.js?v=202612150456"></script>
+<script src="../../assets/js/supabase.js?v=202612161535"></script>
+<script src="../../assets/js/ui.js?v=202612161535"></script>
+<script src="../../assets/js/auth.js?v=202612161535"></script>
+<script src="../../assets/js/layout.js?v=202612161535"></script>
 <script>
-/* Impostos: lê impostos_painel (rpc), preenchida todo mês a partir da pasta da contabilidade no Google Drive. */
+/* Impostos: tudo do fiscal das duas empresas numa tela só.
+   Guias = títulos do Contas a pagar (fiscal_guias, só leitura) · dívidas, parcelamentos e avisos = fiscal_dividas ·
+   % sobre o faturamento = impostos_painel. Um imposto atrasado que já está numa dívida não é somado de novo como guia. */
 const $ = s => document.querySelector(s);
+const ABAS = [['geral', 'Visão geral'], ['guias', 'Guias'], ['dividas', 'Dívidas sem acordo'], ['acordos', 'Parcelamentos'], ['pct', '% sobre o faturamento']];
+const EMPS = { 1: 'NOX 30', 2: 'NOX 37' };
+const CLASSES = { guia: ['Guia', 'neutro'], estimativa: ['Estimativa', 'pc'], parcela: ['Parcela de acordo', 'ok'], na_divida: ['Já está na dívida', 'alerta'], repetida: ['Repetida', 'erro'] };
+const SITS = { em_aberto: ['Em atraso', 'alerta'], divida_ativa: ['Dívida ativa', 'erro'], a_confirmar: ['A confirmar', 'pc'], em_dia: ['Em dia', 'ok'], resolvido: ['Resolvido', 'neutro'] };
+const reais = v => v == null ? '' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const dia = iso => iso ? iso.split('-').reverse().join('/') : '';
+const hoje = () => new Date().toLocaleDateString('sv-SE');
+const maisDias = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
+const soma = (l, f) => l.reduce((t, x) => t + Number(f(x) || 0), 0);
+const tag = ([n, c]) => `<span class="tg ${c}">${n}</span>`;
+const emp = id => etiquetaEmpresa(id, EMPS[id]);
+let GUIAS = [], DIV = [], ABA = 'geral', VER = 'pagar', TRIB = '', ABERTAS = new Set(), EDITA = false;
+
+/* ---------- Contas ---------- */
+const daEmp = x => !$('#fEmp').value || x.empresa_id === Number($('#fEmp').value);
+const vivas = t => DIV.filter(d => d.tipo === t && d.situacao !== 'resolvido').sort((a, b) => a.ordem - b.ordem || a.id - b.id);
+const conta = g => ['guia', 'parcela', 'estimativa'].includes(g.classe) && Number(g.saldo) > 0;      // o que sai do caixa de verdade
+const em30 = g => conta(g) && g.data_vencimento <= maisDias(30);
+const titulosDe = d => GUIAS.filter(g => g.divida_id === d.id && g.classe === 'parcela');
+function acordo(d) {
+  const ts = titulosDe(d), pagas = ts.filter(t => t.situacao === 'pago').length, abertos = ts.filter(t => Number(t.saldo) > 0);
+  const faltam = Math.max(0, (d.parcelas || 0) - pagas);
+  return { pagas, faltam, falta: faltam * Number(d.valor_parcela || 0), prox: abertos[0], atrasada: abertos.some(t => t.data_vencimento < hoje()) };
+}
+function resumo(id) {   // id da empresa, ou vazio para as duas
+  const s = x => !id || x.empresa_id === id, deb = vivas('debito').filter(s), ac = vivas('parcelamento').filter(s);
+  const de = sit => soma(deb.filter(d => d.situacao === sit), d => d.valor);
+  const r = { prox: soma(GUIAS.filter(g => s(g) && em30(g)), g => g.saldo), nProx: GUIAS.filter(g => s(g) && em30(g)).length,
+    mes: soma(ac, d => d.valor_parcela), ativa: de('divida_ativa'), atraso: de('em_aberto'), confirmar: de('a_confirmar'), acordos: soma(ac, d => acordo(d).falta), nDeb: deb.length, nAc: ac.length };
+  r.semAcordo = r.ativa + r.atraso + r.confirmar; r.total = r.semAcordo + r.acordos; return r;
+}
+
+/* ---------- Carga e desenho ---------- */
+async function carregar() {
+  if (ABA === 'pct') return carregarPct();
+  const [g, d] = await Promise.all([db.rpc('fiscal_guias').range(0, 4999), db.from('fiscal_dividas').select('*').order('id')]);
+  const erro = g.error || d.error;
+  if (erro) { $('#corpo').innerHTML = `<div class="cartao"><div class="vazio" style="padding:14px">${esc(erro.message)}</div></div>`; return; }
+  GUIAS = g.data || []; DIV = d.data || []; desenhar();
+}
+function desenhar() {
+  const n = { dividas: vivas('debito').filter(daEmp).length, acordos: vivas('parcelamento').filter(daEmp).length };
+  $('#abas').innerHTML = ABAS.map(([id, nome]) => `<button class="aba${ABA === id ? ' ativa' : ''}" data-aba="${id}">${nome}${n[id] ? `<span class="n">${n[id]}</span>` : ''}</button>`).join('');
+  $('#fEmp').hidden = ABA === 'pct';
+  const tribs = [...new Set(GUIAS.map(g => g.tributo))].sort();
+  $('#filtros').innerHTML = ABA === 'guias' ? `<select id="fVer" title="O que mostrar">${VISOES.map(([v, r]) => `<option value="${v}"${v === VER ? ' selected' : ''}>${r}</option>`).join('')}</select>
+      <select id="fTrib" title="Imposto"><option value="">Todos os impostos</option>${tribs.map(t => `<option${t === TRIB ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`
+    : ABA === 'pct' ? `<select id="fAno" title="Ano">${[0, 1].map(k => new Date().getFullYear() - k).map(a => `<option${a === ANO ? ' selected' : ''}>${a}</option>`).join('')}</select>`
+    : EDITA && ['dividas', 'acordos'].includes(ABA) ? `<button class="btn primario fino" data-nova="${ABA === 'dividas' ? 'debito' : 'parcelamento'}">${ABA === 'dividas' ? '+ Nova dívida' : '+ Novo parcelamento'}</button>` : '';
+  $('#corpo').innerHTML = { geral: telaGeral, guias: telaGuias, dividas: telaDividas, acordos: telaAcordos, pct: telaPct }[ABA]();
+}
+
+const textoPrazo = iso => { const n = Math.round((Date.parse(iso + 'T12:00:00') - Date.parse(hoje() + 'T12:00:00')) / 864e5);
+  return n < 0 ? `passou há ${-n} dia${n === -1 ? '' : 's'}` : n === 0 ? 'hoje' : n === 1 ? 'amanhã' : `em ${n} dias`; };
+function telaGeral() {
+  const r = resumo(Number($('#fEmp').value) || null), a = resumo(1), b = resumo(2), t = resumo();
+  const k = (tit, v, ctx) => `<div class="kpi"><div class="kpi-tit">${tit}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${ctx}</div></div>`;
+  const ln = (nome, c, forte) => `<tr${forte ? ' class="forte"' : ''}><td>${nome}</td>${[a, b, t].map(x => `<td class="num">${x[c] ? reais(x[c]) : '—'}</td>`).join('')}</tr>`;
+  const atencao = [...vivas('aviso').map(d => ({ ...d, txt: d.observacao })),
+    ...vivas('debito').filter(d => d.prazo).map(d => ({ ...d, txt: `${reais(d.valor)}. ${d.proposta || ''}` }))].filter(daEmp)
+    .sort((x, y) => (x.prazo || '9999').localeCompare(y.prazo || '9999') || x.ordem - y.ordem);
+  const prox = GUIAS.filter(g => daEmp(g) && em30(g));
+  return `<div class="kpis">
+      ${k('A pagar em 30 dias', reais(r.prox), `${r.nProx} guias e parcelas do Contas a pagar`)}
+      ${k('Dívida sem acordo', `<span class="alerta-txt">${reais(r.semAcordo)}</span>`, `${r.nDeb} ${r.nDeb === 1 ? 'débito' : 'débitos'} para pagar ou parcelar`)}
+      ${k('Já parcelado, falta pagar', reais(r.acordos), `${r.nAc} ${r.nAc === 1 ? 'acordo' : 'acordos'} · ${reais(r.mes)} por mês, mais Selic`)}
+      ${k('Total devido', reais(r.total), 'dívida sem acordo + parcelado')}</div>
+    <div class="duas"><div><h2 class="tit-bloco">Os dois CNPJs lado a lado</h2><div class="cartao tabela-rolagem"><table class="lado">
+      <thead><tr><th></th><th class="num">NOX 30</th><th class="num">NOX 37</th><th class="num">Total</th></tr></thead><tbody>
+      ${ln('Dívida ativa (PGFN e Estado)', 'ativa')}${ln('Em atraso na Receita', 'atraso')}${ln('A confirmar com a contabilidade', 'confirmar')}
+      ${ln('Dívida sem acordo', 'semAcordo', 1)}${ln('Já parcelado, falta pagar', 'acordos')}${ln('Total devido', 'total', 1)}
+      ${ln('Parcelas dos acordos, por mês', 'mes')}${ln('A pagar em 30 dias', 'prox')}</tbody></table></div></div>
+    <div><h2 class="tit-bloco">Precisa de atenção <small>${atencao.length || ''}</small></h2><div class="cartao" style="padding:0;max-height:430px;overflow:auto">
+      ${atencao.length ? `<ul class="atencao">${atencao.map(d => `<li><span class="quando${d.prazo && d.prazo <= maisDias(7) ? ' ja' : ''}"${d.prazo ? ` title="${textoPrazo(d.prazo)}"` : ''}>${d.prazo ? dia(d.prazo).slice(0, 5) + `<br><small>${textoPrazo(d.prazo)}</small>` : 'sem data'}</span>
+        <div>${emp(d.empresa_id)} <b>${esc(d.titulo)}</b><p>${esc(d.txt || '')}</p></div>
+        ${EDITA && d.tipo === 'aviso' ? `<button class="btn fino" data-resolver="${d.id}">Resolvido</button>` : `<button class="btn fino" data-ir="dividas" data-id="${d.id}">Ver</button>`}</li>`).join('')}</ul>` : '<div class="vazio" style="padding:20px">Nada pendente.</div>'}</div></div></div>
+    <h2 class="tit-bloco">Próximos 30 dias <small>guias e parcelas do Contas a pagar</small></h2>${tabelaGuias(prox)}`;
+}
+
+/* ---------- Guias ---------- */
+const VISOES = [['pagar', 'A pagar'], ['vencidas', 'Vencidas'], ['estimativa', 'Só estimativas'], ['fora', 'Já na dívida ou repetidas'], ['pagas', 'Pagas'], ['todas', 'Todas']];
+const FILTRO = { pagar: g => conta(g) && (g.classe !== 'estimativa' || g.data_vencimento <= maisDias(45)), vencidas: g => conta(g) && g.data_vencimento < hoje(),
+  estimativa: g => g.classe === 'estimativa' && Number(g.saldo) > 0, fora: g => ['na_divida', 'repetida'].includes(g.classe) && Number(g.saldo) > 0, pagas: g => g.situacao === 'pago', todas: () => true };
+const EXPLICA = { pagar: 'Guias e parcelas em aberto no Contas a pagar, e as estimativas dos próximos 45 dias.', vencidas: 'Passaram do vencimento e ainda não estão em nenhuma dívida ou acordo.',
+  estimativa: 'Previsões que vieram repetidas do Tiny, ainda sem guia. O valor muda quando a contabilidade mandar a guia.',
+  fora: 'Continuam no Contas a pagar, mas não entram nas somas desta tela: o valor já está numa dívida ou num parcelamento, ou o título é cópia de um já pago.' };
+const listaGuias = () => { const l = GUIAS.filter(g => daEmp(g) && FILTRO[VER](g) && (!TRIB || g.tributo === TRIB)); return ['pagas', 'todas'].includes(VER) ? l.reverse() : l; };
+const limpo = t => String(t || '').replace(/\*+/g, '').replace(/\s+/g, ' ').trim();
+function tabelaGuias(l) {
+  if (!l.length) return '<div class="cartao"><div class="vazio" style="padding:20px">Nenhuma guia aqui.</div></div>';
+  const pago = g => g.situacao === 'pago', sit = g => pago(g) ? tag([`Pago em ${dia(g.data_pagamento)}`, 'ok']) : g.data_vencimento < hoje() ? tag(['Vencida', 'erro']) : g.data_vencimento <= maisDias(7) ? tag([textoPrazo(g.data_vencimento), 'alerta']) : '';
+  return `<div class="cartao tabela-rolagem"><table><thead><tr><th>Vencimento</th><th>Empresa</th><th>Imposto</th><th>Descrição</th><th class="num">Valor</th><th>Situação</th><th></th></tr></thead><tbody>
+    ${l.map(g => { const d = DIV.find(x => x.id === g.divida_id);
+      return `<tr><td class="nw">${dia(g.data_vencimento)}</td><td>${emp(g.empresa_id)}</td><td>${esc(g.tributo)}</td>
+      <td class="desc" title="${esc(limpo(g.descricao))}"><div>${esc(limpo(g.descricao))}</div>${d ? `<small class="sub2">${g.parcela ? `Parcela ${g.parcela} de ${g.parcelas} · ` : ''}${esc(d.titulo)}</small>` : g.observacao ? `<small class="sub2">${esc(g.observacao)}</small>` : ''}</td>
+      <td class="num">${reais(pago(g) ? g.valor_pago : g.saldo)}</td><td>${sit(g)}${pago(g) && g.classe === 'guia' ? '' : tag(CLASSES[g.classe])}${!pago(g) && g.anexos ? tag(['Guia anexada', 'neutro']) : ''}</td>
+      <td class="nw">${EDITA && !pago(g) ? `<button class="btn discreto" data-marcar="${g.id}" title="Dizer o que é este título">Marcar</button>` : ''}<a class="btn discreto" href="${RAIZ}pages/financeiro/contas-pagar.html?abrir=${g.id}" title="Abrir no Contas a pagar">Abrir ↗</a></td></tr>`; }).join('')}
+    <tr class="tot"><td colspan="4">${l.length} ${l.length === 1 ? 'título' : 'títulos'}</td><td class="num">${reais(soma(l, g => pago(g) ? g.valor_pago : g.saldo))}</td><td colspan="2"></td></tr></tbody></table></div>`;
+}
+const telaGuias = () => `${EXPLICA[VER] ? `<p class="explica">${EXPLICA[VER]}</p>` : ''}${tabelaGuias(listaGuias())}`;
+
+/* ---------- Dívidas e parcelamentos ---------- */
+const detalhe = (d, n) => `<tr class="det"><td colspan="${n}">${d.proposta ? `<p><b>Como dá para resolver:</b> ${esc(d.proposta)}</p>` : ''}
+  ${d.itens?.length ? `<table><thead><tr><th>O que está dentro</th>${d.itens.some(i => i.original) ? '<th class="num">Imposto</th>' : ''}<th class="num">Com multa e juros</th></tr></thead><tbody>${d.itens.map(i => `<tr><td>${esc(i.ref)}</td>${d.itens.some(x => x.original) ? `<td class="num">${reais(i.original)}</td>` : ''}<td class="num">${reais(i.valor)}</td></tr>`).join('')}</tbody></table>` : ''}
+  ${d.observacao ? `<p>${esc(d.observacao)}</p>` : ''}${d.fonte ? `<p style="color:var(--texto-suave)">Fonte: ${esc(d.fonte)}</p>` : ''}${EDITA ? `<button class="btn fino" data-editar="${d.id}">Atualizar</button>` : ''}</td></tr>`;
+function telaDividas() {
+  const l = vivas('debito').filter(daEmp).sort((a, b) => a.empresa_id - b.empresa_id || b.valor - a.valor);
+  if (!l.length) return '<div class="cartao"><div class="vazio">Nenhuma dívida sem acordo.</div></div>';
+  return `<p class="explica">Impostos atrasados que ainda não estão em nenhum parcelamento. Clique na linha para ver o que está dentro e como dá para resolver.</p>
+    <div class="cartao tabela-rolagem"><table><thead><tr><th>Dívida</th><th>Empresa</th><th>Órgão</th><th>Situação</th><th class="num">Valor atualizado</th><th>Consultado em</th><th>Prazo</th></tr></thead><tbody>
+    ${l.map(d => `<tr class="abre${ABERTAS.has(d.id) ? ' on' : ''}" data-abre="${d.id}"><td><b>${esc(d.titulo)}</b>${d.referencia ? `<small class="sub2">${esc(d.referencia)}</small>` : ''}</td><td>${emp(d.empresa_id)}</td><td>${esc(d.orgao)}</td><td>${tag(SITS[d.situacao])}</td>
+      <td class="num"><b>${reais(d.valor)}</b></td><td class="nw">${dia(d.data_posicao)}</td><td class="nw">${d.prazo ? `${dia(d.prazo)} ${tag([textoPrazo(d.prazo), d.prazo <= maisDias(7) ? 'erro' : 'alerta'])}` : ''}</td></tr>${ABERTAS.has(d.id) ? detalhe(d, 7) : ''}`).join('')}
+    <tr class="tot"><td colspan="4">${l.length} ${l.length === 1 ? 'dívida' : 'dívidas'}</td><td class="num">${reais(soma(l, d => d.valor))}</td><td colspan="2"></td></tr></tbody></table></div>`;
+}
+function telaAcordos() {
+  const l = vivas('parcelamento').filter(daEmp).sort((a, b) => a.empresa_id - b.empresa_id).map(d => ({ d, a: acordo(d) }));
+  if (!l.length) return '<div class="cartao"><div class="vazio">Nenhum parcelamento.</div></div>';
+  return `<p class="explica">As parcelas pagas são contadas pelo Contas a pagar. "Falta pagar" usa o valor-base da parcela; a guia de cada mês vem com a Selic somada.</p>
+    <div class="cartao tabela-rolagem"><table><thead><tr><th>Parcelamento</th><th>Empresa</th><th>Órgão</th><th>Pagas</th><th class="num">Parcela (base)</th><th>Próxima no Contas a pagar</th><th class="num">Falta pagar</th><th>Situação</th></tr></thead><tbody>
+    ${l.map(({ d, a }) => `<tr class="abre${ABERTAS.has(d.id) ? ' on' : ''}" data-abre="${d.id}"><td><b>${esc(d.titulo)}</b>${d.referencia ? `<small class="sub2">${esc(d.referencia)}</small>` : ''}</td><td>${emp(d.empresa_id)}</td><td>${esc(d.orgao)}</td>
+      <td class="nw">${a.pagas} de ${d.parcelas || '?'}<div class="barra-p"><i style="width:${d.parcelas ? a.pagas / d.parcelas * 100 : 0}%"></i></div></td><td class="num">${reais(d.valor_parcela)}</td>
+      <td class="nw">${a.prox ? `${dia(a.prox.data_vencimento)}<small class="sub2">${reais(a.prox.saldo)}</small>` : '—'}</td><td class="num"><b>${reais(a.falta)}</b></td><td>${tag(a.atrasada ? ['Parcela atrasada', 'erro'] : SITS[d.situacao])}</td></tr>${ABERTAS.has(d.id) ? detalhe(d, 8) : ''}`).join('')}
+    <tr class="tot"><td colspan="4">${l.length} ${l.length === 1 ? 'parcelamento' : 'parcelamentos'}</td><td class="num">${reais(soma(l, x => x.d.valor_parcela))}</td><td></td><td class="num">${reais(soma(l, x => x.a.falta))}</td><td></td></tr></tbody></table></div>`;
+}
+
+/* ---------- Gravar ---------- */
+async function gravar(q, msg, m) {
+  const { data, error } = await q.select();
+  if (error || !data?.length) return aviso(error?.message || 'Não gravou: você não tem permissão para alterar', true);
+  aviso(msg); m?.remove(); carregar();
+}
+function formDivida(tipo, d = {}) {
+  const ac = tipo === 'parcelamento', c = (k, rot, at = '', extra = '') => `<div class="campo"><label>${rot}</label><input id="d_${k}" value="${esc(d[k] ?? '')}" ${at}>${extra}</div>`;
+  const op = (l, v) => l.map(([x, n]) => `<option value="${x}"${String(x) === String(v) ? ' selected' : ''}>${n}</option>`).join('');
+  const m = abrirModal(`<h2>${d.id ? 'Atualizar' : 'Incluir'} ${ac ? 'parcelamento' : 'dívida'}</h2><div class="grade-campos">
+      ${c('titulo', 'Nome')}<div class="campo"><label>Empresa</label><select id="d_empresa_id">${op(Object.entries(EMPS), d.empresa_id || $('#fEmp').value || 1)}</select></div>${c('orgao', 'Órgão')}${c('tributo', 'Imposto')}${c('referencia', 'Nº da inscrição ou do acordo')}
+      <div class="campo"><label>Situação</label><select id="d_situacao">${op(Object.entries(SITS).filter(([k]) => ac ? ['em_dia', 'resolvido'].includes(k) : k !== 'em_dia').map(([k, v]) => [k, k === 'resolvido' ? (ac ? 'Quitado' : 'Resolvido (pago ou parcelado)') : v[0]]), d.situacao || (ac ? 'em_dia' : 'em_aberto'))}</select></div>
+      ${c('valor', ac ? 'Valor do acordo (R$)' : 'Valor atualizado (R$)', 'inputmode="decimal" data-moeda')}${c('data_posicao', 'Consultado em', 'type="date"')}
+      ${ac ? c('parcelas', 'Nº de parcelas', 'inputmode="numeric"') + c('valor_parcela', 'Valor-base da parcela (R$)', 'inputmode="decimal" data-moeda') + c('padrao_titulo', 'Texto que identifica as parcelas no Contas a pagar') : c('prazo', 'Prazo para decidir', 'type="date"')}</div>
+    ${ac ? '' : `<div class="campo"><label>Como dá para resolver (simulação, proposta)</label><textarea id="d_proposta" rows="3">${esc(d.proposta || '')}</textarea></div>`}
+    <div class="campo"><label>Observação</label><textarea id="d_observacao" rows="3">${esc(d.observacao || '')}</textarea></div>
+    <div class="acoes"><button class="btn" data-x>Cancelar</button><button class="btn primario" data-ok>Salvar</button></div>`);
+  m.querySelector('.modal').classList.add('form');
+  m.querySelectorAll('[data-moeda]').forEach(i => { if (i.value) i.value = reais(Number(i.value)); });
+  m.querySelector('[data-x]').onclick = () => m.remove();
+  m.querySelector('[data-ok]').onclick = () => {
+    const v = { tipo }; m.querySelectorAll('[id^=d_]').forEach(i => { const k = i.id.slice(2), t = i.value.trim(); v[k] = !t ? null : ['valor', 'valor_parcela'].includes(k) ? lerNumero(t) : ['empresa_id', 'parcelas'].includes(k) ? Number(t) : t; });
+    if (!v.titulo) return aviso('Informe o nome', true);
+    if (!ac && v.valor == null) return aviso('Informe o valor atualizado', true);
+    if (ac && !(v.parcelas > 0 && v.valor_parcela > 0)) return aviso('Informe o nº de parcelas e o valor da parcela', true);
+    if (v.padrao_titulo) try { new RegExp(v.padrao_titulo); } catch { return aviso('O texto que identifica as parcelas tem um símbolo que não funciona: use só palavras', true); }
+    gravar(d.id ? db.from('fiscal_dividas').update(v).eq('id', d.id) : db.from('fiscal_dividas').insert(v), 'Salvo', m);
+  };
+}
+function formMarcar(g) {
+  const ds = DIV.filter(d => d.tipo !== 'aviso' && d.empresa_id === g.empresa_id && d.situacao !== 'resolvido');
+  const m = abrirModal(`<div class="mini-modal"><h2>O que é este título?</h2><p class="sub">${esc(g.tributo)} · ${dia(g.data_vencimento)} · ${reais(g.saldo)}<br>${esc(limpo(g.descricao))}</p>
+    <div class="campo"><label>Tipo</label><select id="mC">${Object.entries({ guia: 'Guia a pagar', estimativa: 'Estimativa, ainda sem guia', parcela: 'Parcela de um acordo', na_divida: 'Atrasado que já está numa dívida ou acordo', repetida: 'Repetido: cópia de um título já pago' }).map(([k, n]) => `<option value="${k}"${k === g.classe ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+    <div class="campo" id="mDb"><label>Qual dívida ou acordo</label><select id="mD"><option value="">Escolha</option>${ds.map(d => `<option value="${d.id}" data-t="${d.tipo}"${d.id === g.divida_id ? ' selected' : ''}>${esc(d.titulo)}</option>`).join('')}</select></div>
+    <p class="ajuda">Só muda a conta desta tela. O título continua igual no Contas a pagar.</p>
+    <div class="acoes"><button class="btn" data-x>Cancelar</button><button class="btn primario" data-ok>Salvar</button></div></div>`);
+  const q = s => m.querySelector(s), precisa = () => ['parcela', 'na_divida'].includes(q('#mC').value), ver = () => { q('#mDb').style.display = precisa() ? '' : 'none'; };
+  q('#mC').onchange = ver; ver(); q('[data-x]').onclick = () => m.remove();
+  q('[data-ok]').onclick = () => {
+    const op = q('#mD').selectedOptions[0];
+    if (precisa() && !q('#mD').value) return aviso('Escolha a dívida ou o acordo', true);
+    if (q('#mC').value === 'parcela' && op.dataset.t !== 'parcelamento') return aviso('Parcela só pode ser de um parcelamento', true);
+    gravar(db.from('fiscal_titulos').upsert({ titulo_id: g.id, classe: q('#mC').value, divida_id: precisa() ? Number(q('#mD').value) : null }), 'Marcado', m);
+  };
+}
+
+/* ---------- % sobre o faturamento (documentos da contabilidade) ---------- */
 const EMP = { 1: { nome: 'NOX 30', regime: 'Lucro Presumido', cols: ['icms', 'pis', 'cofins', 'irpj', 'csll'] }, 2: { nome: 'NOX 37', regime: 'Simples Nacional', cols: ['das'] } };
 const ROT = { icms: 'ICMS', pis: 'PIS', cofins: 'COFINS', irpj: 'IRPJ*', csll: 'CSLL*', das: 'DAS' };
 const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const R$ = v => v == null ? '' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 const pc = v => v == null ? '—' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
 const nomeMes = iso => MES[Number(iso.slice(5, 7)) - 1] + '/' + iso.slice(2, 4);
-let LINHAS = [];
-
+let LINHAS = [], ANO = new Date().getFullYear(), ERRO_PCT = '';
 // mês com guia faltando não tem % (não pode entrar na média)
 const completo = x => x.empresa_id === 2 ? x.das != null : x.icms != null && x.pis != null && x.cofins != null;
-
-async function carregar() {
-  const fA = $('#fAno'), ano = Number(fA.value) || new Date().getFullYear();
-  if (!fA.options.length) { const a = new Date().getFullYear(); fA.innerHTML = [a, a - 1].map(x => `<option>${x}</option>`).join(''); fA.value = ano; }
-  const { data, error } = await db.rpc('impostos_painel', { p_desde: `${ano}-01-01` });
-  if (error) { $('#corpo').innerHTML = `<div class="cartao"><div class="vazio" style="padding:14px">${esc(error.message)}</div></div>`; return; }
-  LINHAS = (data || []).filter(x => x.competencia < `${ano + 1}-01-01`).map(x => ({ ...x, completo: completo(x) }));
-  desenhar();
+async function carregarPct() {
+  const { data, error } = await db.rpc('impostos_painel', { p_desde: `${ANO}-01-01` });
+  ERRO_PCT = error?.message || '';
+  LINHAS = (data || []).filter(x => x.competencia < `${ANO + 1}-01-01`).map(x => ({ ...x, completo: completo(x) }));
+  if (ABA === 'pct') desenhar();
 }
-
-function desenhar() {
+function telaPct() {
+  if (ERRO_PCT) return `<div class="cartao"><div class="vazio" style="padding:14px">${esc(ERRO_PCT)}</div></div>`;
   const k = (tit, valor, ctx) => `<div class="kpi"><div class="kpi-tit">${tit}</div><div class="kpi-valor">${valor}</div><div class="kpi-ctx">${ctx}</div></div>`;
   const kp = [];
   for (const id of [1, 2]) {
     const xs = LINHAS.filter(x => x.empresa_id === id && x.completo);
-    const fat = xs.reduce((t, x) => t + Number(x.faturamento || 0), 0), imp = xs.reduce((t, x) => t + Number(x.total || 0), 0);
+    const fat = soma(xs, x => x.faturamento), imp = soma(xs, x => x.total);
     const ult = [...xs].sort((a, b) => b.competencia.localeCompare(a.competencia))[0];
-    kp.push(k(`${EMP[id].nome} · % no ano`, fat ? pc(imp / fat * 100) : '—', `${R$(imp)} de imposto sobre ${R$(fat)} (${xs.length} ${xs.length === 1 ? "mês completo" : "meses completos"})`));
+    kp.push(k(`${EMP[id].nome} · % no ano`, fat ? pc(imp / fat * 100) : '—', `${R$(imp)} de imposto sobre ${R$(fat)} (${xs.length} ${xs.length === 1 ? 'mês completo' : 'meses completos'})`));
     kp.push(k(`${EMP[id].nome} · último mês completo`, ult ? pc(ult.percentual) : '—', ult ? `${nomeMes(ult.competencia)}: ${R$(ult.total)} sobre ${R$(ult.faturamento)}` : 'sem dados'));
   }
-  $('#kpis').innerHTML = kp.join('');
-  $('#corpo').innerHTML = [1, 2].map(id => {
+  return `<p class="explica">O % é o número que vai para a precificação. IRPJ e CSLL da NOX 30 são trimestrais: o valor do trimestre aparece repartido pelos meses, na proporção do faturamento. Mês com guia faltando fica sem %. "Faturamento" é a receita da apuração do contador; "Vendas no sistema" são os pedidos do mês, por isso pequenas diferenças são normais.</p>
+    <div class="kpis">${kp.join('')}</div>` + ([1, 2].map(id => {
     const xs = LINHAS.filter(x => x.empresa_id === id).sort((a, b) => a.competencia.localeCompare(b.competencia));
     if (!xs.length) return '';
     const cols = EMP[id].cols;
@@ -87,16 +270,40 @@ function desenhar() {
       <div class="cartao tabela-rolagem"><table><thead><tr><th>Mês</th><th class="num">Faturamento</th>${cols.map(c => `<th class="num">${ROT[c]}</th>`).join('')}
       <th class="num">Total</th><th class="num">% imposto</th><th class="num">Vendas no sistema</th><th class="num" title="Vendas no sistema em relação ao faturamento declarado">Diferença</th><th>Falta a contabilidade mandar</th></tr></thead>
       <tbody>${xs.map(linha).join('')}</tbody></table></div></div>`;
-  }).join('') || '<div class="cartao"><div class="vazio" style="padding:14px">Sem números neste ano.</div></div>';
+  }).join('') || '<div class="cartao"><div class="vazio" style="padding:14px">Sem números neste ano.</div></div>');
+}
+
+/* ---------- Relatório (o que está na aba) ---------- */
+function relatorio() {
+  if (ABA === 'pct') return { titulo: 'Impostos sobre o faturamento', arquivo: 'impostos',
+    colunas: ['Empresa', 'Mês', 'Faturamento', 'ICMS', 'PIS', 'COFINS', 'IRPJ (rateado)', 'CSLL (rateado)', 'DAS', 'Total', '% imposto', 'Vendas no sistema', 'Falta'],
+    linhas: LINHAS.map(x => [EMP[x.empresa_id]?.nome, nomeMes(x.competencia), x.faturamento, x.icms, x.pis, x.cofins, x.irpj, x.csll, x.das, x.completo ? x.total : '', x.completo ? x.percentual : '', x.vendas_sistema, (x.faltando || []).join('; ')]) };
+  if (ABA === 'guias') return { titulo: 'Guias de impostos', arquivo: 'guias_impostos', colunas: ['Vencimento', 'Empresa', 'Imposto', 'Descrição', 'Documento', 'Valor', 'Saldo', 'Pago em', 'Tipo'],
+    linhas: listaGuias().map(g => [dia(g.data_vencimento), EMPS[g.empresa_id], g.tributo, limpo(g.descricao), g.documento, reais(g.valor), reais(g.saldo), dia(g.data_pagamento), CLASSES[g.classe][0]]) };
+  const deb = vivas('debito').filter(daEmp).map(d => [EMPS[d.empresa_id], 'Dívida sem acordo', d.titulo, d.orgao, d.referencia, SITS[d.situacao][0], '', '', reais(d.valor), dia(d.data_posicao), dia(d.prazo), d.proposta]);
+  const ac = vivas('parcelamento').filter(daEmp).map(d => { const a = acordo(d); return [EMPS[d.empresa_id], 'Parcelamento', d.titulo, d.orgao, d.referencia, a.atrasada ? 'Parcela atrasada' : SITS[d.situacao][0], `${a.pagas} de ${d.parcelas}`, reais(d.valor_parcela), reais(a.falta), dia(d.data_posicao), '', '']; });
+  return { titulo: 'Dívidas e parcelamentos de impostos', arquivo: 'dividas_impostos', colunas: ['Empresa', 'Tipo', 'Nome', 'Órgão', 'Nº', 'Situação', 'Parcelas pagas', 'Parcela', 'Falta pagar', 'Consultado em', 'Prazo', 'Como resolver'],
+    linhas: ABA === 'dividas' ? deb : ABA === 'acordos' ? ac : [...deb, ...ac] };
 }
 
 (async () => {
-  if (!await iniciarTela()) return;
-  $('#fAno').onchange = carregar;
-  botoesRelatorio('rel', () => ({ titulo: 'Impostos sobre o faturamento', arquivo: 'impostos',
-    colunas: ['Empresa', 'Mês', 'Faturamento', 'ICMS', 'PIS', 'COFINS', 'IRPJ (rateado)', 'CSLL (rateado)', 'DAS', 'Total', '% imposto', 'Vendas no sistema', 'Falta'],
-    linhas: LINHAS.map(x => [EMP[x.empresa_id]?.nome, nomeMes(x.competencia), x.faturamento, x.icms, x.pis, x.cofins, x.irpj, x.csll, x.das,
-      x.completo ? x.total : '', x.completo ? x.percentual : '', x.vendas_sistema, (x.faltando || []).join('; ')]) }));
+  const ctx = await iniciarTela(); if (!ctx) return;
+  EDITA = ctx.pode('impostos', 'alterar');
+  $('#fEmp').onchange = desenhar;
+  document.addEventListener('change', e => { const { id, value } = e.target;
+    if (id === 'fVer') { VER = value; desenhar(); } else if (id === 'fTrib') { TRIB = value; desenhar(); } else if (id === 'fAno') { ANO = Number(value); carregarPct(); } });
+  $('#conteudo').addEventListener('click', e => {
+    const b = e.target.closest('[data-aba],[data-ir],[data-nova],[data-editar],[data-marcar],[data-resolver],[data-abre]'); if (!b) return;
+    const x = b.dataset, achar = id => DIV.find(d => d.id === Number(id));
+    if (x.aba) { ABA = x.aba; desenhar(); carregar(); }
+    else if (x.ir) { ABA = x.ir; ABERTAS.add(Number(x.id)); desenhar(); }
+    else if (x.nova) formDivida(x.nova);
+    else if (x.editar) formDivida(achar(x.editar).tipo, achar(x.editar));
+    else if (x.marcar) formMarcar(GUIAS.find(g => g.id === Number(x.marcar)));
+    else if (x.resolver) { b.disabled = true; gravar(db.from('fiscal_dividas').update({ situacao: 'resolvido' }).eq('id', Number(x.resolver)), 'Aviso resolvido').finally(() => { b.disabled = false; }); }
+    else if (x.abre) { const i = Number(x.abre); ABERTAS.has(i) ? ABERTAS.delete(i) : ABERTAS.add(i); desenhar(); }
+  });
+  botoesRelatorio('rel', relatorio);
   await carregar();
 })();
 </script>
