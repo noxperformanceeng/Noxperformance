@@ -7,7 +7,7 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202612150456';
+const VERSAO_TELAS = '202612161535';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
@@ -69,7 +69,7 @@ const MENU = [
     { id: 'despesas',      nome: 'Despesas sem pedido', arquivo: 'pages/financeiro/despesas.html', desc: 'Lançamentos avulsos com aprovação' },
     { id: 'fluxo',         nome: 'Fluxo de caixa',    arquivo: 'pages/financeiro/fluxo-caixa.html', desc: 'Saldo previsto por dia' },
     { id: 'conciliacao',   nome: 'Extratos e conciliação', arquivo: 'pages/financeiro/conciliacao.html', desc: 'Mercado Pago e bancos' },
-    { id: 'impostos',      nome: 'Impostos',          arquivo: 'pages/financeiro/impostos.html', desc: '% de imposto de cada empresa por mês' },
+    { id: 'impostos',      nome: 'Impostos',          arquivo: 'pages/financeiro/impostos.html', desc: 'Guias, dívidas e parcelamentos dos 2 CNPJs e % sobre o faturamento' },
     { id: 'ind_financeiro', nome: 'Indicadores financeiros', arquivo: null, desc: 'Resultado do mês (DRE)' },
     { id: 'contas_bancarias', nome: 'Contas bancárias', arquivo: 'pages/financeiro/contas-bancarias.html', sub: 'Configurações' },
     { id: 'categorias_fin', nome: 'Categorias financeiras', arquivo: 'pages/cadastros/categorias-financeiras.html', sub: 'Configurações' },
