@@ -966,6 +966,78 @@ async function lerOrcamentoOC(m, r, anexoId) {
     + ((L.itens || []).length ? (difs.length ? `⚠ ${difs.length} preço(s) diferente(s) do orçamento: confira` : `${L.itens.length} preço(s) iguais aos da OC ✓`) : 'não achei os preços dos itens'), difs.length > 0);
   mostrarAnexos(m, r); mostrarPendencias(m, r);
 }
+// OC pelo orçamento do fornecedor: anexa o arquivo, o sistema lê as linhas, acha cada peça no cadastro e preenche a OC.
+// Nada é gravado até salvar; ao salvar, o arquivo vira anexo "Fatura / orçamento" (e fica valendo a conferência de preço).
+let ORC_PEND = null;
+async function preencherPeloOrcamento(m, r) {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.pdf,.xlsx,.xls,.xlsm,.ods,.csv,image/*';
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    if (f.size > 20 * 1024 * 1024) return aviso('Arquivo maior que 20 MB', true);
+    const bt = m.querySelector('#addOrc'), txt = bt.textContent; bt.disabled = true; bt.textContent = '⏳ Lendo o orçamento…';
+    try {
+      const caminho = `pedidos/${r.id || 'novo-' + CTX.usuario.id}/orc-${Date.now()}-${nomeArq(f.name)}`;
+      const up = await db.storage.from('compras').upload(caminho, f, { contentType: f.type || 'application/octet-stream', upsert: false });
+      if (up.error) return aviso('Não subiu o arquivo: ' + up.error.message, true);
+      aviso('Lendo o orçamento e montando o pedido… (leva uns 20 segundos)');
+      const fid = Number(m.querySelector('#f_fornecedor_id')?.value) || null;
+      const { data, error } = await db.functions.invoke('cotacao-ler-orcamento', { body: { montar: true, caminho, nome: f.name, mime: f.type || null, fornecedor_id: fid } });
+      const msg = error ? ((await error.context?.json?.().catch(() => null))?.erro || error.message) : data?.erro;
+      if (msg) return aviso('Não consegui montar pelo orçamento: ' + msg, true);
+      if (modalAtual !== m) return;
+      aplicarOrcamento(m, data.montagem);
+      ORC_PEND = { caminho, nome: f.name, mime: f.type || null, tamanho: f.size };
+    } finally { bt.disabled = false; bt.textContent = txt; }
+  };
+  inp.click();
+}
+function aplicarOrcamento(m, M) {
+  const fSel = m.querySelector('#f_fornecedor_id'), fid0 = Number(fSel?.value) || null;
+  if (fSel && !fid0 && M.fornecedor_id && forn(M.fornecedor_id)) { fSel.value = M.fornecedor_id; fSel.dispatchEvent(new Event('change', { bubbles: true })); }
+  const fid = Number(fSel?.value) || null, avisos = [];
+  if (!fid) avisos.push(`<b>Escolha o fornecedor:</b> não achei no cadastro${M.fornecedor_cnpj ? ' o CNPJ ' + esc(M.fornecedor_cnpj) : ''}${M.fornecedor_nome ? ' (' + esc(M.fornecedor_nome) + ')' : ''}.`);
+  else if (fid0 && M.fornecedor_id && M.fornecedor_id !== fid0) avisos.push(`<b>Atenção:</b> o orçamento parece ser de outro fornecedor (${esc(nomeComFantasia(forn(M.fornecedor_id)) || M.fornecedor_cnpj || '')}).`);
+  const tb = m.querySelector('#itens > table > tbody');
+  [...tb.querySelectorAll('tr:not(.hist-precos)')].forEach(tr => { if (!tr.dataset.tipo && !tr.querySelector('[data-k=produto_id]')?.value && !tr.querySelector('[data-k=descricao]')?.value.trim()) tr.remove(); });
+  const ent = m.querySelector('#f_data_entrega_prevista');
+  if (ent && !ent.value && M.prazo_entrega_dias) { const d = new Date(); d.setDate(d.getDate() + M.prazo_entrega_dias); ent.value = d.toLocaleDateString('sv-SE'); ent.dispatchEvent(new Event('change', { bubbles: true })); }
+  const acima = [], semPreco = [], semCad = [];
+  M.linhas.forEach(l => {
+    tb.insertAdjacentHTML('beforeend', linhaProduto({ produto_id: l.produto_id, descricao: l.produto_id ? '' : l.descricao, unidade: l.unidade, quantidade: l.quantidade || 1,
+      valor_unitario: l.valor_unitario, ipi_pct: l.ipi_pct, data_entrega_prevista: ent?.value || null }));
+    const tr = tb.lastElementChild;
+    if (l.produto_id) aoEscolherProduto(tr); else semCad.push(l.descricao);
+    tr.querySelector('[data-k=info]').insertAdjacentHTML('afterbegin', `<span class="tg" title="Como está no orçamento do fornecedor">orçamento: ${esc(l.descricao)}${l.codigo_fornecedor ? ' · cód. ' + esc(l.codigo_fornecedor) : ''}</span> `
+      + (l.observacao ? `<span class="sub">${esc(l.observacao)}</span> ` : '')
+      + (l.produto_id ? '' : '<span class="tg alerta">não achei no cadastro: escolha o produto ou deixe como item sem cadastro</span> '));
+    if (!l.valor_unitario) semPreco.push(l.descricao);
+    const t = l.produto_id && fid ? tabelaDe(l.produto_id, fid) : null;
+    if (t && l.valor_unitario > Number(t.preco_tabela) + 0.005) acima.push(`${esc(prod(l.produto_id)?.codigo || '')} ${esc(prod(l.produto_id)?.descricao || l.descricao)}: <b>${reais(l.valor_unitario)}</b> no orçamento × ${reais(t.preco_tabela)} na tabela`);
+  });
+  const set = (id, v) => { const el = m.querySelector('#f_' + id); if (el && v != null && v !== '' && (!String(el.value).trim() || (id === 'frete' && !lerNumero(el.value)))) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); } };
+  set('orcamento_numero', M.numero_orcamento); if (M.frete) set('frete', num(M.frete));
+  const cp = m.querySelector('#f_condicao_pagamento_id'), cl = m.querySelector('#cpLivre'), dias = (String(M.condicao_pagamento || '').match(/\d+/g) || []).map(Number).filter(n => n <= 720);
+  if (cp && cl && !cp.value && !cl.value.trim() && dias.length) { cl.value = dias.join('/'); cl.dispatchEvent(new Event('input', { bubbles: true })); }
+  const fp = m.querySelector('#f_forma_pagamento_id'), fm = M.forma_pagamento && FORMAS.find(x => normal(x.nome).includes(normal(M.forma_pagamento).split(/\s+/)[0]));
+  if (fp && !fp.value && fm) { fp.value = fm.id; fp.dispatchEvent(new Event('change', { bubbles: true })); }
+  recalcular(); sujo = true;
+  if (acima.length) avisos.push(`<b>⚠ ${acima.length} preço(s) acima da tabela aprovada</b> (o pedido volta a precisar de cotação ou da sua liberação):<br>${acima.join('<br>')}`);
+  if (semPreco.length) avisos.push(`<b>Sem preço no orçamento:</b> ${semPreco.map(esc).join(', ')}`);
+  if (semCad.length) avisos.push(`<b>${semCad.length} item(ns) não achei no cadastro:</b> escolha o produto na linha (marcadas em amarelo).`);
+  let box = m.querySelector('#orcResumo'); if (!box) { m.querySelector('#itens > table').insertAdjacentHTML('beforebegin', '<div id="orcResumo"></div>'); box = m.querySelector('#orcResumo'); }
+  box.innerHTML = `<div class="aviso-box${acima.length || semCad.length || !fid ? '' : ' ok'}" style="margin:0 0 8px">📄 <b>Orçamento${M.numero_orcamento ? ' nº ' + esc(M.numero_orcamento) : ''} lido:</b> ${M.linhas.length} item(ns), ${M.linhas.length - semCad.length} achado(s) no cadastro${M.prazo_entrega_dias ? ` · entrega em ${M.prazo_entrega_dias} dias` : ''}${M.condicao_pagamento ? ' · pagamento ' + esc(M.condicao_pagamento) : ''}${M.validade ? ' · válido até ' + dataCurta(M.validade) : ''}.
+    ${acima.length ? '' : fid && M.linhas.some(l => l.produto_id && tabelaDe(l.produto_id, fid)) ? ' Preços dentro da tabela aprovada ✓.' : ''} Confira as linhas e salve: o arquivo fica anexado no pedido.${M.observacao ? `<div class="sub" style="margin-top:4px">${esc(M.observacao)}</div>` : ''}
+    ${avisos.length ? '<div style="margin-top:6px">' + avisos.join('<div style="height:4px"></div>') + '</div>' : ''}</div>`;
+  aviso(`Orçamento lido: ${M.linhas.length} item(ns) no pedido${acima.length ? ` · ⚠ ${acima.length} acima da tabela` : ''}${semCad.length ? ` · ${semCad.length} sem cadastro` : ''} · confira e salve`, !!(acima.length || semCad.length));
+}
+const normal = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+// depois de salvar: o arquivo do orçamento vira anexo da OC e a leitura fica guardada (conferência "preço diferente do orçamento")
+async function registrarOrcamento(id) {
+  if (!ORC_PEND || !id) return; const o = ORC_PEND; ORC_PEND = null;
+  const { data: a, error } = await db.from('pedidos_compra_anexos').insert({ pedido_id: id, tipo: 'fatura', nome: o.nome, caminho: o.caminho, mime: o.mime, tamanho: o.tamanho }).select('id').single();
+  if (error) return setTimeout(() => aviso('Pedido salvo, mas o orçamento não ficou anexado (' + error.message + '): anexe de novo em Anexos', true), 700);
+  db.functions.invoke('cotacao-ler-orcamento', { body: { pedido_anexo_id: a.id } });
+}
 async function mostrarAnexos(m, r) {
   const box = m.querySelector('#pcAnx'); if (!box) return;
   const { data, error } = await db.from('pedidos_compra_anexos').select('*').eq('pedido_id', r.id).order('id');
@@ -1729,7 +1801,7 @@ const cfg = {
   ],
   apagado: r => r.situacao === 'cancelado',
   aoAbrir(m, r, ctx) {
-    modalAtual = m; sujo = false; PED_ATUAL = r.id || null;
+    modalAtual = m; sujo = false; PED_ATUAL = r.id || null; ORC_PEND = null;
     if (r.id && r.origem !== 'tiny') mostrarPendencias(m, r);
     if (r.id) mostrarMaterial(m, r);
     if (r.id && r.origem !== 'tiny') mostrarSolicitacoes(m, r);
@@ -1742,7 +1814,7 @@ const cfg = {
     const box = document.createElement('div');
     box.innerHTML = `<div class="sub-ed" id="itens"><div class="secao">Itens</div><table><thead><tr><th>Item (produto ou serviço)</th><th>Un</th><th>Qtd</th><th>Unitário (R$)</th><th>Desconto</th><th title="IPI % do item">IPI %</th><th>Categoria</th><th title="Entrega prevista de cada item. Vazio: vale a do pedido">Entrega</th><th class="num">Total</th>${mostrarRec ? '<th class="num">Recebido</th>' : ''}<th></th></tr></thead>
         <tbody>${((r.id && ex.itens[r.id]) || []).map(x => linhaItem(x, mostrarRec)).join('') || (r.id ? '' : linhaItem())}</tbody></table>
-        ${editavel && podeEd ? `<div class="itens-acoes"><button type="button" class="btn fino" id="addItem">+ Item</button><button type="button" class="btn fino" id="addAssin" title="Assinatura ou contrato mensal (sistema, software, aluguel de equipamento…): cria uma linha por mês, cada uma com a data da cobrança. Aprovado uma vez; todo mês só se dá a entrada da fatura/invoice daquele mês">+ Assinatura mensal</button>${CONJ.size ? '<button type="button" class="btn fino" id="addConj" title="Escolha o conjunto pronto (ex.: DF-002): entram as peças de corte e dobra, com aviso de estoque">+ Conjunto (DF)</button>' : ''}<span class="itens-links">${CTX.pode('produtos', 'criar') ? `<a class="link-cad" data-link-cad href="${RAIZ}pages/cadastros/produtos.html?novo=1">+ cadastrar produto</a>` : ''}${linkServ()}</span></div>` : ''}
+        ${editavel && podeEd ? `<div class="itens-acoes">${SEM_PRECO ? '' : '<button type="button" class="btn fino primario" id="addOrc" title="Anexe o orçamento ou pedido do fornecedor (PDF, planilha ou foto): o sistema lê os itens, acha cada peça no cadastro, preenche quantidades e preços e avisa o que estiver acima da tabela aprovada">📄 Preencher pelo orçamento do fornecedor…</button>'}<button type="button" class="btn fino" id="addItem">+ Item</button><button type="button" class="btn fino" id="addAssin" title="Assinatura ou contrato mensal (sistema, software, aluguel de equipamento…): cria uma linha por mês, cada uma com a data da cobrança. Aprovado uma vez; todo mês só se dá a entrada da fatura/invoice daquele mês">+ Assinatura mensal</button>${CONJ.size ? '<button type="button" class="btn fino" id="addConj" title="Escolha o conjunto pronto (ex.: DF-002): entram as peças de corte e dobra, com aviso de estoque">+ Conjunto (DF)</button>' : ''}<span class="itens-links">${CTX.pode('produtos', 'criar') ? `<a class="link-cad" data-link-cad href="${RAIZ}pages/cadastros/produtos.html?novo=1">+ cadastrar produto</a>` : ''}${linkServ()}</span></div>` : ''}
         <div id="matBox" style="margin-top:8px"></div>
         <div class="tot-ped" id="totPed"></div></div>`;
     box.addEventListener('click', e => { const b = e.target.closest('[data-hist]'); if (b) { e.preventDefault(); mostrarHistorico(b.closest('tr')); } });
@@ -1755,6 +1827,7 @@ const cfg = {
     if (editavel && podeEd) {
       m.querySelector('#addItem').onclick = () => { m.querySelector('#itens tbody').insertAdjacentHTML('beforeend', linhaProduto({ data_entrega_prevista: m.querySelector('#f_data_entrega_prevista')?.value })); };
       m.querySelector('#addConj')?.addEventListener('click', () => abrirConjunto());
+      m.querySelector('#addOrc')?.addEventListener('click', () => preencherPeloOrcamento(m, r));
       m.querySelector('#addAssin').onclick = () => abrirAssinatura(m);
       box.addEventListener('click', e => { if (e.target.classList.contains('rm')) { const tr = e.target.closest('tr'); if (tr.nextElementSibling?.classList.contains('hist-precos')) tr.nextElementSibling.remove(); tr.remove(); recalcular(); } });
       box.addEventListener('change', e => { if (e.target.dataset.k === 'tipo_linha') { aoMudarTipo(e.target.closest('tr')); return recalcular(); } if (e.target.dataset.k === 'servico_id') return aoEscolherServ(e.target.closest('tr')); if (e.target.dataset.k === 'uso_consumo') travarCategoria(e.target.closest('tr')); if (e.target.dataset.k === 'produto_id') { const tr = e.target.closest('tr'); if (tr.dataset.tipo === 'servico_usinagem') aoEscolherServico(tr, true); else if (CONJ.has(Number(e.target.value))) trocarPorConjunto(tr); else aoEscolherProduto(tr); } recalcular(); });
@@ -1837,7 +1910,7 @@ const cfg = {
           if (s && /PINTURA/i.test(serv(s)?.nome || '')) { if (tr.nextElementSibling?.classList.contains('hist-precos')) tr.nextElementSibling.remove(); tr.remove(); } });
         const { data: n } = await db.from('pedidos_compra').select('numero').eq('id', idP).maybeSingle();
         setTimeout(() => aviso(`Pintura separada na ${n?.numero || 'nova OC'} (${nomeComFantasia(forn(fp))}), em rascunho, com as peças a pintar`), 700);
-        sujo = false;
+        sujo = false; await registrarOrcamento(data);
         return data;
       }
     }
@@ -1851,7 +1924,7 @@ const cfg = {
       const { error: eo } = await db.rpc('pc_orcamento_numero', { p_id: data, p_numero: orc.value }); if (eo) throw eo; }
     const lk = modalAtual?.querySelector('#pcMlLink');
     if (lk) { const { error: e2 } = await db.rpc('pc_ml_dados', { p_id: data, p_link: lk.value, p_outros: modalAtual.querySelector('#pcMlOut')?.value || '' }); if (e2) throw e2; }
-    sujo = false;
+    sujo = false; await registrarOrcamento(data);
     if (editavel && lerItens().some(i => !i.categoria_financeira_id)) setTimeout(() => aviso('Rascunho salvo com pendência: item sem categoria financeira (precisa antes de enviar para aprovação)', true), 600);
     return data;
   },
