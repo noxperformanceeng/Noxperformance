@@ -949,9 +949,18 @@ Por favor, confirme o recebimento e informe o número do pedido na nota fiscal. 
       }
       return;
     }
-    window.open(`https://wa.me/${destino.replace(/\D/g, '').replace(/^(?!55)/, '55')}?text=${encodeURIComponent(msg)}`, '_blank');
+    // WhatsApp: o navegador (Safari) bloqueia janela aberta segundos depois do clique; por isso a mensagem fica pronta num botão
+    const fone = destino.replace(/\D/g, '').replace(/^(?!55)/, '55'), txt = encodeURIComponent(msg);
     if (await acao(r, 'enviado_fornecedor', null, { via: 'WhatsApp', para: destino, pdf: g.path, desenhos: desPath })) {
-      aviso('Envio registrado · confira a mensagem no WhatsApp e envie'); m.remove(); pai.remove(); cfg.recarregar();
+      m.remove(); pai.remove(); cfg.recarregar();
+      const z = abrirModal(`<h2>Mensagem pronta para o WhatsApp</h2>
+        <p class="sub" style="margin:0 0 10px">${esc(r.numero)} para ${esc(destino)}. Clique para abrir a conversa com a mensagem, o PDF e os desenhos já escritos, e aperte <b>enviar</b> no WhatsApp.</p>
+        <div class="acoes" style="flex-wrap:wrap;justify-content:flex-start">
+          <a class="btn primario" href="whatsapp://send?phone=${fone}&text=${txt}">Abrir no aplicativo do WhatsApp</a>
+          <a class="btn" href="https://wa.me/${fone}?text=${txt}" target="_blank" rel="noopener">Abrir no WhatsApp Web</a>
+          <button class="btn" id="zCop">Copiar a mensagem</button><button class="btn discreto" id="zF">Fechar</button></div>`);
+      z.querySelector('#zF').onclick = () => z.remove();
+      z.querySelector('#zCop').onclick = async () => { try { await navigator.clipboard.writeText(msg); aviso('Mensagem copiada: cole na conversa do fornecedor'); } catch { aviso('Não copiou: selecione o texto no WhatsApp Web', true); } };
     }
   };
 }
