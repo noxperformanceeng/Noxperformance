@@ -99,6 +99,7 @@ begin
   return n;
 end $$;
 revoke execute on function public.notas_saida_ligar_pedidos() from public, anon, authenticated;
+grant execute on function public.notas_saida_ligar_pedidos() to service_role;   -- só a busca diária (servidor) chama
 
 -- Módulo da tela (só administradores: nenhum perfil recebe permissão)
 insert into public.modulos (id, grupo, nome, ordem) values ('conferencia_fiscal', 'financeiro', 'Conferência fiscal', 67)
