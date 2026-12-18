@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conferência fiscal · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612172323">
+<style>
+  .barra-ferr .ferr select { width: auto; padding: 5px 8px; font-size: 13px; }
+  th.num { text-align: right; } .kpi-valor { font-size: 22px; } .alerta-txt { color: var(--erro); }
+  .explica { font-size: 12.5px; color: var(--texto-suave); margin: 0 0 10px; max-width: 980px; line-height: 1.5; }
+  .empresa-bloco { margin-bottom: 22px; } .empresa-bloco h2 { font-size: 15px; margin: 0 0 8px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .empresa-bloco h2 small { font-weight: 400; color: var(--texto-suave); font-size: 12.5px; }
+  .lado td:first-child { color: var(--texto-suave); } tr.tot td { font-weight: 650; border-top: 1px solid var(--texto-suave); }
+  .dif-alta { color: var(--erro); font-weight: 600; } td small.sub2 { display: block; color: var(--texto-suave); font-size: 11.5px; }
+</style>
+</head>
+<body data-modulo="conferencia_fiscal" data-titulo="Conferência fiscal">
+<main id="conteudo">
+  <div class="cab-tela"><div><h1>Conferência fiscal</h1>
+    <p class="sub">As notas de venda emitidas pelo Mercado Livre e pela Shopee, conferidas com o que a contabilidade declarou. As notas chegam sozinhas todo dia às 6h20 (últimos 45 dias).</p></div>
+  </div>
+  <div class="barra-ferr"><div class="abas" id="abas"></div>
+    <div class="ferr"><select id="fMes" title="Mês"></select>
+      <select id="fEmp" title="Empresa"><option value="">NOX 30 e NOX 37</option><option value="1">NOX 30</option><option value="2">NOX 37</option></select>
+      <span id="rel"></span></div></div>
+  <div id="corpo"><div class="vazio">Carregando…</div></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/js/supabase.js?v=202612172323"></script>
+<script src="../../assets/js/ui.js?v=202612172323"></script>
+<script src="../../assets/js/auth.js?v=202612172323"></script>
+<script src="../../assets/js/layout.js?v=202612172323"></script>
+<script>
+/* Conferência fiscal: notas de saída (notas_fiscais_saida, SQL 258) × apuração da contabilidade (impostos_mes) ×
+   vendas do sistema (pedidos_venda). Só leitura. O destinatário (dado pessoal) não aparece aqui. */
+const $ = s => document.querySelector(s);
+const ABAS = [['resumo', 'Resumo do mês'], ['difal', 'DIFAL por estado'], ['canceladas', 'Canceladas com nota'], ['semnota', 'Vendas sem nota'], ['notas', 'Todas as notas']];
+const EMPS = { 1: 'NOX 30', 2: 'NOX 37' }, CANAIS = { 1: 'ML 30', 2: 'ML 37', 3: 'Shopee' };
+const SIT = { autorizada: ['Autorizada', 'ok'], cancelada: ['Cancelada', 'neutro'], pendente: ['Pendente', 'pc'], rejeitada: ['Rejeitada', 'erro'] };
+const reais = v => v == null ? '' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const dt = iso => iso ? new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '';
+const dia = iso => iso ? iso.split('-').reverse().join('/') : '';
+const soma = (l, f) => l.reduce((t, x) => t + Number(f(x) || 0), 0);
+const tag = ([n, c]) => `<span class="tg ${c}">${n}</span>`;
+const emp = id => etiquetaEmpresa(id, EMPS[id]);
+const nomeMes = m => new Date(m + '-15T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+const cancelado = s => /cancel/i.test(s || '');
+let ABA = 'resumo', MES = '', NOTAS = [], DECL = [], SEMNOTA = [], ERRO = '';
+
+const daEmp = x => !$('#fEmp').value || x.empresa_id === Number($('#fEmp').value);
+const vendas = () => NOTAS.filter(n => daEmp(n) && (n.transacao || 'sale') === 'sale');
+const canceladasComNota = () => vendas().filter(n => n.situacao === 'autorizada' && cancelado(n.pedido_situacao));
+
+/* ---------- Carga ---------- */
+async function tudo(q) {          // lê de 1000 em 1000 (limite do Supabase)
+  const out = [];
+  for (let i = 0; ; i += 1000) { const { data, error } = await q().range(i, i + 999); if (error) throw error; out.push(...data); if (data.length < 1000) return out; }
+}
+async function carregar() {
+  const [a, m] = MES.split('-').map(Number), prox = `${m === 12 ? a + 1 : a}-${String(m === 12 ? 1 : m + 1).padStart(2, '0')}`;
+  try {
+    const [notas, decl, peds] = await Promise.all([
+      tudo(() => db.from('notas_fiscais_saida').select('id,chave,empresa_id,canal_id,origem,pedido_externo,pedido_situacao,numero,serie,situacao,emitida_em,cancelada_em,transacao,cliente_tipo,uf_destino,ie_destino,logistica,cfops,valor,icms,difal_destino,fcp_destino,icms_st,pis,cofins,ipi')
+        .gte('emitida_em', `${MES}-01T00:00:00-03:00`).lt('emitida_em', `${prox}-01T00:00:00-03:00`).order('emitida_em')),
+      db.from('impostos_mes').select('*').eq('competencia', `${MES}-01`).then(r => { if (r.error) throw r.error; return r.data; }),
+      tudo(() => db.from('pedidos_venda').select('id,empresa_id,canal_id,numero_externo,data_pedido,valor_total,logistica,nf_chave')
+        .in('canal_id', [1, 2, 3]).eq('situacao', 'aberto').gte('data_pedido', `${MES}-01`).lt('data_pedido', `${prox}-01`).order('data_pedido'))]);
+    // vendas sem nota: a nota pode ter saído no mês seguinte, então procura por pedido (sem olhar a data); ignora os últimos 3 dias
+    const limite = new Date(Date.now() - 3 * 864e5).toLocaleDateString('sv-SE');
+    const cand = peds.filter(p => !p.nf_chave && p.numero_externo && p.data_pedido <= limite), achadas = new Set();
+    for (let i = 0; i < cand.length; i += 200) {
+      const { data, error } = await db.from('notas_fiscais_saida').select('canal_id,pedido_externo').in('pedido_externo', cand.slice(i, i + 200).map(p => p.numero_externo));
+      if (error) throw error; data.forEach(n => achadas.add(`${n.canal_id}|${n.pedido_externo}`));
+    }
+    NOTAS = notas; DECL = decl; SEMNOTA = cand.filter(p => !achadas.has(`${p.canal_id}|${p.numero_externo}`)); ERRO = '';
+  } catch (e) { ERRO = e.message || String(e); }
+  desenhar();
+}
+
+/* ---------- Desenho ---------- */
+function desenhar() {
+  const n = { difal: new Set(vendas().filter(x => x.situacao === 'autorizada' && Number(x.difal_destino) + Number(x.fcp_destino) > 0).map(x => x.uf_destino)).size,
+    canceladas: canceladasComNota().length, semnota: SEMNOTA.filter(daEmp).length };
+  $('#abas').innerHTML = ABAS.map(([id, nome]) => `<button class="aba${ABA === id ? ' ativa' : ''}" data-aba="${id}">${nome}${n[id] ? `<span class="n">${n[id]}</span>` : ''}</button>`).join('');
+  if (ERRO) { $('#corpo').innerHTML = `<div class="cartao"><div class="vazio" style="padding:14px">${esc(ERRO)}</div></div>`; return; }
+  $('#corpo').innerHTML = { resumo: telaResumo, difal: telaDifal, canceladas: telaCanceladas, semnota: telaSemNota, notas: telaNotas }[ABA]();
+}
+const k = (tit, v, ctx) => `<div class="kpi"><div class="kpi-tit">${tit}</div><div class="kpi-valor">${v}</div><div class="kpi-ctx">${ctx}</div></div>`;
+
+function telaResumo() {
+  const emps = [1, 2].filter(id => !$('#fEmp').value || Number($('#fEmp').value) === id);
+  const aut = vendas().filter(x => x.situacao === 'autorizada'), difal = soma(aut, x => Number(x.difal_destino) + Number(x.fcp_destino));
+  const blocos = emps.map(id => {
+    const xs = aut.filter(x => x.empresa_id === id), d = DECL.find(x => x.empresa_id === id) || {};
+    const linha = (rot, nota, decl, dica) => { const dif = nota != null && decl ? (nota - decl) / decl : null;
+      return `<tr><td>${rot}${dica ? `<small class="sub2">${dica}</small>` : ''}</td><td class="num">${reais(nota)}</td><td class="num">${decl == null ? '<span class="tg pc">não veio</span>' : reais(decl)}</td>
+        <td class="num ${dif != null && Math.abs(dif) > 0.05 ? 'dif-alta' : ''}">${dif == null ? '' : (dif > 0 ? '+' : '') + (dif * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%'}</td></tr>`; };
+    const porCanal = [1, 2, 3].map(c => { const l = xs.filter(x => x.canal_id === c); return l.length ? `${CANAIS[c]}: ${l.length} notas, ${reais(soma(l, x => x.valor))}` : ''; }).filter(Boolean).join(' · ');
+    const linhas = id === 1 ? [
+        linha('Faturamento (notas de venda)', soma(xs, x => x.valor), d.faturamento, 'o declarado inclui devoluções e outras notas'),
+        linha('ICMS próprio', soma(xs, x => x.icms), d.icms),
+        linha('DIFAL + FCP (estado de destino)', soma(xs, x => Number(x.difal_destino) + Number(x.fcp_destino)), d.icms_difal_st, 'guia separada por estado (GNRE)'),
+        linha('PIS', soma(xs, x => x.pis), d.pis, 'a contabilidade tira o ICMS da base: o declarado tende a ser menor'),
+        linha('COFINS', soma(xs, x => x.cofins), d.cofins, 'idem')]
+      : [linha('Faturamento (notas de venda)', soma(xs, x => x.valor), d.faturamento, 'vendas a distribuidores e diretas ainda saem sem nota'),
+        linha('DAS (Simples)', null, d.das, 'calculado pela contabilidade sobre o faturamento')];
+    return `<div class="empresa-bloco"><h2>${EMPS[id]} <small>${xs.length} notas autorizadas · ${porCanal || 'nenhuma nota no mês'}</small></h2>
+      <div class="cartao tabela-rolagem"><table class="lado"><thead><tr><th></th><th class="num">Nas notas</th><th class="num">Declarado pela contabilidade</th><th class="num">Diferença</th></tr></thead>
+      <tbody>${linhas.join('')}</tbody></table></div></div>`;
+  });
+  return `<p class="explica">Notas de venda autorizadas em ${nomeMes(MES)}, emitidas pelo emissor do Mercado Livre e pela Shopee. Diferença acima de 5% aparece em vermelho. O que não tem nota (distribuidores, vendas diretas) não entra aqui; veja a aba Vendas sem nota.</p>
+    <div class="kpis">${k('Notas de venda', aut.length.toLocaleString('pt-BR'), reais(soma(aut, x => x.valor)))}
+      ${k('DIFAL + FCP devido', `<span class="${difal ? 'alerta-txt' : ''}">${reais(difal)}</span>`, `${n2(new Set(aut.filter(x => Number(x.difal_destino) + Number(x.fcp_destino) > 0).map(x => x.uf_destino)).size)} estados · guia por estado`)}
+      ${k('Venda cancelada com nota válida', canceladasComNota().length, `${reais(soma(canceladasComNota(), x => x.valor))} · precisa de nota de devolução ou cancelamento`)}
+      ${k('Venda sem nota', SEMNOTA.filter(daEmp).length, reais(soma(SEMNOTA.filter(daEmp), x => x.valor_total)))}</div>` + blocos.join('');
+}
+const n2 = v => Number(v).toLocaleString('pt-BR');
+
+function porEstado() {
+  const m = new Map();
+  for (const x of vendas().filter(x => x.situacao === 'autorizada')) {
+    const e = m.get(x.uf_destino || '?') || { uf: x.uf_destino || '?', notas: 0, valor: 0, difal: 0, fcp: 0, comDifal: 0, emp: new Set() };
+    e.notas++; e.valor += Number(x.valor || 0); e.difal += Number(x.difal_destino || 0); e.fcp += Number(x.fcp_destino || 0); e.emp.add(x.empresa_id);
+    if (Number(x.difal_destino) + Number(x.fcp_destino) > 0) e.comDifal++; m.set(e.uf, e);
+  }
+  return [...m.values()].sort((a, b) => (b.difal + b.fcp) - (a.difal + a.fcp) || b.valor - a.valor);
+}
+function telaDifal() {
+  const l = porEstado(), t = { difal: soma(l, x => x.difal), fcp: soma(l, x => x.fcp) };
+  return `<p class="explica">Venda para consumidor final (pessoa física ou empresa sem IE) em outro estado: a diferença de ICMS (DIFAL) e o FCP são do estado de destino e precisam de guia própria (GNRE), além do ICMS normal de SP. O emissor do Mercado Livre calcula e destaca na nota, mas não paga. A NOX 37 (Simples) normalmente não tem DIFAL destacado.</p>
+    <div class="cartao tabela-rolagem"><table><thead><tr><th>Estado</th><th>Empresa</th><th class="num">Notas</th><th class="num">Com DIFAL</th><th class="num">Valor das notas</th><th class="num">DIFAL</th><th class="num">FCP</th><th class="num">Guia do estado</th></tr></thead><tbody>
+    ${l.map(e => `<tr><td><b>${esc(e.uf)}</b></td><td>${[...e.emp].sort().map(emp).join(' ')}</td><td class="num">${e.notas}</td><td class="num">${e.comDifal || ''}</td><td class="num">${reais(e.valor)}</td>
+      <td class="num">${e.difal ? reais(e.difal) : ''}</td><td class="num">${e.fcp ? reais(e.fcp) : ''}</td><td class="num"><b>${e.difal + e.fcp ? reais(e.difal + e.fcp) : ''}</b></td></tr>`).join('')
+      || '<tr><td colspan="8" class="vazio">Nenhuma nota no mês.</td></tr>'}
+    ${l.length ? `<tr class="tot"><td>Total</td><td></td><td class="num">${soma(l, x => x.notas)}</td><td class="num">${soma(l, x => x.comDifal)}</td><td class="num">${reais(soma(l, x => x.valor))}</td><td class="num">${reais(t.difal)}</td><td class="num">${reais(t.fcp)}</td><td class="num">${reais(t.difal + t.fcp)}</td></tr>` : ''}
+    </tbody></table></div>`;
+}
+
+const linhaNota = x => `<tr><td class="nw">${dt(x.emitida_em)}</td><td>${emp(x.empresa_id)}</td><td>${CANAIS[x.canal_id] || ''}</td><td class="nw">${x.numero ?? ''}${x.serie ? `<small class="sub2">série ${esc(x.serie)}</small>` : ''}</td>
+  <td class="nw">${esc(x.pedido_externo || '')}<small class="sub2">${esc(x.pedido_situacao || '')}</small></td><td>${esc(x.uf_destino || '')}</td><td>${esc((x.cfops || []).join(', '))}</td>
+  <td class="num">${reais(x.valor)}</td><td class="num">${reais(x.icms)}</td><td class="num">${Number(x.difal_destino) + Number(x.fcp_destino) ? reais(Number(x.difal_destino) + Number(x.fcp_destino)) : ''}</td><td>${tag(SIT[x.situacao] || [x.situacao, 'neutro'])}</td></tr>`;
+const cabNota = '<thead><tr><th>Emitida</th><th>Empresa</th><th>Canal</th><th>Nota</th><th>Venda</th><th>UF</th><th>CFOP</th><th class="num">Valor</th><th class="num">ICMS</th><th class="num">DIFAL+FCP</th><th>Situação</th></tr></thead>';
+function telaCanceladas() {
+  const l = canceladasComNota();
+  return `<p class="explica">Vendas que foram canceladas no canal, mas a nota de venda continua autorizada. Se a mercadoria não saiu, a nota deveria ter sido cancelada (prazo de 24h); se saiu e voltou, precisa de nota de devolução (entrada). Sem uma das duas, a nota continua contando como faturamento e imposto.</p>
+    <div class="cartao tabela-rolagem"><table>${cabNota}<tbody>${l.map(linhaNota).join('') || '<tr><td colspan="11" class="vazio">Nenhuma venda cancelada com nota válida no mês.</td></tr>'}</tbody></table></div>`;
+}
+function telaSemNota() {
+  const l = SEMNOTA.filter(daEmp);
+  return `<p class="explica">Vendas do Mercado Livre e da Shopee em ${nomeMes(MES)} que não estão canceladas e para as quais o canal não tem nota emitida (os últimos 3 dias ficam de fora). Pode ser venda ainda não enviada, nota emitida fora do canal ou venda sem nota.</p>
+    <div class="cartao tabela-rolagem"><table><thead><tr><th>Data</th><th>Empresa</th><th>Canal</th><th>Venda</th><th>Logística</th><th class="num">Valor</th></tr></thead><tbody>
+    ${l.map(p => `<tr><td class="nw">${dia(p.data_pedido)}</td><td>${emp(p.empresa_id)}</td><td>${CANAIS[p.canal_id]}</td><td>${esc(p.numero_externo)}</td><td>${esc(p.logistica || '')}</td><td class="num">${reais(p.valor_total)}</td></tr>`).join('')
+      || '<tr><td colspan="6" class="vazio">Todas as vendas do mês têm nota.</td></tr>'}
+    ${l.length ? `<tr class="tot"><td colspan="5">Total</td><td class="num">${reais(soma(l, p => p.valor_total))}</td></tr>` : ''}</tbody></table></div>`;
+}
+function telaNotas() {
+  const l = NOTAS.filter(daEmp);
+  return `<p class="explica">${l.length} notas emitidas em ${nomeMes(MES)}, de venda e de outros tipos (devolução, remessa).</p>
+    <div class="cartao tabela-rolagem"><table>${cabNota}<tbody>${l.map(linhaNota).join('') || '<tr><td colspan="11" class="vazio">Nenhuma nota no mês.</td></tr>'}</tbody></table></div>`;
+}
+
+/* ---------- Relatório (o que está na aba) ---------- */
+function relatorio() {
+  const notas = l => l.map(x => [dt(x.emitida_em), EMPS[x.empresa_id], CANAIS[x.canal_id], x.numero, x.serie, x.chave, x.pedido_externo, x.pedido_situacao, x.uf_destino, (x.cfops || []).join(' '), x.valor, x.icms, x.difal_destino, x.fcp_destino, x.pis, x.cofins, SIT[x.situacao]?.[0]]);
+  const colN = ['Emitida', 'Empresa', 'Canal', 'Nota', 'Série', 'Chave', 'Venda', 'Situação da venda', 'UF', 'CFOP', 'Valor', 'ICMS', 'DIFAL', 'FCP', 'PIS', 'COFINS', 'Situação da nota'];
+  if (ABA === 'difal') return { titulo: `DIFAL por estado · ${nomeMes(MES)}`, arquivo: `difal_${MES}`, colunas: ['Estado', 'Notas', 'Com DIFAL', 'Valor das notas', 'DIFAL', 'FCP', 'Total'],
+    linhas: porEstado().map(e => [e.uf, e.notas, e.comDifal, e.valor, e.difal, e.fcp, e.difal + e.fcp]) };
+  if (ABA === 'semnota') return { titulo: `Vendas sem nota · ${nomeMes(MES)}`, arquivo: `vendas_sem_nota_${MES}`, colunas: ['Data', 'Empresa', 'Canal', 'Venda', 'Logística', 'Valor'],
+    linhas: SEMNOTA.filter(daEmp).map(p => [dia(p.data_pedido), EMPS[p.empresa_id], CANAIS[p.canal_id], p.numero_externo, p.logistica, p.valor_total]) };
+  if (ABA === 'canceladas') return { titulo: `Vendas canceladas com nota válida · ${nomeMes(MES)}`, arquivo: `canceladas_com_nota_${MES}`, colunas: colN, linhas: notas(canceladasComNota()) };
+  return { titulo: `Notas de saída · ${nomeMes(MES)}`, arquivo: `notas_saida_${MES}`, colunas: colN, linhas: notas(NOTAS.filter(daEmp)) };
+}
+
+(async () => {
+  const ctx = await iniciarTela(); if (!ctx) return;
+  const meses = [], d = new Date(); d.setDate(15);
+  for (let i = 0; i < 13; i++) { meses.push(d.toLocaleDateString('sv-SE').slice(0, 7)); d.setMonth(d.getMonth() - 1); }
+  MES = meses[new Date().getDate() <= 20 ? 1 : 0];      // até o dia 20, abre no mês anterior (o que está sendo apurado)
+  $('#fMes').innerHTML = meses.map(m => `<option value="${m}"${m === MES ? ' selected' : ''}>${nomeMes(m)}</option>`).join('');
+  $('#fMes').onchange = () => { MES = $('#fMes').value; carregar(); };
+  $('#fEmp').onchange = desenhar;
+  $('#conteudo').addEventListener('click', e => { const b = e.target.closest('[data-aba]'); if (b) { ABA = b.dataset.aba; desenhar(); } });
+  botoesRelatorio('rel', relatorio);
+  await carregar();
+})();
+</script>
+</body>
+</html>
