@@ -135,12 +135,16 @@ async function montarPeloOrcamento(db: any, chave: string, bloco: Record<string,
   const pf = forn ? ((await db.from('produto_fornecedores').select('produto_id, codigo_fornecedor').eq('fornecedor_id', forn)).data ?? []) : [];
   const doForn = new Set(pf.map((x: { produto_id: number }) => x.produto_id));
   const porId = new Map(prods.map(p => [p.id, p]));
+  const porCodigo = new Map(prods.filter(p => String(p.codigo || '').length >= 4).map(p => [normal(p.codigo), p.id]));
   const pw = prods.map(p => ({ p, w: palavras(`${p.codigo} ${p.descricao}`) }));
   const blocos: string[] = [];
   linhas.forEach((l: { descricao: string; codigo_fornecedor: string | null; produto_id: number | null }, i: number) => {
     // código do fornecedor já gravado no vínculo produto × fornecedor: liga direto
     const porCod = l.codigo_fornecedor ? pf.find((x: { codigo_fornecedor: string | null }) => x.codigo_fornecedor && normal(x.codigo_fornecedor) === normal(l.codigo_fornecedor!)) : null;
     if (porCod && porId.has(porCod.produto_id)) { l.produto_id = porCod.produto_id; return; }
+    // fornecedor que usa o nosso código (ex.: SBM com 2000074): liga direto pelo código do cadastro
+    const nosso = [l.codigo_fornecedor, ...normal(l.descricao).split(/[^A-Z0-9-]+/)].map(t => normal(t || '')).find(t => porCodigo.has(t));
+    if (nosso) { l.produto_id = porCodigo.get(nosso)!; return; }
     const w = palavras(`${l.descricao} ${l.codigo_fornecedor || ''}`);
     const nota = (x: { p: { id: number }; w: Set<string> }) => { let n = 0; w.forEach(t => { if (x.w.has(t)) n += /\d/.test(t) ? 2 : 1; }); return n + (doForn.has(x.p.id) ? 1.5 : 0); };
     const cands = pw.map(x => ({ p: x.p, n: nota(x) })).filter(x => x.n >= 2).sort((a, b) => b.n - a.n).slice(0, 12);
