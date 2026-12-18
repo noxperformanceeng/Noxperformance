@@ -1002,13 +1002,13 @@ async function preencherPeloOrcamento(m, r) {
       const msg = error ? ((await error.context?.json?.().catch(() => null))?.erro || error.message) : data?.erro;
       if (msg) return aviso('Não consegui montar pelo orçamento: ' + msg, true);
       if (modalAtual !== m) return;
-      aplicarOrcamento(m, data.montagem);
+      await aplicarOrcamento(m, data.montagem);
       ORC_PEND = { caminho, nome: f.name, mime: f.type || null, tamanho: f.size };
     } finally { bt.disabled = false; bt.textContent = txt; }
   };
   inp.click();
 }
-function aplicarOrcamento(m, M) {
+async function aplicarOrcamento(m, M) {
   const fSel = m.querySelector('#f_fornecedor_id'), fid0 = Number(fSel?.value) || null;
   if (fSel && !fid0 && M.fornecedor_id && forn(M.fornecedor_id)) { fSel.value = M.fornecedor_id; fSel.dispatchEvent(new Event('change', { bubbles: true })); }
   const fid = Number(fSel?.value) || null, avisos = [];
@@ -1038,14 +1038,21 @@ function aplicarOrcamento(m, M) {
   const fp = m.querySelector('#f_forma_pagamento_id'), fm = M.forma_pagamento && FORMAS.find(x => normal(x.nome).includes(normal(M.forma_pagamento).split(/\s+/)[0]));
   if (fp && !fp.value && fm) { fp.value = fm.id; fp.dispatchEvent(new Event('change', { bubbles: true })); }
   recalcular(); sujo = true;
+  // peça de conjunto sem as outras (ex.: tampa do GTI sem a caixa), descontando estoque e outros pedidos abertos
+  const { data: fal } = await db.rpc('pc_conjuntos_faltando', { p_itens: lerItens().filter(i => i.produto_id && !i.servico_id).map(i => ({ produto_id: i.produto_id, quantidade: i.quantidade })), p_pedido: PED_ATUAL });
+  if ((fal || []).length) avisos.push(`<b>⚠ Conjunto incompleto</b> (peça que só serve junto com outra; já descontei estoque e outros pedidos):<br>${fal.map(f => `${esc(f.conjunto)} ${esc(f.conjunto_nome)}: falta <b>${num(f.faltam)} × ${esc(f.codigo)} ${esc(f.descricao)}</b> <span class="sub">(precisa ${num(f.precisa)} · estoque ${num(f.estoque)} · em outros pedidos ${num(f.em_pedido)})</span>`).join('<br>')}
+    <div style="margin-top:4px"><button type="button" class="btn fino" id="orcIncluir">+ Incluir as peças que faltam</button></div>`);
   if (acima.length) avisos.push(`<b>⚠ ${acima.length} preço(s) acima da tabela aprovada</b> (o pedido volta a precisar de cotação ou da sua liberação):<br>${acima.join('<br>')}`);
   if (semPreco.length) avisos.push(`<b>Sem preço no orçamento:</b> ${semPreco.map(esc).join(', ')}`);
   if (semCad.length) avisos.push(`<b>${semCad.length} item(ns) não achei no cadastro:</b> escolha o produto na linha (marcadas em amarelo).`);
   let box = m.querySelector('#orcResumo'); if (!box) { m.querySelector('#itens > table').insertAdjacentHTML('beforebegin', '<div id="orcResumo"></div>'); box = m.querySelector('#orcResumo'); }
-  box.innerHTML = `<div class="aviso-box${acima.length || semCad.length || !fid ? '' : ' ok'}" style="margin:0 0 8px">📄 <b>Orçamento${M.numero_orcamento ? ' nº ' + esc(M.numero_orcamento) : ''} lido:</b> ${M.linhas.length} item(ns), ${M.linhas.length - semCad.length} achado(s) no cadastro${M.prazo_entrega_dias ? ` · entrega em ${M.prazo_entrega_dias} dias` : ''}${M.condicao_pagamento ? ' · pagamento ' + esc(M.condicao_pagamento) : ''}${M.validade ? ' · válido até ' + dataCurta(M.validade) : ''}.
+  box.innerHTML = `<div class="aviso-box${acima.length || semCad.length || !fid || (fal || []).length ? '' : ' ok'}" style="margin:0 0 8px">📄 <b>Orçamento${M.numero_orcamento ? ' nº ' + esc(M.numero_orcamento) : ''} lido:</b> ${M.linhas.length} item(ns), ${M.linhas.length - semCad.length} achado(s) no cadastro${M.prazo_entrega_dias ? ` · entrega em ${M.prazo_entrega_dias} dias` : ''}${M.condicao_pagamento ? ' · pagamento ' + esc(M.condicao_pagamento) : ''}${M.validade ? ' · válido até ' + dataCurta(M.validade) : ''}.
     ${acima.length ? '' : fid && M.linhas.some(l => l.produto_id && tabelaDe(l.produto_id, fid)) ? ' Preços dentro da tabela aprovada ✓.' : ''} Confira as linhas e salve: o arquivo fica anexado no pedido.${M.observacao ? `<div class="sub" style="margin-top:4px">${esc(M.observacao)}</div>` : ''}
     ${avisos.length ? '<div style="margin-top:6px">' + avisos.join('<div style="height:4px"></div>') + '</div>' : ''}</div>`;
-  aviso(`Orçamento lido: ${M.linhas.length} item(ns) no pedido${acima.length ? ` · ⚠ ${acima.length} acima da tabela` : ''}${semCad.length ? ` · ${semCad.length} sem cadastro` : ''} · confira e salve`, !!(acima.length || semCad.length));
+  box.querySelector('#orcIncluir')?.addEventListener('click', e => {
+    (fal || []).forEach(f => { tb.insertAdjacentHTML('beforeend', linhaProduto({ produto_id: f.produto_id, quantidade: f.faltam, data_entrega_prevista: ent?.value || null })); aoEscolherProduto(tb.lastElementChild); });
+    e.target.disabled = true; e.target.textContent = '✓ incluídas (confira o preço: não estavam no orçamento)'; recalcular(); });
+  aviso(`Orçamento lido: ${M.linhas.length} item(ns) no pedido${(fal || []).length ? ` · ⚠ ${fal.length} peça(s) de conjunto faltando` : ''}${acima.length ? ` · ⚠ ${acima.length} acima da tabela` : ''}${semCad.length ? ` · ${semCad.length} sem cadastro` : ''} · confira e salve`, !!(acima.length || semCad.length));
 }
 const normal = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
 // depois de salvar: o arquivo do orçamento vira anexo da OC e a leitura fica guardada (conferência "preço diferente do orçamento")
