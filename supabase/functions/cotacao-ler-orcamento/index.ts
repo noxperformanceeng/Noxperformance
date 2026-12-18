@@ -101,7 +101,7 @@ async function chamarIA(chave: string, regras: string, ferramenta: Record<string
     method: 'POST',
     headers: { 'x-api-key': chave, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
     body: JSON.stringify({ model: Deno.env.get('ANTHROPIC_MODELO') || 'claude-sonnet-5-5', max_tokens: maxTokens, system: regras,
-      tools: [ferramenta], tool_choice: { type: 'tool', name: ferramenta.name }, messages: [{ role: 'user', content: conteudo }] })
+      tools: [ferramenta], tool_choice: { type: 'auto' }, messages: [{ role: 'user', content: conteudo }] })
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`A leitura automática falhou (${r.status}): ${j?.error?.message ?? ''}`.trim());
