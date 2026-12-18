@@ -7,7 +7,7 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202612161535';
+const VERSAO_TELAS = '202612172229';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
@@ -694,7 +694,7 @@ function medirFaixas() {
 
 function alertaPerguntasML(comSom) {
   const vistas = new Set(); let primeira = true, ultimoSom = 0, piscaTitulo = null;
-  const tituloOrig = document.title;
+  const tituloOrig = document.title; window.__tituloBase = tituloOrig;
   const faixa = document.createElement('div'); faixa.id = 'alertaPerg'; faixa.className = 'alerta-perg'; faixa.hidden = true;
   faixasTopo().prepend(faixa);
   const tocar = () => { SOM.tocar([[880, 0], [880, .28], [880, .56]], 'square', .25, .22); ultimoSom = Date.now(); };   // três bipes fortes
@@ -707,7 +707,7 @@ function alertaPerguntasML(comSom) {
   const titulo = n => {
     clearInterval(piscaTitulo); piscaTitulo = null; document.title = tituloOrig;
     if (!n) return; let on = false;
-    piscaTitulo = setInterval(() => { on = !on; document.title = on ? `🔴 ${n} cliente${n > 1 ? 's' : ''} esperando resposta!` : tituloOrig; }, 900);
+    piscaTitulo = setInterval(() => { on = !on; document.title = window.__tituloFixo || (on ? `🔴 ${n} cliente${n > 1 ? 's' : ''} esperando resposta!` : tituloOrig); }, 900);   // __tituloFixo: imprimindo (o título vira o nome do PDF)
   };
   let contasPerg = null;   // canal → nome da conta (ex.: Mercado Livre 30)
   const minutos = v => { const m = Math.round((Date.now() - Date.parse(v)) / 6e4); return m < 60 ? `${Math.max(1, m)} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
