@@ -14,6 +14,7 @@
 //                     forma_pagamento, validade, observacao } }   — nada é gravado: a tela preenche a OC e o comprador confere e salva.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import * as XLSX from 'npm:xlsx@0.18.5';
+import { chaveServidor, chavePublica } from '../_shared/chaves.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -181,7 +182,7 @@ async function blocoDoArquivo(arq: Blob, mimeInf: string, nomeInf: string) {
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: { ...cors, 'Access-Control-Allow-Headers': req.headers.get('access-control-request-headers') ?? cors['Access-Control-Allow-Headers'] } });
   try {
-    const usuario = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } } });
+    const usuario = createClient(Deno.env.get('SUPABASE_URL')!, chavePublica(), { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } } });
     const corpo = await req.json().catch(() => ({}));
     const { anexo_id, pedido_anexo_id } = corpo;
     if (corpo.montar) {   // OC nova pelo orçamento do fornecedor
@@ -191,7 +192,7 @@ Deno.serve(async req => {
       if (!caminho.startsWith('pedidos/') || caminho.includes('..')) return resp({ erro: 'Arquivo inválido' }, 400);
       const chaveM = Deno.env.get('ANTHROPIC_API_KEY');
       if (!chaveM) return resp({ erro: 'Leitura automática desligada: falta a chave da API da Anthropic no servidor' }, 400);
-      const dbM = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+      const dbM = createClient(Deno.env.get('SUPABASE_URL')!, chaveServidor(), { auth: { persistSession: false } });
       const { data: arqM, error: erM } = await dbM.storage.from('compras').download(caminho);
       if (erM || !arqM) return resp({ erro: 'Não consegui abrir o arquivo enviado' }, 400);
       try {
@@ -204,7 +205,7 @@ Deno.serve(async req => {
     const naOC = !!pedido_anexo_id;   // orçamento anexado na ordem de compra (senão: na cotação)
     const { data: pode } = await usuario.rpc('pode', naOC ? { p_modulo: 'compras', p_nivel: 'criar' } : { p_modulo: 'cotacoes_compra', p_nivel: 'criar' });
     if (!pode) return resp({ erro: naOC ? 'Sem permissão para ler orçamentos da ordem de compra' : 'Sem permissão para ler orçamentos de cotação' }, 403);
-    const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+    const db = createClient(Deno.env.get('SUPABASE_URL')!, chaveServidor(), { auth: { persistSession: false } });
     const { data: a } = await db.from(naOC ? 'pedidos_compra_anexos' : 'cotacoes_compra_anexos').select('*').eq('id', Number(naOC ? pedido_anexo_id : anexo_id) || 0).maybeSingle();
     if (!a) return resp({ erro: 'Anexo não encontrado' }, 404);
     const chave = Deno.env.get('ANTHROPIC_API_KEY');
