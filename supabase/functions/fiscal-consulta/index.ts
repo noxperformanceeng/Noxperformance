@@ -66,16 +66,19 @@ async function tokenShopee(conta: ContaShopee): Promise<string> {
 /* ---------- Sincronizar: guarda as notas em notas_fiscais_saida (+ destinatário, uso fiscal) ---------- */
 // Cada etapa: { tipo: 'ml'|'shopee', canal_id, de, ate, offset? }. Para perto do limite de tempo e chama a si mesma com o resto.
 type Etapa = { tipo: 'ml' | 'shopee'; canal_id: number; de: string; ate: string; offset?: number; cursor?: string };
-const COMPARAR = ['pedido_situacao', 'situacao', 'cancelada_em', 'numero', 'valor', 'icms', 'difal_destino', 'fcp_destino', 'pis', 'cofins', 'pedido_externo'];
+const COMPARAR = ['pedido_situacao', 'situacao', 'emitida_em', 'cancelada_em', 'numero', 'valor', 'icms', 'difal_destino', 'fcp_destino', 'pis', 'cofins', 'pedido_externo'];
 const n2 = (v: unknown) => v == null || v === '' ? null : Math.round(Number(v) * 100) / 100;
 const dia = (d: Date) => d.toISOString().slice(0, 10);
 
-async function gravar(linhas: Record<string, unknown>[], dests: Record<string, unknown>[]) {
+async function gravar(todas: Record<string, unknown>[], dests: Record<string, unknown>[]) {
+  // vendas do mesmo carrinho (pack) dividem uma nota só: fica uma linha por chave
+  const linhas = [...new Map(todas.map(l => [l.chave, l])).values()];
+  dests = [...new Map(dests.map(d => [d.chave, d])).values()];
   if (!linhas.length) return 0;
   const { data: ja } = await db.from('notas_fiscais_saida').select(['chave', ...COMPARAR].join(',')).in('chave', linhas.map(l => l.chave as string));
   const mapa = new Map((ja ?? []).map((x: Record<string, unknown>) => [x.chave, x]));
   const iguais = (a: Record<string, unknown>, b: Record<string, unknown>) => COMPARAR.every(k =>
-    k === 'cancelada_em' ? (a[k] ? Date.parse(String(a[k])) : null) === (b[k] ? Date.parse(String(b[k])) : null)
+    k.endsWith('_em') ? (a[k] ? Date.parse(String(a[k])) : null) === (b[k] ? Date.parse(String(b[k])) : null)
       : ['valor', 'icms', 'difal_destino', 'fcp_destino', 'pis', 'cofins'].includes(k) ? n2(a[k]) === n2(b[k]) : String(a[k] ?? '') === String(b[k] ?? ''));
   const mudou = linhas.filter(l => !mapa.has(l.chave) || !iguais(mapa.get(l.chave) as Record<string, unknown>, l));   // só grava o que mudou
   if (mudou.length) {
@@ -111,7 +114,13 @@ async function etapaML(e: Etapa, inicio: number): Promise<Etapa | null> {
   const { data: canal } = await db.from('canais_venda').select('empresa_id').eq('id', e.canal_id).maybeSingle();
   if (!conta || !canal) return null;
   const token = await tokenML(conta);
-  const get = (p: string) => fetch(ML_API + p, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'x-format-new': 'true' } });
+  const get = async (p: string) => {        // repete quando o ML pede calma (429) ou falha (5xx)
+    for (let t = 0; ; t++) {
+      const r = await fetch(ML_API + p, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'x-format-new': 'true' } });
+      if ((r.status !== 429 && r.status < 500) || t >= 4) return r;
+      await r.body?.cancel(); await new Promise(ok => setTimeout(ok, 1000 * 2 ** t));
+    }
+  };
   let offset = e.offset ?? 0;
   for (;;) {
     if (Date.now() - inicio > 110_000) return { ...e, offset };
@@ -124,10 +133,10 @@ async function etapaML(e: Etapa, inicio: number): Promise<Etapa | null> {
     const igual = new Set((ja ?? []).map((x: any) => `${x.pedido_externo}|${x.pedido_situacao}`));
     const buscar = lista.filter(o => !igual.has(`${o.id}|${o.status}`));
     const linhas: Record<string, unknown>[] = [], dests: Record<string, unknown>[] = [];
-    for (let i = 0; i < buscar.length; i += 8) {
-      await Promise.all(buscar.slice(i, i + 8).map(async o => {
+    for (let i = 0; i < buscar.length; i += 4) {
+      await Promise.all(buscar.slice(i, i + 4).map(async o => {
         const ri = await get(`/users/${conta.ml_user_id}/invoices/orders/${o.id}`);
-        if (!ri.ok) { await ri.body?.cancel(); return; }          // 404 = venda sem nota
+        if (!ri.ok) { await ri.body?.cancel(); if (ri.status !== 404) console.error('fiscal nota ML', o.id, ri.status); return; }   // 404 = venda sem nota
         const inv = await ri.json();
         if (!inv?.attributes?.invoice_key) return;
         const { linha, dest } = linhaML(inv, e.canal_id, canal.empresa_id, o);
@@ -166,10 +175,11 @@ async function etapaShopee(e: Etapa, inicio: number): Promise<Etapa | null> {
         const linhas = (d.order_list ?? []).filter((o: any) => o.invoice_data?.access_key).map((o: any) => {
           const iv = o.invoice_data, ch = String(iv.access_key), st = String(iv.status ?? '').toLowerCase();
           return { chave: ch, empresa_id: canal.empresa_id, canal_id: e.canal_id, origem: 'shopee', pedido_externo: o.order_sn, pedido_situacao: o.order_status ?? null,
-            numero: Number(iv.number ?? ch.slice(25, 34)) || null, serie: String(iv.series_number ?? Number(ch.slice(22, 25))),
+            // a Shopee devolve número, série, data e valor vazios (0 / ''): tira da chave e do pedido
+            numero: Number(iv.number || ch.slice(25, 34)) || null, serie: String(iv.series_number || Number(ch.slice(22, 25))),
             situacao: st.includes('cancel') ? 'cancelada' : st.includes('fail') || st.includes('reject') ? 'rejeitada' : 'autorizada',
-            emitida_em: new Date(((iv.issue_date ?? o.create_time) as number) * 1000).toISOString(), transacao: 'sale',
-            valor: n2(iv.total_value ?? o.total_amount), valor_itens: n2(iv.products_total_value) };
+            emitida_em: new Date(Number(iv.issue_date || o.create_time) * 1000).toISOString(), transacao: 'sale',
+            valor: n2(iv.total_value || o.total_amount), valor_itens: n2(iv.products_total_value || null) };
         });
         await gravar(linhas, []);
       }

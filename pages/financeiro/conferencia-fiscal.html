@@ -66,7 +66,7 @@ async function carregar() {
       tudo(() => db.from('notas_fiscais_saida').select('id,chave,empresa_id,canal_id,origem,pedido_externo,pedido_situacao,numero,serie,situacao,emitida_em,cancelada_em,transacao,cliente_tipo,uf_destino,ie_destino,logistica,cfops,valor,icms,difal_destino,fcp_destino,icms_st,pis,cofins,ipi')
         .gte('emitida_em', `${MES}-01T00:00:00-03:00`).lt('emitida_em', `${prox}-01T00:00:00-03:00`).order('emitida_em')),
       db.from('impostos_mes').select('*').eq('competencia', `${MES}-01`).then(r => { if (r.error) throw r.error; return r.data; }),
-      tudo(() => db.from('pedidos_venda').select('id,empresa_id,canal_id,numero_externo,data_pedido,valor_total,logistica,nf_chave')
+      tudo(() => db.from('pedidos_venda').select('id,empresa_id,canal_id,numero_externo,data_pedido,valor_total,logistica,nf_chave,pack_id')
         .in('canal_id', [1, 2, 3]).eq('situacao', 'aberto').gte('data_pedido', `${MES}-01`).lt('data_pedido', `${prox}-01`).order('data_pedido'))]);
     // vendas sem nota: a nota pode ter saído no mês seguinte, então procura por pedido (sem olhar a data); ignora os últimos 3 dias
     const limite = new Date(Date.now() - 3 * 864e5).toLocaleDateString('sv-SE');
@@ -75,7 +75,10 @@ async function carregar() {
       const { data, error } = await db.from('notas_fiscais_saida').select('canal_id,pedido_externo').in('pedido_externo', cand.slice(i, i + 200).map(p => p.numero_externo));
       if (error) throw error; data.forEach(n => achadas.add(`${n.canal_id}|${n.pedido_externo}`));
     }
-    NOTAS = notas; DECL = decl; SEMNOTA = cand.filter(p => !achadas.has(`${p.canal_id}|${p.numero_externo}`)); ERRO = '';
+    // carrinho (pack) do ML: uma nota cobre todas as vendas do carrinho
+    const temNota = p => p.nf_chave || achadas.has(`${p.canal_id}|${p.numero_externo}`);
+    const packs = new Set(peds.filter(p => p.pack_id && temNota(p)).map(p => p.pack_id));
+    NOTAS = notas; DECL = decl; SEMNOTA = cand.filter(p => !temNota(p) && !(p.pack_id && packs.has(p.pack_id))); ERRO = '';
   } catch (e) { ERRO = e.message || String(e); }
   desenhar();
 }
