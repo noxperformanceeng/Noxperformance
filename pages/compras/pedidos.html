@@ -6,7 +6,7 @@
 <title>Pedidos de compra · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612161535">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612172220">
 <style>
   .pc-alertas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
   .pc-alertas button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 8px; padding: 6px 10px; font: 500 12.5px var(--fonte); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
@@ -57,13 +57,13 @@
 <body data-modulo="compras" data-titulo="Pedidos de compra" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612161535"></script>
-<script src="../../assets/js/ui.js?v=202612161535"></script>
-<script src="../../assets/js/auth.js?v=202612161535"></script>
-<script src="../../assets/js/layout.js?v=202612161535"></script>
-<script src="../../assets/js/destino-estoque.js?v=202612161535"></script>
-<script src="../../assets/js/cadastro.js?v=202612161535"></script>
-<script src="../../assets/js/ordem-recebimento.js?v=202612161535"></script>
+<script src="../../assets/js/supabase.js?v=202612172220"></script>
+<script src="../../assets/js/ui.js?v=202612172220"></script>
+<script src="../../assets/js/auth.js?v=202612172220"></script>
+<script src="../../assets/js/layout.js?v=202612172220"></script>
+<script src="../../assets/js/destino-estoque.js?v=202612172220"></script>
+<script src="../../assets/js/cadastro.js?v=202612172220"></script>
+<script src="../../assets/js/ordem-recebimento.js?v=202612172220"></script>
 <script>
 /* =====================================================================
    Pedidos de compra
@@ -863,6 +863,7 @@ async function gerarPdf(r, baixar) {
   doc.text([`Comprador: ${usu(r.comprador_id) || ''}`, aprov.length ? 'Aprovado por: ' + aprov.join('; ') : ''].filter(Boolean), 14, y);
   // nome do arquivo: fornecedor + número da OC (ex.: "AÇOS SILVA - PC-000123.pdf")
   const fo = forn(r.fornecedor_id), nomeForn = String(fo?.nome_fantasia || fo?.nome || 'FORNECEDOR').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  doc.setProperties({ title: `${nomeForn} - ${r.numero}` });
   const blob = doc.output('blob'), nome = `${nomeForn} - ${r.numero}.pdf`;
   if (baixar) doc.save(nome);
   // guarda uma cópia (rastreio) e devolve o caminho; quem só vê compras (almoxarifado) só baixa/imprime
@@ -882,8 +883,15 @@ async function imprimirPdf(r) {
     <iframe id="ipPdf" src="${url}" title="Pedido ${esc(r.numero)}" style="width:100%;height:72vh;border:1px solid var(--borda);border-radius:8px;background:#fff"></iframe>
     <div class="acoes"><button class="btn" id="ipF">Fechar</button><a class="btn" id="ipB" href="${url}" download="${esc(d.nome || r.numero + '.pdf')}">Baixar PDF</a><button class="btn primario" id="ipI">Imprimir</button></div>`);
   const md = m.querySelector('.modal'); if (md) { md.style.width = 'min(960px, 96vw)'; md.style.maxWidth = '96vw'; }
+  // "Salvar como PDF" da impressão usa o título da janela: enquanto o pedido está aberto, o título vira "FORNECEDOR - PC-00000"
+  const topo = (() => { try { return window.top.document ? window.top : window; } catch { return window; } })();
+  const tit = String(d.nome || r.numero).replace(/\.pdf$/i, ''), antes = topo.document.title, antesAqui = document.title;
+  topo.__tituloFixo = tit; topo.document.title = tit; document.title = tit;
+  let solto = false; const soltar = () => { if (solto) return; solto = true; clearInterval(vigia); topo.__tituloFixo = null;
+    topo.document.title = /^🔴/.test(antes) ? (topo.__tituloBase || antes) : antes; document.title = antesAqui; };
+  const vigia = setInterval(() => { if (!m.isConnected) soltar(); }, 1000);
   const fr = m.querySelector('#ipPdf'), imprimir = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch { window.open(url); } };
-  m.querySelector('#ipI').onclick = imprimir; m.querySelector('#ipF').onclick = () => { m.remove(); URL.revokeObjectURL(url); };
+  m.querySelector('#ipI').onclick = imprimir; m.querySelector('#ipF').onclick = () => { soltar(); m.remove(); URL.revokeObjectURL(url); };
   fr.addEventListener('load', () => setTimeout(imprimir, 400), { once: true });
 }
 
