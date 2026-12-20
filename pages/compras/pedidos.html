@@ -839,7 +839,7 @@ async function gerarPdf(r, baixar) {
   // coluna "Entrega" só quando algum item tem data diferente da entrega do pedido
   const comEnt = itens.some(i => i.data_entrega_prevista && i.data_entrega_prevista !== r.data_entrega_prevista);
   doc.autoTable({ startY: 52, head: [['#', 'Código', 'Descrição', 'Un', 'Qtd', 'Unitário', 'Desconto', 'Total', ...(comIpi ? ['IPI %', 'IPI'] : []), ...(comEnt ? ['Entrega'] : [])]],
-    body: itens.map((i, k) => [k + 1, i.codigo_fornecedor || prod(i.produto_id)?.codigo || '', i.descricao, i.unidade || '', num(i.quantidade), reais(i.valor_unitario), i.desconto ? reais(i.desconto) : '', reais(i.valor_total),
+    body: itens.map((i, k) => [k + 1, i.codigo_fornecedor || prod(i.produto_id)?.codigo || (i.servico_id && ((i.descricao || '').match(/\b(?:\d{7}|DF-\d{3})\b/) || [])[0]) || '', i.descricao, i.unidade || '', num(i.quantidade), reais(i.valor_unitario), i.desconto ? reais(i.desconto) : '', reais(i.valor_total),
       ...(comIpi ? [Number(i.ipi_pct) ? num(i.ipi_pct) + '%' : '', Number(i.valor_ipi) ? reais(i.valor_ipi) : ''] : []), ...(comEnt ? [dataCurta(entregaItem(i, r)) || ''] : [])]),
     styles: { fontSize: 8, cellPadding: 1.5 }, headStyles: { fillColor: [40, 40, 40] },
     columnStyles: { 0: { cellWidth: 7 }, 4: dir, 5: dir, 6: dir, 7: dir, 8: dir, 9: dir } });
@@ -1022,7 +1022,11 @@ async function aplicarOrcamento(m, M) {
   M.linhas.forEach(l => {
     // linha de pintura do próprio fornecedor (ex.: SBM corta, dobra e pinta): vira o serviço de pintura, sem cadastro de produto
     if (!l.produto_id && sp && /PINTURA/i.test(l.descricao)) {
-      tb.insertAdjacentHTML('beforeend', linhaServ({ servico_id: sp.id, descricao: `${sp.nome} · ${l.descricao}`, unidade: l.unidade, quantidade: l.quantidade || 1,
+      // qual peça vai ser pintada: a linha de peça do mesmo orçamento com mais palavras em comum (ex.: "CAIXA BMW N20 PINTURA" → 2000230)
+      const pw = t => new Set(normal(t).split(/[^A-Z0-9]+/).filter(w => w.length >= 2 && !/^(PINTURA|PRETO|BRANCO|TXT|TEXTURIZADO|FOSCO|BRILHANTE|CORTE|LASER|MM|DE|DA|DO)$/.test(w)));
+      const alvo = pw(l.descricao), peca = M.linhas.filter(x => x.produto_id).map(x => ({ x, n: [...pw(prod(x.produto_id)?.descricao || x.descricao)].filter(w => alvo.has(w)).length }))
+        .sort((a, b) => b.n - a.n).find(c => c.n >= 2)?.x, cod = peca ? prod(peca.produto_id)?.codigo : '';
+      tb.insertAdjacentHTML('beforeend', linhaServ({ servico_id: sp.id, descricao: `${sp.nome} · ${cod ? cod + ' · ' : ''}${l.descricao}`, unidade: l.unidade, quantidade: l.quantidade || 1,
         valor_unitario: l.valor_unitario, ipi_pct: l.ipi_pct, categoria_financeira_id: sp.categoria_financeira_id, data_entrega_prevista: ent?.value || null }));
       pint++; if (!l.valor_unitario) semPreco.push(l.descricao); return;
     }
@@ -1910,6 +1914,9 @@ const cfg = {
     if (lerPrazos(document.querySelector('#cpLivre')?.value) === false) return 'Prazos de pagamento: use só números de dias, ex.: 30/60/90';
     if (itens.some(i => !(i.quantidade > 0))) return 'Item com quantidade zerada';
     if (itens.some(i => i.linha === 'servico' && !i.servico_id)) return 'Escolha o serviço (ou cadastre em "+ cadastrar serviço")';
+    // pintura sempre diz QUAL peça vai ser pintada (código), senão não dá para saber o preço de cada parte
+    const pintLinhas = itens.filter(i => i.servico_id && /PINTURA/i.test(serv(i.servico_id)?.nome || '')), pintSemPeca = pintLinhas.filter(i => !/\b(\d{7}|DF-\d{3})\b/.test(i.descricao || ''));
+    if (pintLinhas.length > 1 && pintSemPeca.length) return `Na linha de pintura, escreva no detalhe o código da peça que vai ser pintada (ex.: 2000230 CAIXA BMW N20 · PRETO TEXTURIZADO)${pintSemPeca.length > 1 ? ` · ${pintSemPeca.length} linhas sem a peça` : ''}`;
     if (itens.some(i => !i.produto_id && !i.descricao)) return 'Item sem cadastro precisa de descrição';
     if (itens.some(i => i.tipo_item === 'servico_usinagem' && !i.produto_id)) return 'Serviço de usinagem: escolha a peça que volta usinada';
     const cj = itens.find(i => CONJ.has(i.produto_id));
