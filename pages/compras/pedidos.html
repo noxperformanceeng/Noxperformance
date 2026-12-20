@@ -1003,7 +1003,7 @@ async function preencherPeloOrcamento(m, r) {
       if (msg) return aviso('Não consegui montar pelo orçamento: ' + msg, true);
       if (modalAtual !== m) return;
       await aplicarOrcamento(m, data.montagem);
-      ORC_PEND = { caminho, nome: f.name, mime: f.type || null, tamanho: f.size };
+      ORC_PEND = { caminho, nome: f.name, mime: f.type || null, tamanho: f.size, pintura: (data.montagem.linhas || []).some(l => !l.produto_id && /PINTURA/i.test(l.descricao)) };
     } finally { bt.disabled = false; bt.textContent = txt; }
   };
   inp.click();
@@ -1018,8 +1018,14 @@ async function aplicarOrcamento(m, M) {
   [...tb.querySelectorAll('tr:not(.hist-precos)')].forEach(tr => { if (!tr.dataset.tipo && !tr.querySelector('[data-k=produto_id]')?.value && !tr.querySelector('[data-k=descricao]')?.value.trim()) tr.remove(); });
   const ent = m.querySelector('#f_data_entrega_prevista');
   if (ent && !ent.value && M.prazo_entrega_dias) { const d = new Date(); d.setDate(d.getDate() + M.prazo_entrega_dias); ent.value = d.toLocaleDateString('sv-SE'); ent.dispatchEvent(new Event('change', { bubbles: true })); }
-  const acima = [], semPreco = [], semCad = [];
+  const acima = [], semPreco = [], semCad = [], sp = servPintura(); let pint = 0;
   M.linhas.forEach(l => {
+    // linha de pintura do próprio fornecedor (ex.: SBM corta, dobra e pinta): vira o serviço de pintura, sem cadastro de produto
+    if (!l.produto_id && sp && /PINTURA/i.test(l.descricao)) {
+      tb.insertAdjacentHTML('beforeend', linhaServ({ servico_id: sp.id, descricao: `${sp.nome} · ${l.descricao}`, unidade: l.unidade, quantidade: l.quantidade || 1,
+        valor_unitario: l.valor_unitario, ipi_pct: l.ipi_pct, categoria_financeira_id: sp.categoria_financeira_id, data_entrega_prevista: ent?.value || null }));
+      pint++; if (!l.valor_unitario) semPreco.push(l.descricao); return;
+    }
     tb.insertAdjacentHTML('beforeend', linhaProduto({ produto_id: l.produto_id, descricao: l.produto_id ? '' : l.descricao, unidade: l.unidade, quantidade: l.quantidade || 1,
       valor_unitario: l.valor_unitario, ipi_pct: l.ipi_pct, data_entrega_prevista: ent?.value || null }));
     const tr = tb.lastElementChild;
@@ -1044,6 +1050,7 @@ async function aplicarOrcamento(m, M) {
     <div style="margin-top:4px"><button type="button" class="btn fino" id="orcIncluir">+ Incluir as peças que faltam</button></div>`);
   if (acima.length) avisos.push(`<b>⚠ ${acima.length} preço(s) acima da tabela aprovada</b> (o pedido volta a precisar de cotação ou da sua liberação):<br>${acima.join('<br>')}`);
   if (semPreco.length) avisos.push(`<b>Sem preço no orçamento:</b> ${semPreco.map(esc).join(', ')}`);
+  if (pint) avisos.push(`<b>${pint} linha(s) de pintura</b> entraram como serviço "${esc(sp.nome)}" (sem cadastro de produto). Como é o mesmo fornecedor, fica tudo nesta OC.`);
   if (semCad.length) avisos.push(`<b>${semCad.length} item(ns) não achei no cadastro:</b> escolha o produto na linha (marcadas em amarelo).`);
   let box = m.querySelector('#orcResumo'); if (!box) { m.querySelector('#itens > table').insertAdjacentHTML('beforebegin', '<div id="orcResumo"></div>'); box = m.querySelector('#orcResumo'); }
   box.innerHTML = `<div class="aviso-box${acima.length || semCad.length || !fid || (fal || []).length ? '' : ' ok'}" style="margin:0 0 8px">📄 <b>Orçamento${M.numero_orcamento ? ' nº ' + esc(M.numero_orcamento) : ''} lido:</b> ${M.linhas.length} item(ns), ${M.linhas.length - semCad.length} achado(s) no cadastro${M.prazo_entrega_dias ? ` · entrega em ${M.prazo_entrega_dias} dias` : ''}${M.condicao_pagamento ? ' · pagamento ' + esc(M.condicao_pagamento) : ''}${M.validade ? ' · válido até ' + dataCurta(M.validade) : ''}.
@@ -1916,7 +1923,8 @@ const cfg = {
     // peças + pintura no mesmo pedido: a pintura vai para outra OC (outro fornecedor), as peças ficam neste
     const ehPint = i => i.servico_id && /PINTURA/i.test(serv(i.servico_id)?.nome || '');
     if (itens && itens.some(ehPint) && itens.some(i => !i.servico_id)) {
-      const fp = await escolherPintor(itens.filter(ehPint));
+      // orçamento do fornecedor que já traz a pintura (ele mesmo pinta): mantém tudo junto, sem perguntar
+      const fp = ORC_PEND?.pintura ? null : await escolherPintor(itens.filter(ehPint));
       if (fp === undefined) throw new Error('Salvamento cancelado');
       if (fp) {
         const pint = itens.filter(ehPint), pecas = itens.filter(i => i.produto_id && !i.servico_id);
