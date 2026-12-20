@@ -85,6 +85,7 @@ const FERRAMENTA_MONTAR = {
 };
 const REGRAS_LIGAR = `Relacione cada linha do orçamento de um fornecedor a um produto do cadastro da NOX. Use SÓ os produto_id da lista de candidatos daquela linha.
 - Só ligue quando for claramente a mesma peça: mesmo modelo de carro/aplicação, mesma medida, mesmo material e mesma função (base, caixa, suporte, orelha…). Código do desenho/peça igual (ex.: 2000350) decide.
+- Linha de SERVIÇO (pintura, tratamento, frete) nunca é a peça: produto_id = null.
 - Na dúvida, ou se nenhum candidato serve, produto_id = null (o comprador escolhe). Não force.
 Responda chamando a ferramenta "ligar_produtos".`;
 const FERRAMENTA_LIGAR = {
@@ -141,6 +142,7 @@ async function montarPeloOrcamento(db: any, chave: string, bloco: Record<string,
   linhas.forEach((l: { descricao: string; codigo_fornecedor: string | null; produto_id: number | null }, i: number) => {
     // código do fornecedor já gravado no vínculo produto × fornecedor: liga direto
     const porCod = l.codigo_fornecedor ? pf.find((x: { codigo_fornecedor: string | null }) => x.codigo_fornecedor && normal(x.codigo_fornecedor) === normal(l.codigo_fornecedor!)) : null;
+    if (/PINTURA|PINTAR|ELETROST/.test(normal(l.descricao))) return;   // serviço de pintura do fornecedor: a tela põe como serviço, não como peça
     if (porCod && porId.has(porCod.produto_id)) { l.produto_id = porCod.produto_id; return; }
     // fornecedor que usa o nosso código (ex.: SBM com 2000074): liga direto pelo código do cadastro
     const nosso = [l.codigo_fornecedor, ...normal(l.descricao).split(/[^A-Z0-9-]+/)].map(t => normal(t || '')).find(t => porCodigo.has(t));
