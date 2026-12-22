@@ -6,7 +6,7 @@
 <title>Integrações · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612212322">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612220050">
 <style>
   .integ { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; margin-bottom: 20px; }
   .integ .cartao { padding: 14px 16px; }
@@ -23,7 +23,7 @@
 <body data-modulo="integracoes" data-titulo="Integrações">
 <main id="conteudo">
   <div class="cab-tela"><div><h1>Integrações</h1>
-    <p class="sub">Ligações do sistema com Mercado Livre, Tiny, Mercado Pago, Itaú, Inter, relógio de ponto (RHiD) e SEFAZ (certificado digital), por empresa. Tudo que vem de fora entra primeiro numa área de conferência e só depois vira título ou pedido, conferido com o extrato.</p></div>
+    <p class="sub">Ligações do sistema com Mercado Livre, Tiny, Mercado Pago, Itaú, Inter, BTG, relógio de ponto (RHiD) e SEFAZ (certificado digital), por empresa. Tudo que vem de fora entra primeiro numa área de conferência e só depois vira título ou pedido, conferido com o extrato.</p></div>
     <button class="btn" id="btnAtualizar" type="button">Atualizar</button></div>
   <div class="integ" id="cartoes"><div class="cartao vazio">Carregando…</div></div>
   <h2>Leituras recentes</h2>
@@ -33,10 +33,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612212322"></script>
-<script src="../../assets/js/ui.js?v=202612212322"></script>
-<script src="../../assets/js/auth.js?v=202612212322"></script>
-<script src="../../assets/js/layout.js?v=202612212322"></script>
+<script src="../../assets/js/supabase.js?v=202612220050"></script>
+<script src="../../assets/js/ui.js?v=202612220050"></script>
+<script src="../../assets/js/auth.js?v=202612220050"></script>
+<script src="../../assets/js/layout.js?v=202612220050"></script>
 <script>
 const RECURSOS = { contas_pagar: 'Contas a pagar', contas_receber: 'Contas a receber', pedidos: 'Pedidos', notas_entrada: 'NF de entrada', notas_saida: 'NF de saída', contatos: 'Contatos' };
 const SIT = { fila: 'Na fila', rodando: 'Lendo…', ok: 'Concluído', erro: 'Erro', parado: 'Parado' };
@@ -83,6 +83,7 @@ async function carregar() {
   html += await cartaoMercadoPago(data.ml);
   html += await cartaoItau();
   html += await cartaoInter();
+  html += await cartaoBtgPlanilha();
   html += await cartaoRhid();
   // Certificado digital A1 por empresa (SEFAZ: notas emitidas contra a NOX)
   const [{ data: certs }, { data: ctl }] = await Promise.all([db.from('sefaz_certificados').select('*'), db.from('sefaz_dfe_controle').select('*')]);
@@ -106,6 +107,7 @@ async function carregar() {
   document.getElementById('itauBuscar')?.addEventListener('click', buscarItau);
   document.getElementById('interAtivar')?.addEventListener('click', ativarInter);
   document.getElementById('interBuscar')?.addEventListener('click', buscarInter);
+  document.getElementById('btgScript')?.addEventListener('click', scriptBtgPlanilha);
   document.getElementById('rhidAtivar')?.addEventListener('click', ativarRhid);
   document.getElementById('rhidBuscar')?.addEventListener('click', buscarRhid);
   document.querySelectorAll('[data-cert]').forEach(b => b.onclick = () => enviarCertificado(Number(b.dataset.cert)));
@@ -299,6 +301,63 @@ async function buscarInter() {
   const r = data.empresas || [];
   aviso(r.map(x => `${nomeEmp(x.empresa)}: ${x.erro ? 'erro — ' + x.erro : x.pulou ? x.pulou : `${x.lidos} lançamento(s), ${x.novos} novo(s)`}`).join(' · ') || 'Nada para buscar', r.some(x => x.erro));
   carregar();
+}
+
+/* ---------- BTG · extrato pela planilha do Google · SQL 262 ----------
+   Sem a API do BTG (só no Plano Avançado): a tarefa automatizada do BTG escreve cada movimentação na planilha
+   "Extrato BTG 30" e um pequeno script colado nela manda as linhas para o sistema a cada 15 minutos. */
+async function cartaoBtgPlanilha() {
+  const [{ data: st, error }, { data: cb }] = await Promise.all([db.from('btg_planilha').select('*'),
+    db.from('contas_bancarias').select('empresa_id').ilike('banco', '%btg%').eq('tipo', 'corrente').eq('situacao', 'ativo')]);
+  if (error) return '';
+  const ids = [...new Set([...(cb || []).map(x => x.empresa_id), ...(st || []).map(x => x.empresa_id)])];
+  if (!ids.length) return '';
+  const linhas = ids.map(id => {
+    const x = (st || []).find(y => y.empresa_id === id);
+    const parado = x?.situacao === 'ativo' && (!x.ultima_conexao || Date.parse(x.ultima_conexao) < Date.now() - 5 * 3600e3);
+    const selo = !x || x.situacao === 'desligado' ? '<span class="selo erro">Não ligado</span>' : x.situacao === 'aguardando' ? '<span class="selo">Aguardando o script</span>'
+      : parado ? '<span class="selo erro">Planilha sem falar</span>' : /^Erro/.test(x.ultimo_status || '') ? '<span class="selo erro">Erro</span>' : '<span class="selo ok">Ativo</span>';
+    return `<tr><td><b>${esc(nomeEmp(id))}</b></td><td>${selo}</td></tr>
+      ${x?.ultimo_status ? `<tr><td colspan="2" style="${/^Erro/.test(x.ultimo_status) || parado ? 'color:var(--erro)' : ''}">${x.ultima_conexao ? dataHoraBR(x.ultima_conexao) + ' · ' : ''}${esc(x.ultimo_status)}</td></tr>` : ''}`;
+  }).join('');
+  return `<div class="cartao"><h3>BTG · extrato pela planilha <span class="selo">Google Planilhas</span></h3>
+    <p class="sub">O BTG escreve cada movimentação na planilha "Extrato BTG 30" (Tarefas automatizadas, plano Básico) e a planilha manda para a conciliação a cada 15 minutos. Não precisa baixar arquivo do BTG.</p>
+    <table>${linhas}</table>
+    <div class="acoes-integ">${ctx.admin ? `<button class="btn fino${(st || []).length ? '' : ' primario'}" type="button" id="btgScript">Gerar script da planilha…</button>` : ''}
+      <a class="btn fino" href="${RAIZ}pages/financeiro/conciliacao.html">Abrir conciliação</a></div></div>`;
+}
+
+async function scriptBtgPlanilha() {
+  const { data: cb } = await db.from('contas_bancarias').select('empresa_id').ilike('banco', '%btg%').eq('tipo', 'corrente').eq('situacao', 'ativo');
+  const ids = [...new Set((cb || []).map(x => x.empresa_id))];
+  if (!ids.length) return aviso('Nenhuma conta corrente do BTG em Contas bancárias', true);
+  const m = abrirModal(`<h2>BTG · script da planilha</h2>
+    <p class="sub" style="margin:0 0 8px">Gera uma chave nova e o script para colar na planilha <b>Extrato BTG 30</b> (Drive da noxpecas@).
+      Se já houver um script instalado, ele para de funcionar até você colar o novo.</p>
+    <div class="grade-campos"><div class="campo l2"><label>Empresa</label><select id="pEmp">${ids.map(id => `<option value="${id}">${esc(nomeEmp(id))}</option>`).join('')}</select></div></div>
+    <div id="pRes"></div>
+    <div class="acoes"><button class="btn" id="pX" type="button">Fechar</button><button class="btn primario" id="pOk" type="button">Gerar script</button></div>`);
+  m.querySelector('#pX').onclick = () => m.remove();
+  m.querySelector('#pOk').onclick = async () => {
+    const bt = m.querySelector('#pOk'); bt.disabled = true; bt.textContent = 'Gerando…';
+    const { data, error } = await db.functions.invoke('btg-planilha', { body: { acao: 'script', empresa_id: Number(m.querySelector('#pEmp').value) } });
+    let msg = data?.erro; if (!msg && error?.context) { try { msg = (await error.context.json()).erro; } catch { /* segue */ } }
+    bt.disabled = false; bt.textContent = 'Gerar script';
+    if (error || msg || !data?.script) return aviso(msg || error?.message || 'Não gerou', true);
+    bt.style.display = 'none';
+    m.querySelector('#pRes').innerHTML = `<ol style="margin:6px 0 8px 18px;padding:0;font-size:13px;line-height:1.6">
+        <li>Abra a planilha <b>Extrato BTG 30</b> › menu <b>Extensões › Apps Script</b>.</li>
+        <li>Apague o que estiver lá, cole o script abaixo e clique em <b>Salvar</b> (ícone de disquete).</li>
+        <li>No alto, escolha a função <b>instalar</b> e clique em <b>Executar</b>. O Google pede autorização: entre com a noxpecas@ e permita
+          (se aparecer "app não verificado", clique em <b>Avançado › Acessar</b>).</li>
+        <li>Pronto: a cada 15 minutos as linhas novas vêm para a conciliação. Este cartão passa para <b>Ativo</b>.</li></ol>
+      <p class="sub" style="margin:0 0 6px">Deixe a planilha <b>sem compartilhar</b> com ninguém: quem edita a planilha consegue pôr linhas na conciliação.</p>
+      <textarea id="pTxt" readonly spellcheck="false" style="width:100%;height:180px;font:12px/1.4 ui-monospace,monospace"></textarea>
+      <div class="acoes" style="justify-content:flex-start"><button class="btn primario" id="pCop" type="button">Copiar script</button></div>`;
+    const ta = m.querySelector('#pTxt'); ta.value = data.script;
+    m.querySelector('#pCop').onclick = async () => { try { await navigator.clipboard.writeText(ta.value); aviso('Script copiado'); } catch { ta.select(); document.execCommand('copy'); aviso('Script copiado'); } };
+    carregar();
+  };
 }
 
 /* ---------- Relógio de ponto · RHiD (Control iD) · SQL 250 ----------
