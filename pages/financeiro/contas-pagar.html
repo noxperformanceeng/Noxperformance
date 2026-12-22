@@ -6,7 +6,7 @@
 <title>Contas a pagar · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612172323">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612212319">
 <style>
   .aviso-box { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 6px 0; }
   .sub-ed table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -58,13 +58,13 @@
 <body data-modulo="pagar" data-titulo="Contas a pagar" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612172323"></script>
-<script src="../../assets/js/ui.js?v=202612172323"></script>
-<script src="../../assets/js/auth.js?v=202612172323"></script>
-<script src="../../assets/js/layout.js?v=202612172323"></script>
-<script src="../../assets/js/cadastro.js?v=202612172323"></script>
-<script src="../../assets/js/comprovante.js?v=202612172323"></script>
-<script src="../../assets/js/nf-vinculo.js?v=202612172323"></script>
+<script src="../../assets/js/supabase.js?v=202612212319"></script>
+<script src="../../assets/js/ui.js?v=202612212319"></script>
+<script src="../../assets/js/auth.js?v=202612212319"></script>
+<script src="../../assets/js/layout.js?v=202612212319"></script>
+<script src="../../assets/js/cadastro.js?v=202612212319"></script>
+<script src="../../assets/js/comprovante.js?v=202612212319"></script>
+<script src="../../assets/js/nf-vinculo.js?v=202612212319"></script>
 <script>
 /* =====================================================================
    Contas a pagar
@@ -546,6 +546,7 @@ let FILA = [], PC_ABERTOS = [], abrirFilaAoCarregar = new URLSearchParams(locati
 /* ---------- NF pendentes (SQL 232) ----------
    Material conferido pelo almoxarifado e a NF não apareceu. Depois de 1 dia, o financeiro cobra o fornecedor (ou pede ao comprador),
    registra a data prometida, vincula a NF quando chegar (XML/PDF) ou fecha "sem NF" com o motivo — só o financeiro fecha sem NF. */
+let NFSE = {};   // NF de serviço (portal nacional) que serve para cada material conferido (SQL 260)
 let NFP = [], abrirNfpAoCarregar = new URLSearchParams(location.search).get('nfpend');
 function desenharNfPendentes() {
   let box = document.getElementById('filaNfp');
@@ -571,6 +572,7 @@ function abrirNfPendentes() {
     <td class="num">${reais(x.valor)}</td>
     <td style="min-width:190px">${x.obs ? `<small style="white-space:pre-line;display:block;margin-bottom:4px">${esc(x.obs)}</small>` : ''}
       <div style="display:flex;gap:4px;flex-wrap:wrap"><button type="button" class="btn fino primario" data-nfp="vincular:${x.id}">Vincular NF…</button>
+      ${NFSE[x.id] ? `<button type="button" class="btn fino primario" data-nfp="nfse:${x.id}" title="Nota de serviço que o fornecedor emitiu (portal nacional), com o mesmo valor">Usar NF de serviço ${esc(NFSE[x.id].numero)} · ${dataCurta(NFSE[x.id].data_emissao)}</button>` : ''}
       <button type="button" class="btn fino" data-nfp="cobrado:${x.id}">Cobrei…</button>
       ${x.comprador_id ? `<button type="button" class="btn fino" data-nfp="comprador:${x.id}">Pedir ao comprador…</button>` : ''}
       <button type="button" class="btn fino" data-nfp="sem_nf:${x.id}">Fechar sem NF…</button></div></td></tr>`;
@@ -592,6 +594,10 @@ async function acaoNfPendente(a, x) {
   const rpc = async (acao, data, texto) => { const { error } = await db.rpc('almox_nf_cobranca', { p_chegada: x.id, p_acao: acao, p_data: data, p_texto: texto });
     if (error) { aviso('Não registrou: ' + error.message, true); return false; } return true; };
   if (a === 'vincular') return abrirVinculoNF({ chegada_id: x.id, pedido_id: x.pedido_id, numero: x.pedido, fornecedor: x.fornecedor, valores: true }, () => cfg.recarregar());
+  if (a === 'nfse') {
+    const { error } = await db.rpc('nfse_vincular', { p_chegada: x.id, p_nfse: NFSE[x.id].nfse_id });
+    return error ? aviso('Não vinculou: ' + error.message, true) : feito('NF de serviço vinculada · estoque atualizado · está na fila de lançamento');
+  }
   if (a === 'cobrado') {
     const m = abrirModal(`<div class="mini-modal"><h2>Cobrei a NF · ${esc(x.pedido)}</h2>
       <div class="campo"><label>Até quando o fornecedor prometeu mandar a NF? <span class="obrig">*</span></label><input type="date" id="cbD" value="${new Date(Date.now() + 2 * 864e5).toLocaleDateString('sv-SE')}"></div>
@@ -606,6 +612,51 @@ async function acaoNfPendente(a, x) {
     if (t && await rpc('pedir_comprador', null, t)) feito('Recado enviado ao comprador'); return; }
   if (a === 'sem_nf') { const t = await pedirTextoCP('Fechar SEM NF · ' + x.pedido, 'Por que fica sem NF? (ex.: fornecedor confirmou por WhatsApp que não emite; compra de pessoa física). O estoque entra e a compra vai para a fila de lançamento como SEM NF.');
     if (t && await rpc('sem_nf', null, t)) feito('Fechado sem NF · estoque atualizado · está na fila de lançamento'); }
+}
+/* ---------- Prazo combinado × boleto (SQL 260) ----------
+   O fornecedor emitiu com vencimento antes do prazo da ordem de compra: avisa, dá o texto pronto para pedir a correção e se fecha sozinho quando a data certa entrar. */
+let PRAZOS = [], abrirPrazoAoCarregar = new URLSearchParams(location.search).has('prazo');
+const emDias = x => (x.parcelas || []).map(p => p.dias).join('/');
+function mensagemPrazo(x) {
+  return `Olá, tudo bom? No pedido ${x.pedido?.numero || ''} combinamos o pagamento em ${x.combinado.join('/')} dias, mas os boletos vieram com outro vencimento:\n`
+    + x.parcelas.map(p => `- Parcela ${p.parcela}: veio ${dataCurta(p.emitido)}, o combinado é ${dataCurta(p.combinado)}`).join('\n')
+    + (x.menos_parcelas ? `\n- Vieram menos parcelas do que as ${x.combinado.length} combinadas` : '') + '\nPode corrigir e nos enviar os boletos novos, por favor?\nObrigado, NOX Performance Engineering';
+}
+function desenharPrazos() {
+  let box = document.getElementById('filaPrazo');
+  if (!PRAZOS.length) { box?.remove(); document.getElementById('mPrazo')?.remove(); return; }
+  if (!box) { box = document.createElement('div'); box.id = 'filaPrazo'; box.className = 'aviso-box'; box.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px';
+    document.querySelector('#conteudo .barra-ferr')?.before(box); }
+  box.innerHTML = `<b>Prazo diferente do combinado:</b> ${PRAZOS.length} pedido(s) com boleto vencendo antes do que está na ordem de compra
+    <button type="button" class="btn fino primario" id="btnPrazo">Ver e pedir correção</button>`;
+  box.querySelector('#btnPrazo').onclick = abrirPrazos;
+  if (document.getElementById('mPrazo')) abrirPrazos();
+}
+function abrirPrazos() {
+  const pode = window.__ctxNox?.pode('pagar', 'criar');
+  const linha = x => `<tr><td><a href="${RAIZ}pages/compras/pedidos.html?abrir=${x.pedido_id}" style="color:var(--destaque)">${esc(x.pedido?.numero || '')}</a><br><small class="sub2">${esc(x.pedido?.fornecedor?.nome_fantasia || x.pedido?.fornecedor?.nome || '')}</small></td>
+    <td>${x.combinado.join('/')} dias<br><small class="sub2">${x.base_nf ? 'da nota de' : 'do pedido de'} ${dataCurta(x.base)}</small></td>
+    <td>${emDias(x)} dias<br><span class="tg erro">${x.dias_antes ? `até ${x.dias_antes} dias antes` : 'menos parcelas'}</span></td>
+    <td><small>${x.parcelas.map(p => `${p.parcela}ª: ${dataCurta(p.emitido)} (combinado ${dataCurta(p.combinado)})`).join('<br>')}</small></td>
+    <td style="min-width:170px"><button type="button" class="btn fino primario" data-prz="copiar:${x.id}">Copiar mensagem ao fornecedor</button>
+      ${pode ? `<button type="button" class="btn fino" data-prz="aceitar:${x.id}">Aceitar assim…</button>` : ''}</td></tr>`;
+  const html = `<h2>Prazo diferente do combinado na ordem de compra</h2>
+    <p class="sub" style="margin:0 0 8px">O contas a pagar usa a data do boleto, para não atrasar. Peça a correção ao fornecedor: quando o boleto novo entrar, o aviso se fecha sozinho.
+      Pedido sem nota: o prazo é contado da data do pedido (se a compra foi feita antes de lançar o pedido, confira).</p>
+    <table class="lista-mini"><thead><tr><th>Pedido</th><th>Combinado</th><th>Boleto</th><th>Parcelas</th><th></th></tr></thead><tbody>${PRAZOS.map(linha).join('')}</tbody></table>
+    <div class="acoes"><button class="btn" id="przX">Fechar</button></div>`;
+  let m = document.getElementById('mPrazo');
+  if (m) m.querySelector('.modal').innerHTML = html; else { m = abrirModal(html); m.id = 'mPrazo'; }
+  m.querySelector('#przX').onclick = () => m.remove();
+  m.querySelectorAll('[data-prz]').forEach(b => b.onclick = async () => {
+    const [a, id] = b.dataset.prz.split(':'), x = PRAZOS.find(y => String(y.id) === id);
+    if (a === 'copiar') { try { await navigator.clipboard.writeText(mensagemPrazo(x)); aviso('Mensagem copiada: cole no WhatsApp ou e-mail do fornecedor'); } catch { aviso('Não copiou: tente de novo', true); } return; }
+    const t = await pedirTextoCP('Aceitar o prazo do boleto · ' + (x.pedido?.numero || ''), 'O que ficou combinado com o fornecedor? (fica registrado no pedido)');
+    if (!t) return;
+    const { error } = await db.rpc('pc_prazo_aceitar', { p_id: x.id, p_motivo: t });
+    if (error) return aviso('Não registrou: ' + error.message, true);
+    aviso('Prazo aceito e registrado no pedido'); cfg.recarregar();
+  });
 }
 function desenharFila() {
   let box = document.getElementById('filaNF');
@@ -692,6 +743,13 @@ async function abrirConferencia(x) {
     q('#qSoma').innerHTML = `Soma das parcelas <b>${reais(s)}</b>${Math.abs(s - Number(x.valor)) > 0.009 ? ` <span class="tg erro">diferente da NF (${reais(x.valor)})</span>` : ' <span class="tg ok">confere</span>'}`; };
   conferir();
   q('#qParc').addEventListener('input', conferir);
+  q('#qParc').addEventListener('change', async e => {   // código do boleto preenche o vencimento (SQL 260)
+    if (!e.target.matches('[data-cb]') || ![44, 47].includes(e.target.value.replace(/\D/g, '').length)) return;
+    const tr = e.target.closest('tr'), { data } = await db.rpc('boleto_ler', { p_codigo: e.target.value }), b = Array.isArray(data) ? data[0] : data;
+    if (!b?.vencimento) return aviso('Código do boleto não confere: digite de novo', true);
+    if (Math.abs(Number(b.valor) - (lerNumero(tr.querySelector('[data-val]').value) || 0)) > 0.02) return aviso(`O boleto é de ${reais(b.valor)}, diferente desta parcela: confira`, true);
+    tr.querySelector('[data-venc]').value = b.vencimento; aviso('Vencimento do boleto: ' + dataCurta(b.vencimento));
+  });
   q('#qParc').addEventListener('click', e => { if (e.target.classList.contains('rm')) { e.target.closest('tr').remove(); conferir(); } });
   q('#qAdd').onclick = () => { q('#qParc tbody').insertAdjacentHTML('beforeend', linhaParc(m.querySelectorAll('#qParc tbody tr').length + 1, { vencimento: x.emissao, valor: 0 })); conferir(); };
   q('#qN').onclick = () => m.remove();
@@ -814,7 +872,7 @@ const cfg = {
     { id: 'valor', label: 'Valor (R$)', tipo: 'moeda', obrig: true, lista: true, secao: 'Valor e datas' },
     { id: 'data_emissao', label: 'Emissão', tipo: 'data', obrig: true, ajuda: 'Data da nota, boleto ou contrato. A competência segue esta data.' },
     { id: 'data_vencimento', label: 'Vencimento', tipo: 'data', obrig: true, lista: true,
-      listaHtml: r => `${dataCurta(r.data_vencimento)}${ABERTOS.includes(r.situacao) ? `<small class="sub2"><span class="prazo p-${faixa(r)}">${textoPrazo(r)}</span></small>` : ''}` },
+      listaHtml: r => `${dataCurta(r.data_vencimento)}${r.vencimento_estimado && ABERTOS.includes(r.situacao) ? ' <span class="tg alerta" title="Data calculada pelo prazo do pedido, sem boleto nem nota eletrônica. Informe o código de barras: o vencimento se acerta sozinho.">estimado</span>' : ''}${ABERTOS.includes(r.situacao) ? `<small class="sub2"><span class="prazo p-${faixa(r)}">${textoPrazo(r)}</span></small>` : ''}` },
     { id: 'parcela', label: 'Parcela', tipo: 'numero', oculto: r => !r.id,
       listaHtml: r => { const [p, n] = parcelaDe(r); return p ? `<span class="nw${ehCartao(r) ? ' parc-cartao' : ''}" title="Parcela ${p} de ${n}${ehCartao(r) ? ' · cartão de crédito' : ''}">${p}/${n}</span>${totalCompra(r)}` : '<span class="sub">única</span>'; } },
     { id: 'parcelas', label: 'de (total de parcelas)', tipo: 'numero', oculto: r => !r.id },
@@ -829,7 +887,8 @@ const cfg = {
     { id: 'conta_bancaria_id', label: 'Conta prevista', tipo: 'select', filtro: true, opcoes: () => CONTAS.map(c => ({ v: c.id, n: c.descricao })) },
     { id: 'forma_pagamento_id', label: 'Forma de pagamento', tipo: 'select', filtro: true, opcoes: () => FORMAS.map(f => ({ v: f.id, n: f.nome })) },
     { id: 'projecao', label: 'Projeção', tipo: 'bool', textoBool: 'Valor estimado', ajuda: 'Valor ainda estimado (ex.: conta de luz antes de chegar). Desmarque quando chegar a conta/boleto real.' },
-    { id: 'codigo_barras', label: 'Código de barras / linha digitável', col: 4 },
+    { id: 'vencimento_estimado', label: 'Vencimento', tipo: 'bool', textoBool: 'Data estimada', ajuda: 'Desmarque depois de confirmar a data no boleto.', oculto: r => !r.vencimento_estimado },
+    { id: 'codigo_barras', label: 'Código de barras / linha digitável', col: 4, ajuda: 'Com o código do boleto, o vencimento se acerta sozinho ao salvar (se o valor for o mesmo).' },
     { id: 'pix', label: 'Pix (chave ou copia e cola)', col: 2, ajuda: 'Compra do Mercado Livre: o código chega sozinho e vale só 24 h (a hora aparece na lista, em "Pix vence").' },
     { id: 'link_pagamento', label: 'Link de pagamento', col: 2 },
     { id: 'urgente', label: 'Urgência', tipo: 'bool', textoBool: 'URGENTE (aparece primeiro na lista)' },
@@ -849,10 +908,12 @@ const cfg = {
       carregarApelidos()
     ]);
     APELIDOS = ap;
-    const [fl, pa, nfp] = await Promise.all([ctx.pode('pagar', 'criar') ? db.rpc('cp_fila_nf_recebidas') : { data: [] },
+    const [fl, pa, nfp, nse, prz] = await Promise.all([ctx.pode('pagar', 'criar') ? db.rpc('cp_fila_nf_recebidas') : { data: [] },
       ctx.pode('compras') ? db.from('pedidos_compra').select('id, numero, fornecedor_id').in('situacao', ['aprovado', 'enviado', 'recebido_parcial']) : { data: [] },
-      ctx.pode('pagar', 'criar') ? db.rpc('cp_fila_nf_pendentes') : { data: [] }]);
-    FILA = fl.data || []; PC_ABERTOS = pa.data || []; NFP = nfp.data || [];
+      ctx.pode('pagar', 'criar') ? db.rpc('cp_fila_nf_pendentes') : { data: [] },
+      ctx.pode('pagar', 'criar') ? db.rpc('nfse_sugestoes') : { data: [] },
+      db.from('pc_prazo_divergencias').select('*, pedido:pedidos_compra(numero, fornecedor:fornecedores(nome, nome_fantasia))').eq('situacao', 'aberta').order('id')]);
+    FILA = fl.data || []; PC_ABERTOS = pa.data || []; NFP = nfp.data || []; PRAZOS = prz.data || []; NFSE = Object.fromEntries((nse.data || []).map(x => [x.chegada_id, x]));
     const ac = await db.rpc('minhas_acoes'); ACOES = new Set(ac.data || []);
     // Para a busca por OC / PC / NF dos títulos criados no ERP: número do pedido, OC do Tiny e NFs ligadas
     const ids = k => [...new Set(linhas.map(r => r[k]).filter(Boolean))];
@@ -893,6 +954,7 @@ const cfg = {
     { id: 'sem_cat', nome: 'Sem categoria (importado)', cor: 'erro', teste: (r, e) => r.situacao !== 'cancelado' && !r.categoria_financeira_id && !(e.rateio[r.id] || []).length },
     { id: 'produto_sem_pedido', nome: 'Compra de produto sem pedido', cor: 'alerta',
       teste: (r, e) => ['manual', 'recorrente'].includes(r.origem) && !r.origem_ref?.despesa_direta && [r.categoria_financeira_id, ...(e.rateio[r.id] || []).map(x => x.categoria_financeira_id)].some(id => cat(id)?.aplica_produtos) },
+    { id: 'venc_estimado', nome: 'Vencimento estimado', cor: 'alerta', teste: r => ABERTOS.includes(r.situacao) && r.vencimento_estimado },
     { id: 'sem_codigo', nome: 'Boleto sem código de barras', cor: 'neutro', teste: r => ABERTOS.includes(r.situacao) && forma(r.forma_pagamento_id)?.exige_codigo && !r.codigo_barras },
     { id: 'comp_divergente', nome: 'Comprovante divergente', cor: 'erro', teste: (r, e) => (e.anexos[r.id] || []).some(divergente) },
     { id: 'sem_comprovante', nome: 'Pago sem comprovante', cor: 'neutro', teste: (r, e) => r.situacao === 'pago' && r.data_pagamento >= '2026-10-23' && !(e.anexos[r.id] || []).some(a => a.categoria === 'comprovante') },
@@ -901,7 +963,8 @@ const cfg = {
   apagado: r => r.situacao === 'cancelado' || r.situacao === 'pago',
   depoisDesenhar: (v, api) => desenharBarras(api),
   depoisCarregar: () => { desenharFila(); if (abrirFilaAoCarregar && FILA.length) { abrirFilaAoCarregar = false; abrirFila(); }
-    desenharNfPendentes(); if (abrirNfpAoCarregar && NFP.length) { abrirNfpAoCarregar = null; abrirNfPendentes(); } },
+    desenharNfPendentes(); if (abrirNfpAoCarregar && NFP.length) { abrirNfpAoCarregar = null; abrirNfPendentes(); }
+    desenharPrazos(); if (abrirPrazoAoCarregar && PRAZOS.length) { abrirPrazoAoCarregar = false; abrirPrazos(); } },
   aoAbrir(m, r, ctx) {
     window.__ctxNox = ctx;
     modalAtual = m;
