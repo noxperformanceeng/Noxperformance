@@ -81,8 +81,15 @@ async function token(emp: number, clientId: string, secret: string, cert?: strin
 }
 
 async function ativar(body: any, por: string) {
-  const emp = Number(body.empresa_id), clientId = String(body.client_id || '').trim(), secret = String(body.client_secret || '').trim();
-  if (!emp || !clientId || !secret) throw new Error('Escolha a empresa e preencha Client ID e Client Secret');
+  const emp = Number(body.empresa_id);
+  let clientId = String(body.client_id || '').trim(), secret = String(body.client_secret || '').trim();
+  // renovação de certificado: o Inter mantém Client ID e Client Secret — usa os que já estão no cofre
+  if (emp && (!clientId || !secret)) {
+    const { data: c } = await db.rpc('inter_cred_ler', { p_empresa: emp }); const k = Array.isArray(c) ? c[0] : c;
+    clientId ||= k?.client_id || ''; secret ||= k?.secret || '';
+  }
+  if (!emp) throw new Error('Escolha a empresa');
+  if (!clientId || !secret) throw new Error('Na primeira ativação desta empresa, preencha o Client ID e o Client Secret');
   const { cert, key } = lerArquivos(body);
   const val = conferirCert(cert, key);
   if (Date.parse(val.ate) < Date.now()) throw new Error('este certificado já venceu em ' + new Date(val.ate).toLocaleDateString('pt-BR') + ' — gere um novo no Inter');

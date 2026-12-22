@@ -252,11 +252,13 @@ function ativarInter() {
   const m = abrirModal(`<h2>Inter · ativar o extrato automático</h2>
     <p class="sub" style="margin:0 0 8px">No Internet Banking do Inter desta empresa: <b>Soluções para sua empresa › Nova integração</b>, permissão
       <b>Saldo e Extrato › Consultar extrato e saldo</b>. Depois, em <b>Baixar chave e certificado</b>, o Inter mostra o Client ID e o Client Secret
-      (só uma vez) e baixa um .zip. Preencha abaixo — tudo vai direto para o cofre criptografado e não aparece mais.</p>
+      (só uma vez) e baixa um .zip. Preencha abaixo — tudo vai direto para o cofre criptografado e não aparece mais.<br>
+      <b>Renovação</b> (o Inter avisa por e-mail; Integrar › Minhas integrações › ⋯ › Renovar): escolha a empresa e envie só o .zip novo —
+      Client ID e Client Secret continuam os mesmos e o sistema usa os que já estão guardados.</p>
     <div class="grade-campos">
       <div class="campo l2"><label>Empresa</label><select id="nEmp">${opcoes}</select></div>
-      <div class="campo l2"><label>Client ID</label><input id="nId" autocomplete="off" spellcheck="false"></div>
-      <div class="campo l2"><label>Client Secret</label><input id="nSec" type="password" autocomplete="new-password" spellcheck="false"></div>
+      <div class="campo l2"><label>Client ID <span class="sub">(em branco na renovação)</span></label><input id="nId" autocomplete="off" spellcheck="false"></div>
+      <div class="campo l2"><label>Client Secret <span class="sub">(em branco na renovação)</span></label><input id="nSec" type="password" autocomplete="new-password" spellcheck="false"></div>
       <div class="campo l2"><label>Arquivo .zip do Inter (ou o .crt e o .key)</label><input type="file" id="nArq" accept=".zip,.crt,.key,.pem" multiple></div>
     </div>
     <div id="nRes"></div>
@@ -264,7 +266,7 @@ function ativarInter() {
   m.querySelector('#nX').onclick = () => m.remove();
   m.querySelector('#nOk').onclick = async () => {
     const arqs = [...m.querySelector('#nArq').files], id = m.querySelector('#nId').value.trim(), sec = m.querySelector('#nSec').value.trim();
-    if (!id || !sec) return aviso('Preencha o Client ID e o Client Secret', true);
+    if (!id !== !sec) return aviso('Preencha os dois (Client ID e Client Secret) ou deixe os dois em branco para renovar', true);
     if (!arqs.length) return aviso('Escolha o .zip que o Inter baixou', true);
     if (arqs.some(f => f.size > 100000)) return aviso('Arquivo grande demais para o certificado do Inter', true);
     const b64 = f => new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = erro; r.readAsDataURL(f); });
