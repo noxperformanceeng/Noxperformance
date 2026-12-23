@@ -6,7 +6,7 @@
 <title>Desenho técnico · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612231421">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612231436">
 <style>
   .des td { vertical-align: top; }
   .des .arq { display: inline-block; font-size: 11.5px; padding: 2px 7px; border-radius: 10px; margin: 1px 3px 1px 0; text-decoration: none; white-space: nowrap; }
@@ -21,7 +21,7 @@
 <body data-modulo="desenhos" data-titulo="Desenho técnico">
 <main id="conteudo">
   <div class="cab-tela"><div><h1>Desenho técnico</h1>
-    <p class="sub">Os desenhos que valem de cada peça (DXF e PDF de corte, PDF de dobra e montagem do conjunto). São estes que vão nas cotações e nos pedidos de compra. Quando atualizar no Drive, use "Atualizar pela pasta".</p></div>
+    <p class="sub">Os desenhos que valem de cada peça (DXF e PDF de corte, PDF de dobra e montagem do conjunto). São estes que vão nas cotações e nos pedidos de compra. Ligado ao Google Drive, o que você salvar lá entra aqui sozinho.</p></div>
     <div style="display:flex;gap:8px;align-items:flex-start"><button class="btn" type="button" id="btnPasta" hidden title="Escolha a pasta dos desenhos no computador (ex.: Google Drive › DEFLETORES POR CARRO): o sistema acha cada peça pelo código no nome do arquivo e sobe só o que mudou">⟳ Subir pasta manualmente</button></div>
   </div>
   <div class="cartao" id="drive" style="padding:10px 14px;margin-bottom:10px"></div>
@@ -32,10 +32,10 @@
   <div class="cartao" style="padding:0;overflow:auto"><table class="des"><thead><tr><th>Código</th><th>Peça</th><th>Desenhos que valem</th><th>Revisão</th></tr></thead><tbody id="lista"><tr><td colspan="4" class="vazio">Carregando…</td></tr></tbody></table></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612231421"></script>
-<script src="../../assets/js/ui.js?v=202612231421"></script>
-<script src="../../assets/js/auth.js?v=202612231421"></script>
-<script src="../../assets/js/layout.js?v=202612231421"></script>
+<script src="../../assets/js/supabase.js?v=202612231436"></script>
+<script src="../../assets/js/ui.js?v=202612231436"></script>
+<script src="../../assets/js/auth.js?v=202612231436"></script>
+<script src="../../assets/js/layout.js?v=202612231436"></script>
 <script>
 /* =====================================================================
    Desenho técnico
@@ -50,7 +50,7 @@ const $ = s => document.querySelector(s);
 let CTX, PRODS = [], ARQS = [], ESTR = [], ABA = 'pecas', DRV = null, DRVARQ = [];
 const FIN = [['corte_dxf', 'DXF corte'], ['corte_pdf', 'PDF corte'], ['dobra_pdf', 'PDF dobra'], ['dobra_dxf', 'DXF dobra'], ['montagem', 'Montagem']];
 const podeEditar = () => CTX.pode('produtos', 'editar');
-const dataBR = v => v ? String(v).slice(0, 10).split('-').reverse().join('/') : '';
+const diaBR = v => v ? String(v).slice(0, 10).split('-').reverse().join('/') : '';
 const normal = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
 const ehPeca = p => /^2\d{6}$/.test(p.codigo || ''), ehConj = p => /^DF-/i.test(p.codigo || '');
 
@@ -142,7 +142,7 @@ function desenhar() {
     const cj = conjDe(p.id);
     return `<tr${p.situacao !== 'ativo' ? ' style="opacity:.55"' : ''}><td style="white-space:nowrap"><b>${esc(p.codigo)}</b></td>
       <td>${esc(p.descricao)}${cj.length ? `<div class="conj">${cj.map(c => esc(c.codigo + ' ' + c.descricao.replace(/^DEFLETOR - /, ''))).join(' · ')}</div>` : ''}</td>
-      <td>${chips}</td><td class="rev ${novo ? 'novo' : ''}">${ult ? dataBR(ult) : ''}${novo ? ' · novo' : ''}</td></tr>`;
+      <td>${chips}</td><td class="rev ${novo ? 'novo' : ''}">${ult ? diaBR(ult) : ''}${novo ? ' · novo' : ''}</td></tr>`;
   }).join('') + (lista.length > 600 ? `<tr><td colspan="4" class="sub">… e mais ${lista.length - 600}: refine a busca</td></tr>` : '')
     : '<tr><td colspan="4" class="vazio">Nada encontrado</td></tr>';
 }
@@ -156,7 +156,7 @@ function desenharNaoReconhecidos() {
   const termos = normal($('#fBusca').value).split(/\s+/).filter(Boolean);
   const l = DRVARQ.filter(a => termos.every(t => normal(a.nome + ' ' + a.pasta).includes(t)));
   $('#lista').innerHTML = l.length ? l.map(a => `<tr><td>${a.situacao === 'erro' ? '<span class="tg erro">erro</span>' : '<span class="tg alerta">sem código</span>'}</td>
-    <td><b>${esc(a.nome)}</b><div class="conj">${esc(a.pasta || '')}</div></td><td class="sub">${esc(a.mensagem || '')}</td><td class="rev">${dataBR(a.recebido_em)}</td></tr>`).join('')
+    <td><b>${esc(a.nome)}</b><div class="conj">${esc(a.pasta || '')}</div></td><td class="sub">${esc(a.mensagem || '')}</td><td class="rev">${diaBR(a.recebido_em)}</td></tr>`).join('')
     : '<tr><td colspan="4" class="vazio">Nada aqui</td></tr>';
 }
 async function abrirArq(id) {
