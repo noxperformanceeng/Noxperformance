@@ -333,7 +333,7 @@ function abrirEnvioCot(r, m, fid) {
     <div class="grade"><div class="campo"><label>Enviar por</label><select id="evVia"><option value="email">E-mail (o sistema envia)</option><option value="whats">WhatsApp</option></select></div>
       <div class="campo"><label>Para</label><input id="evPara" value="${esc(f.email || '')}" placeholder="e-mail do fornecedor"></div></div>
     <div class="campo"><label>Mensagem</label><textarea id="evMsg" rows="7">${esc(msg)}</textarea></div>
-    ${temDes ? '<label class="ck"><input type="checkbox" id="evDes" checked> Enviar também os desenhos das peças (ZIP com DXF e PDF)</label>' : ''}
+    ${temDes ? '<label class="ck"><input type="checkbox" id="evDes" checked> Enviar também os DXF das peças (ZIP) · os PDF de corte e dobra já vão no PDF da cotação</label>' : ''}
     <div class="acoes"><button class="btn discreto" id="evF">Cancelar</button><button class="btn primario" id="evOk">Enviar</button></div>`);
   const via = z.querySelector('#evVia'), para = z.querySelector('#evPara');
   via.onchange = () => { para.value = via.value === 'email' ? (f.email || '') : (f.whatsapp || f.telefone || ''); para.placeholder = via.value === 'email' ? 'e-mail do fornecedor' : 'WhatsApp com DDD'; };
@@ -349,19 +349,19 @@ function abrirEnvioCot(r, m, fid) {
       let up = await db.storage.from('compras').upload(pPdf, pdf.blob, { contentType: 'application/pdf', upsert: true }); if (up.error) throw up.error;
       let texto = z.querySelector('#evMsg').value.trim(), linkDes = '';
       if (z.querySelector('#evDes')?.checked) {
-        const zp = await zipDesenhos(r, m, true);
+        bt.textContent = '⏳ Juntando os DXF…'; const zp = await zipDesenhos(r, m, true);
         if (zp?.blob) { const pz = pasta + `${r.numero} - desenhos.zip`;
           up = await db.storage.from('compras').upload(pz, zp.blob, { contentType: 'application/zip', upsert: true }); if (up.error) throw up.error;
           const { data: sz } = await db.storage.from('compras').createSignedUrl(pz, 30 * 86400); linkDes = sz?.signedUrl || ''; }
       }
       if (ehEmail) {
-        if (linkDes) texto += `\n\nDesenhos (DXF e PDF de cada peça, link válido por 30 dias): ${linkDes}`;
+        if (linkDes) texto += `\n\nArquivos DXF de cada peça (link válido por 30 dias): ${linkDes}`;
         const { data, error } = await db.functions.invoke('pc-enviar-fornecedor', { body: { cotacao_id: r.id, fornecedor_id: fid, para: destino, mensagem: texto, pdf_path: pPdf } });
         const erro = error ? ((await error.context?.json?.().catch(() => null))?.erro || error.message) : data?.erro; if (erro) throw new Error(erro);
         z.remove(); aviso(`Pedido de cotação enviado por e-mail para ${data.para.join(', ')}${data.email_salvo_no_cadastro ? ' · e-mail salvo no cadastro do fornecedor' : ''}`);
       } else {
         const { data: sp } = await db.storage.from('compras').createSignedUrl(pPdf, 30 * 86400);
-        texto += `\n\nPedido de cotação (PDF): ${sp?.signedUrl || ''}${linkDes ? `\nDesenhos (DXF e PDF de cada peça): ${linkDes}` : ''}`;
+        texto += `\n\nPedido de cotação (PDF): ${sp?.signedUrl || ''}${linkDes ? `\nArquivos DXF de cada peça: ${linkDes}` : ''}`;
         const fone = destino.replace(/\D/g, '').replace(/^(?!55)/, '55'), t = encodeURIComponent(texto);
         z.innerHTML = `<div class="modal"><h2>Mensagem pronta para o WhatsApp</h2>
           <p class="sub" style="margin:0 0 10px">${esc(r.numero)} para ${esc(destino)}. Clique para abrir a conversa com a mensagem e os links já escritos e aperte <b>enviar</b> no WhatsApp.</p>
@@ -434,13 +434,14 @@ async function pdfCotacao(r, m, fornId, soArquivo = false) {
 async function zipDesenhos(r, m, soArquivo = false) {
   try { await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'); } catch { return aviso('Não carregou o compactador (internet?)', true); }
   const itens = itensNaTela(m, r), lista = [], zip = new JSZip(), falhas = [];
-  [...new Set(itens.map(i => i.produto_id).filter(Boolean))].forEach(pid => arqsDe(pid).filter(a => a.finalidade !== 'montagem').forEach(a => lista.push({ ...a, pasta: a.codigo })));
+  // no envio, os PDF de corte e dobra já vão dentro do PDF da cotação: o ZIP leva só os DXF (senão passa do limite de upload)
+  [...new Set(itens.map(i => i.produto_id).filter(Boolean))].forEach(pid => arqsDe(pid).filter(a => soArquivo ? /dxf/.test(a.finalidade) : a.finalidade !== 'montagem').forEach(a => lista.push({ ...a, pasta: a.codigo })));
   if (!lista.length) return soArquivo ? null : aviso('Nenhum desenho anexado às peças desta cotação', true);
   await Promise.all(lista.map(async a => { const { data, error } = await db.storage.from('produtos').download(a.caminho); if (error || !data) falhas.push(a.nome); else zip.file(`${a.pasta}/${a.nome}`, data); }));
   zip.file('LEIA-ME.txt', [`Pedido de cotação ${r.numero}`, '', 'Itens:', ...itens.map(i => `${num(i.quantidade)} ${i.unidade || ''} · ${PRODS[i.produto_id]?.codigo || ''} ${i.descricao || ''}`.replace(/\s+/g, ' ')), '',
     'Arquivos por peça: DXF = corte a laser · PDF corte = desenho cotado/planificado · PDF dobra = sequência de dobra.'].join('\r\n'));
-  if (soArquivo) return { blob: await zip.generateAsync({ type: 'blob' }), nome: `${r.numero} - desenhos.zip`, qtd: lista.length - falhas.length, falhas };
-  baixarBlob(await zip.generateAsync({ type: 'blob' }), `${r.numero} - desenhos.zip`);
+  if (soArquivo) return { blob: await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } }), nome: `${r.numero} - desenhos.zip`, qtd: lista.length - falhas.length, falhas };
+  baixarBlob(await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } }), `${r.numero} - desenhos.zip`);
   const semDxf = itens.filter(ehPeca).filter(i => !arqsDe(i.produto_id).some(a => a.finalidade === 'corte_dxf')).map(i => PRODS[i.produto_id]?.codigo);
   aviso(`${lista.length - falhas.length} desenho(s) no ZIP${semDxf.length ? ' · sem DXF de corte: ' + semDxf.join(', ') : ''}${falhas.length ? ' · não baixou: ' + falhas.join(', ') : ''}`, !!(semDxf.length || falhas.length));
 }
