@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desenho técnico · NOX ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612230635">
+<style>
+  .des td { vertical-align: top; }
+  .des .arq { display: inline-block; font-size: 11.5px; padding: 2px 7px; border-radius: 10px; margin: 1px 3px 1px 0; text-decoration: none; white-space: nowrap; }
+  .des .arq.ok { background: var(--ok-fundo, #e6f4ea); color: var(--ok-texto, #1e6b34); cursor: pointer; }
+  .des .arq.ok:hover { text-decoration: underline; }
+  .des .arq.falta { background: var(--fundo); color: var(--texto-suave); }
+  .des .rev { font-size: 11.5px; color: var(--texto-suave); white-space: nowrap; }
+  .des .novo { color: var(--ok-texto, #1e6b34); font-weight: 600; }
+  .des .conj { font-size: 11.5px; color: var(--texto-suave); }
+</style>
+</head>
+<body data-modulo="desenhos" data-titulo="Desenho técnico">
+<main id="conteudo">
+  <div class="cab-tela"><div><h1>Desenho técnico</h1>
+    <p class="sub">Os desenhos que valem de cada peça (DXF e PDF de corte, PDF de dobra e montagem do conjunto). São estes que vão nas cotações e nos pedidos de compra. Quando atualizar no Drive, use "Atualizar pela pasta".</p></div>
+    <div style="display:flex;gap:8px;align-items:flex-start"><button class="btn" type="button" id="btnPasta" hidden title="Escolha a pasta dos desenhos no computador (ex.: Google Drive › DEFLETORES POR CARRO): o sistema acha cada peça pelo código no nome do arquivo e sobe só o que mudou">⟳ Subir pasta manualmente</button></div>
+  </div>
+  <div class="cartao" id="drive" style="padding:10px 14px;margin-bottom:10px"></div>
+  <div class="barra-ferr">
+    <div class="abas" id="abas"></div>
+    <div class="ferr"><input id="fBusca" class="busca" type="search" placeholder="Buscar: código, peça, conjunto, carro…" title="Palavras em qualquer ordem"></div>
+  </div>
+  <div class="cartao" style="padding:0;overflow:auto"><table class="des"><thead><tr><th>Código</th><th>Peça</th><th>Desenhos que valem</th><th>Revisão</th></tr></thead><tbody id="lista"><tr><td colspan="4" class="vazio">Carregando…</td></tr></tbody></table></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/js/supabase.js?v=202612230635"></script>
+<script src="../../assets/js/ui.js?v=202612230635"></script>
+<script src="../../assets/js/auth.js?v=202612230635"></script>
+<script src="../../assets/js/layout.js?v=202612230635"></script>
+<script>
+/* =====================================================================
+   Desenho técnico
+   · Lista as peças (código 200.xxxx) e os conjuntos (DF-xxx) com os desenhos que valem (produto_arquivos, tipo desenho,
+     não obsoleto, o mais novo de cada finalidade). Clique no desenho abre o arquivo.
+   · "Atualizar pela pasta": escolhe a pasta do computador (Google Drive sincronizado); o nome do arquivo começa com o
+     código da peça ("200.0230 - CAIXA BMW N20 - CORTE A LASER.dxf" → 2000230; "DF-053 - ... - MONTAGEM.pdf" → DF-053).
+     Só sobe o que mudou (nome ou tamanho diferente do que vale); o anterior vira obsoleto (histórico).
+   · Tempo real: carregar() relê e redesenha mantendo aba e busca.
+   ===================================================================== */
+const $ = s => document.querySelector(s);
+let CTX, PRODS = [], ARQS = [], ESTR = [], ABA = 'pecas', DRV = null, DRVARQ = [];
+const FIN = [['corte_dxf', 'DXF corte'], ['corte_pdf', 'PDF corte'], ['dobra_pdf', 'PDF dobra'], ['dobra_dxf', 'DXF dobra'], ['montagem', 'Montagem']];
+const podeEditar = () => CTX.pode('produtos', 'editar');
+const dataBR = v => v ? String(v).slice(0, 10).split('-').reverse().join('/') : '';
+const normal = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+const ehPeca = p => /^2\d{6}$/.test(p.codigo || ''), ehConj = p => /^DF-/i.test(p.codigo || '');
+
+async function carregar() {
+  try {
+    const [pr, ar, es, dv, da] = await Promise.all([
+      buscarTodos(() => db.from('produtos').select('id, codigo, descricao, situacao').or('codigo.like.2%,codigo.ilike.DF-%').order('codigo')),
+      buscarTodos(() => db.from('produto_arquivos').select('id, produto_id, nome, caminho, finalidade, revisao_data, criado_em, obsoleto, tamanho').eq('tipo', 'desenho').order('id')),
+      buscarTodos(() => db.from('produto_estrutura').select('produto_id, componente_id').eq('ativo', true)),
+      db.from('desenhos_drive').select('*').eq('id', 1).maybeSingle(),
+      buscarTodos(() => db.from('desenhos_drive_arquivos').select('drive_id, nome, pasta, situacao, mensagem, recebido_em, codigo').in('situacao', ['sem_codigo', 'erro']).order('nome')),
+    ]);
+    PRODS = pr.filter(p => ehPeca(p) || ehConj(p)); ARQS = ar; ESTR = es; DRV = dv.data || null; DRVARQ = da || [];
+  } catch (e) { $('#lista').innerHTML = `<tr><td colspan="4" class="vazio">Não carregou: ${esc(e.message || e)}</td></tr>`; return; }
+  desenhar();
+}
+// o que vale: por finalidade, o não obsoleto mais novo (montagem: todos os não obsoletos)
+function vigentes(pid) {
+  const as = ARQS.filter(a => a.produto_id === pid && a.finalidade && a.finalidade !== 'outro')
+    .sort((a, b) => (a.obsoleto - b.obsoleto) || String(b.revisao_data || b.criado_em).localeCompare(String(a.revisao_data || a.criado_em)) || b.id - a.id);
+  const v = {}; as.forEach(a => { if (a.finalidade === 'montagem') { if (!a.obsoleto) (v.montagem ||= []).push(a); } else if (!v[a.finalidade]) v[a.finalidade] = a; });
+  return v;
+}
+const conjDe = pid => ESTR.filter(e => e.componente_id === pid).map(e => PRODS.find(p => p.id === e.produto_id)).filter(Boolean);
+function desenharDrive() {
+  const d = DRV, sit = d?.situacao || 'desligado', ed = podeEditar();
+  const cor = sit === 'ativo' ? 'ok' : sit === 'aguardando' ? 'alerta' : 'neutro';
+  const parado = sit === 'ativo' && d.ultima_conexao && Date.now() - Date.parse(d.ultima_conexao) > 2 * 3600e3;
+  $('#drive').innerHTML = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <b>Google Drive</b><span class="tg ${parado ? 'erro' : cor}">${parado ? 'sem falar com o sistema há mais de 2 h' : sit === 'ativo' ? 'ligado · atualiza sozinho a cada 15 min' : sit === 'aguardando' ? 'aguardando instalar o script' : 'desligado'}</span>
+      ${d?.ultima_conexao ? `<span class="sub">última conexão ${new Date(d.ultima_conexao).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} · ${d.arquivos_importados || 0} desenho(s) importado(s)</span>` : ''}
+      <span class="sub">pastas: ${(d?.pastas || []).map(p => esc(p.nome || p.id)).join(', ') || '—'}</span>
+      ${ed ? `<span style="margin-left:auto;display:flex;gap:6px"><button class="btn fino" id="drvPastas">Pastas do Drive</button><button class="btn fino primario" id="drvScript">${sit === 'desligado' ? 'Ligar o Google Drive' : 'Gerar o script de novo'}</button></span>` : ''}</div>
+    ${d?.ultimo_status ? `<div class="sub" style="margin-top:4px">${esc(d.ultimo_status)}</div>` : ''}`;
+}
+function ligarDrive() {
+  const m = abrirModal(`<h2>Ligar o Google Drive</h2>
+    <p>O sistema gera um pequeno script do Google. Instalado uma vez com a conta da NOX, ele olha as pastas de desenhos a cada 15 minutos e manda ao sistema os PDF e DXF novos ou alterados. Ele <b>só lê</b> o Drive.</p>
+    <ol style="line-height:1.7;margin:6px 0 10px 18px"><li>Clique em <b>Gerar e copiar o script</b>.</li><li>Abra <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com › Novo projeto</a> (com a conta da NOX).</li>
+      <li>Apague o que estiver lá, cole o script e salve (ícone do disquete).</li><li>No alto, escolha a função <b>instalar</b> e clique em <b>Executar</b>. Autorize quando o Google pedir.</li></ol>
+    <p class="sub">Gerar de novo troca a chave: o script antigo para de funcionar e o novo precisa ser colado no lugar.</p>
+    <textarea id="drvTxt" rows="6" readonly style="width:100%;font-family:monospace;font-size:11px" placeholder="o script aparece aqui"></textarea>
+    <div class="acoes"><button class="btn discreto" id="drvF">Fechar</button><button class="btn primario" id="drvGerar">Gerar e copiar o script</button></div>`);
+  m.querySelector('#drvF').onclick = () => m.remove();
+  m.querySelector('#drvGerar').onclick = async e => {
+    e.target.disabled = true;
+    const { data, error } = await db.functions.invoke('desenhos-drive', { body: { acao: 'script' } });
+    const erro = error ? ((await error.context?.json?.().catch(() => null))?.erro || error.message) : data?.erro;
+    if (erro) { e.target.disabled = false; return aviso('Não gerou: ' + erro, true); }
+    m.querySelector('#drvTxt').value = data.script;
+    try { await navigator.clipboard.writeText(data.script); aviso('Script copiado: cole em script.google.com'); } catch { m.querySelector('#drvTxt').select(); aviso('Selecione o texto e copie (Cmd+C)'); }
+    e.target.textContent = 'Copiado ✓'; carregar();
+  };
+}
+function editarPastas() {
+  const linhas = (DRV?.pastas || []).map(p => `https://drive.google.com/drive/folders/${p.id}${p.nome ? '  ' + p.nome : ''}`).join('\n');
+  const m = abrirModal(`<h2>Pastas do Drive</h2><p class="sub">Uma por linha: o link da pasta (as subpastas entram junto). Pode pôr um nome depois do link.</p>
+    <textarea id="pzTxt" rows="6" style="width:100%">${esc(linhas)}</textarea>
+    <div class="acoes"><button class="btn discreto" id="pzF">Cancelar</button><button class="btn primario" id="pzOk">Salvar</button></div>`);
+  m.querySelector('#pzF').onclick = () => m.remove();
+  m.querySelector('#pzOk').onclick = async () => {
+    const pastas = m.querySelector('#pzTxt').value.split('\n').map(l => { const id = (l.match(/folders\/([\w-]{10,})/) || l.match(/^\s*([\w-]{20,})/) || [])[1];
+      return id ? { id, nome: l.replace(/https?:\S+/, '').replace(id, '').trim() } : null; }).filter(Boolean);
+    if (!pastas.length) return aviso('Cole o link de ao menos uma pasta', true);
+    const { data, error } = await db.functions.invoke('desenhos-drive', { body: { acao: 'pastas', pastas } });
+    const erro = error ? ((await error.context?.json?.().catch(() => null))?.erro || error.message) : data?.erro;
+    if (erro) return aviso('Não salvou: ' + erro, true);
+    m.remove(); aviso('Pastas salvas · o script passa a olhar estas pastas na próxima rodada'); carregar();
+  };
+}
+function desenhar() {
+  desenharDrive();
+  if (ABA === 'drive') return desenharNaoReconhecidos();
+  const abas = [['pecas', 'Peças (200.xxxx)', ehPeca], ['conj', 'Conjuntos (DF)', ehConj], ['sem', 'Peças sem DXF ou PDF de corte', p => ehPeca(p) && p.situacao === 'ativo' && (() => { const v = vigentes(p.id); return !v.corte_dxf || !v.corte_pdf; })()],
+    ['recentes', 'Atualizados nos últimos 7 dias', p => ARQS.some(a => a.produto_id === p.id && !a.obsoleto && Date.now() - Date.parse(a.criado_em) < 7 * 864e5)]];
+  $('#abas').innerHTML = abasHtml(abas);
+  const termos = normal($('#fBusca').value).split(/\s+/).filter(Boolean);
+  const teste = abas.find(a => a[0] === ABA)[2];
+  const lista = PRODS.filter(teste).filter(p => { if (!termos.length) return true;
+    const t = normal(`${p.codigo} ${p.descricao} ${conjDe(p.id).map(c => c.codigo + ' ' + c.descricao).join(' ')}`); return termos.every(x => t.includes(x)); });
+  $('#lista').innerHTML = lista.length ? lista.slice(0, 600).map(p => {
+    const v = vigentes(p.id), datas = Object.values(v).flat().map(a => a.revisao_data || String(a.criado_em).slice(0, 10)).sort(), ult = datas[datas.length - 1];
+    const novo = Object.values(v).flat().some(a => Date.now() - Date.parse(a.criado_em) < 7 * 864e5);
+    const chips = FIN.filter(([k]) => ehConj(p) ? k === 'montagem' : k !== 'montagem' || v.montagem).map(([k, n]) => {
+      const as = k === 'montagem' ? (v.montagem || []) : (v[k] ? [v[k]] : []);
+      if (!as.length) return k === 'dobra_dxf' ? '' : `<span class="arq falta">— ${n}</span>`;
+      return as.map(a => `<a class="arq ok" data-abrir="${a.id}" title="${esc(a.nome)}">✓ ${n}</a>`).join('');
+    }).join('');
+    const cj = conjDe(p.id);
+    return `<tr${p.situacao !== 'ativo' ? ' style="opacity:.55"' : ''}><td style="white-space:nowrap"><b>${esc(p.codigo)}</b></td>
+      <td>${esc(p.descricao)}${cj.length ? `<div class="conj">${cj.map(c => esc(c.codigo + ' ' + c.descricao.replace(/^DEFLETOR - /, ''))).join(' · ')}</div>` : ''}</td>
+      <td>${chips}</td><td class="rev ${novo ? 'novo' : ''}">${ult ? dataBR(ult) : ''}${novo ? ' · novo' : ''}</td></tr>`;
+  }).join('') + (lista.length > 600 ? `<tr><td colspan="4" class="sub">… e mais ${lista.length - 600}: refine a busca</td></tr>` : '')
+    : '<tr><td colspan="4" class="vazio">Nada encontrado</td></tr>';
+}
+function abasHtml(abas) {
+  return abas.map(([id, n, f]) => `<button type="button" class="aba${ABA === id ? ' ativa' : ''}" data-aba="${id}">${n}<span class="n">${PRODS.filter(f).length}</span></button>`).join('')
+    + (DRVARQ.length ? `<button type="button" class="aba${ABA === 'drive' ? ' ativa' : ''}" data-aba="drive">Não reconhecidos no Drive<span class="n">${DRVARQ.length}</span></button>` : '');
+}
+function desenharNaoReconhecidos() {
+  const abas = [['pecas', 'Peças (200.xxxx)', ehPeca], ['conj', 'Conjuntos (DF)', ehConj]];
+  $('#abas').innerHTML = abasHtml(abas);
+  const termos = normal($('#fBusca').value).split(/\s+/).filter(Boolean);
+  const l = DRVARQ.filter(a => termos.every(t => normal(a.nome + ' ' + a.pasta).includes(t)));
+  $('#lista').innerHTML = l.length ? l.map(a => `<tr><td>${a.situacao === 'erro' ? '<span class="tg erro">erro</span>' : '<span class="tg alerta">sem código</span>'}</td>
+    <td><b>${esc(a.nome)}</b><div class="conj">${esc(a.pasta || '')}</div></td><td class="sub">${esc(a.mensagem || '')}</td><td class="rev">${dataBR(a.recebido_em)}</td></tr>`).join('')
+    : '<tr><td colspan="4" class="vazio">Nada aqui</td></tr>';
+}
+async function abrirArq(id) {
+  const a = ARQS.find(x => x.id === id); if (!a) return;
+  const { data, error } = await db.storage.from('produtos').createSignedUrl(a.caminho, 3600, /\.dxf$/i.test(a.nome) ? { download: a.nome } : undefined);
+  if (error) return aviso('Não abriu: ' + error.message, true);
+  window.open(data.signedUrl, '_blank');
+}
+
+/* ---------- Atualizar pela pasta ---------- */
+const finalidadeArq = nome => /\.(dxf|igs|iges|stp|step)$/i.test(nome) ? (/dobra/i.test(nome) ? 'dobra_dxf' : 'corte_dxf')
+  : /dobra/i.test(nome) ? 'dobra_pdf' : (/^DF-?\d/i.test(nome) || /(montagem|conjunto|conferencia)/i.test(nome)) ? 'montagem' : 'corte_pdf';
+function codigoDoArquivo(nome) {
+  const n = normal(nome);
+  let m = n.match(/^(\d)(\d{2})\.(\d{4})\b/); if (m) return m[1] + m[2] + m[3];
+  m = n.match(/^(\d{7})\b/); if (m) return m[1];
+  m = n.match(/^(DF-\d{3}(?:\.\d+)?)\b/); if (m) return m[1];
+  return null;
+}
+function atualizarPelaPasta() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.webkitdirectory = true;
+  inp.onchange = async () => {
+    const todos = [...inp.files].filter(f => /\.(pdf|dxf)$/i.test(f.name) && !f.name.startsWith('.'));
+    if (!todos.length) return aviso('Nenhum PDF ou DXF nessa pasta', true);
+    const porCod = new Map(PRODS.map(p => [normal(p.codigo), p]));
+    const lidos = todos.map(f => { const c = codigoDoArquivo(f.name), p = c ? porCod.get(c) : null; return { f, c, p, fin: finalidadeArq(f.name) }; });
+    // a mesma peça e finalidade repetida na pasta (cópia em outra subpasta): fica o arquivo mais novo
+    const vistos = new Map(); lidos.filter(x => x.p).forEach(x => { const k = x.p.id + '|' + x.fin + '|' + (x.fin === 'montagem' ? x.f.name : '');
+      if (!vistos.has(k) || vistos.get(k).f.lastModified < x.f.lastModified) vistos.set(k, x); });
+    const igual = x => ARQS.some(a => a.produto_id === x.p.id && !a.obsoleto && a.nome === x.f.name && Number(a.tamanho) === x.f.size);
+    const novos = [...vistos.values()].filter(x => !igual(x)), semCad = lidos.filter(x => !x.p), iguais = vistos.size - novos.length;
+    const m = abrirModal(`<h2>Atualizar desenhos pela pasta</h2>
+      <p>${todos.length} arquivo(s) PDF/DXF na pasta · <b>${novos.length} novo(s) ou alterado(s) em ${new Set(novos.map(x => x.p.id)).size} peça(s)</b> · ${iguais} iguais ao sistema${semCad.length ? ` · ${semCad.length} sem código de peça reconhecido` : ''}.</p>
+      ${novos.length ? `<div style="max-height:240px;overflow:auto;font-size:12.5px;border:1px solid var(--borda);border-radius:6px;padding:6px 8px">${novos.map(x => `<div>${esc(x.p.codigo)} · ${esc(x.f.name)}</div>`).join('')}</div>` : ''}
+      ${semCad.length ? `<details style="margin-top:6px"><summary class="sub">Arquivos que não reconheci (o nome precisa começar com o código, ex.: 200.0230 ou DF-053)</summary><div style="max-height:160px;overflow:auto;font-size:12px">${semCad.map(x => esc(x.f.webkitRelativePath || x.f.name)).join('<br>')}</div></details>` : ''}
+      <p class="sub" style="margin-top:8px">O desenho anterior de cada peça fica guardado como histórico; o novo passa a ir nas cotações e nos pedidos de compra.</p>
+      <div class="acoes"><button class="btn discreto" id="dpF">Cancelar</button>${novos.length ? `<button class="btn primario" id="dpOk">Atualizar ${novos.length} arquivo(s)</button>` : ''}</div>`);
+    m.querySelector('#dpF').onclick = () => m.remove();
+    m.querySelector('#dpOk')?.addEventListener('click', async e => {
+      const bt = e.target; bt.disabled = true; m.querySelector('#dpF').disabled = true; let ok = 0; const erros = [];
+      for (const [i, x] of novos.entries()) {
+        bt.textContent = `⏳ ${i + 1} de ${novos.length}…`;
+        try {
+          if (x.f.size > 15 * 1024 * 1024) throw new Error('maior que 15 MB');
+          const limpo = x.f.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9._-]+/gi, '_');
+          const caminho = `${x.p.id}/${Date.now()}_${limpo}`;
+          const up = await db.storage.from('produtos').upload(caminho, x.f, { contentType: /\.pdf$/i.test(x.f.name) ? 'application/pdf' : (x.f.type || 'application/dxf') });
+          if (up.error) throw up.error;
+          const dm = x.f.name.match(/(\d{2})-(\d{2})-(\d{4})\.(pdf|dxf)$/i);
+          const rev = dm ? `${dm[3]}-${dm[2]}-${dm[1]}` : new Date(x.f.lastModified || Date.now()).toLocaleDateString('sv-SE');
+          const { data: novo, error } = await db.from('produto_arquivos').insert({ produto_id: x.p.id, tipo: 'desenho', nome: x.f.name, caminho, mime: /\.pdf$/i.test(x.f.name) ? 'application/pdf' : (x.f.type || null), tamanho: x.f.size, revisao_data: rev }).select('id, finalidade').single();
+          if (error) { await db.storage.from('produtos').remove([caminho]); throw error; }
+          const velhos = ARQS.filter(a => a.produto_id === x.p.id && !a.obsoleto && a.finalidade === novo.finalidade && (novo.finalidade !== 'montagem' || a.nome === x.f.name)).map(a => a.id);
+          if (velhos.length) await db.from('produto_arquivos').update({ obsoleto: true }).in('id', velhos);
+          ok++;
+        } catch (er) { erros.push(`${x.f.name}: ${er.message || er}`); }
+      }
+      m.remove();
+      aviso(`${ok} desenho(s) atualizado(s)${erros.length ? ` · ${erros.length} com erro: ${erros.slice(0, 3).join(' · ')}` : ''}`, !!erros.length);
+      ABA = 'recentes'; carregar();
+    });
+  };
+  inp.click();
+}
+
+(async () => {
+  CTX = await iniciarTela(); if (!CTX) return;
+  $('#btnPasta').hidden = !podeEditar(); $('#btnPasta').onclick = atualizarPelaPasta;
+  $('#drive').addEventListener('click', e => { if (e.target.id === 'drvScript') ligarDrive(); if (e.target.id === 'drvPastas') editarPastas(); });
+  ligarBusca($('#fBusca'), desenhar);
+  $('#abas').addEventListener('click', e => { const b = e.target.closest('[data-aba]'); if (b) { ABA = b.dataset.aba; desenhar(); } });
+  $('#lista').addEventListener('click', e => { const a = e.target.closest('[data-abrir]'); if (a) { e.preventDefault(); abrirArq(Number(a.dataset.abrir)); } });
+  carregar();
+})();
+</script>
+</body>
+</html>
