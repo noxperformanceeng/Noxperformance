@@ -7,7 +7,7 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202612230607';
+const VERSAO_TELAS = '202612230619';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
@@ -60,7 +60,7 @@ const MENU = [
     { id: 'pcp',           nome: 'PCP',                arquivo: null, desc: 'Planejamento da produção' },
     { id: 'etapas',        nome: 'Etapas',             arquivo: null, desc: 'Fluxo de fabricação de cada produto' },
     { id: 'desenvolvimento', nome: 'Desenvolvimento', arquivo: null, desc: 'Produtos novos' },
-    { id: 'desenhos',      nome: 'Desenho técnico', arquivo: null, desc: 'PDF e DXF de corte e dobra' },
+    { id: 'desenhos',      nome: 'Desenho técnico', arquivo: 'pages/fabricacao/desenhos.html', desc: 'PDF e DXF de corte e dobra' },
     { id: 'precificacao',  nome: 'Precificação',    arquivo: null, desc: 'Custo e preço de venda' }
   ]},
   { grupo: 'Financeiro', slug: 'financeiro', icone: 'financeiro', itens: [
