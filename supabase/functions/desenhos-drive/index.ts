@@ -26,13 +26,17 @@ function igual(a: string, b: string) { if (a.length !== b.length) return false; 
 const normal = (t: string) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
 export function codigoDoArquivo(nome: string) {
   const n = normal(nome);
-  let m = n.match(/^(\d)(\d{2})\.(\d{4})\b/); if (m) return m[1] + m[2] + m[3];
-  m = n.match(/^(\d{7})\b/); if (m) return m[1];
-  m = n.match(/^(DF-\d{3}(?:\.\d+)?)\b/); if (m) return m[1];
+  // depois do código vem espaço, hífen, sublinhado ou ponto ("200.0016_CAIXA…", "200.0166 - CAIXA…")
+  let m = n.match(/^(\d)(\d{2})\.(\d{4})(?!\d)/); if (m) return m[1] + m[2] + m[3];
+  m = n.match(/^(\d{7})(?!\d)/); if (m) return m[1];
+  m = n.match(/^(DF-\d{3}(?:\.\d+)?)(?!\d)/); if (m) return m[1];
   return null;
 }
 export const finalidadeArq = (nome: string) => /\.(dxf|igs|iges|stp|step)$/i.test(nome) ? (/dobra/i.test(nome) ? 'dobra_dxf' : 'corte_dxf')
   : /dobra/i.test(nome) ? 'dobra_pdf' : (/^DF-?\d/i.test(nome) || /(montagem|conjunto|conferencia)/i.test(nome)) ? 'montagem' : 'corte_pdf';
+// pastas de histórico/referência e moldes de conferência não valem para produção nem vão ao fornecedor
+export const ignorar = (nome: string, pasta: string) => /HISTORIC|NAO USAR|ANTERIOR|OBSOLET|ANTIG|BACKUP|LIXO/.test(normal(pasta))
+  ? 'Pasta de histórico/referência: não vale para produção' : /MOLDE/.test(normal(nome + ' ' + pasta)) ? 'Molde/conferência: não vai como desenho de corte' : null;
 const idDrive = (t: unknown) => /^[\w-]{10,100}$/.test(String(t || '')) ? String(t) : null;
 
 /* ---------- script para colar em script.google.com ---------- */
@@ -95,15 +99,18 @@ async function lista(itens: any[]) {
     modificado: Date.parse(x?.modificado) ? new Date(x.modificado).toISOString() : null, tamanho: Number(x?.tamanho) || 0 })).filter(x => x.id && x.nome);
   const ja = new Map<string, any>();
   for (let i = 0; i < arqs.length; i += 500) {
-    const { data } = await db.from('desenhos_drive_arquivos').select('drive_id, modificado, tamanho, situacao').in('drive_id', arqs.slice(i, i + 500).map(a => a.id));
+    const { data } = await db.from('desenhos_drive_arquivos').select('drive_id, modificado, tamanho, situacao, codigo, recebido_em').in('drive_id', arqs.slice(i, i + 500).map(a => a.id));
     (data || []).forEach(d => ja.set(d.drive_id, d));
   }
   const precisa: string[] = [], semCodigo: any[] = [];
   for (const a of arqs) {
-    const v = ja.get(a.id!);
-    const mudou = !v || v.situacao === 'erro' || Date.parse(v.modificado) !== Date.parse(a.modificado!) || Number(v.tamanho) !== a.tamanho;
+    const v = ja.get(a.id!), cod = codigoDoArquivo(a.nome), ign = ignorar(a.nome, a.pasta);
+    const mudou = !v || v.situacao === 'erro' || Date.parse(v.modificado) !== Date.parse(a.modificado!) || Number(v.tamanho) !== a.tamanho
+      || (v.situacao === 'sem_codigo' && !ign && cod && (!v.codigo || Date.parse(v.recebido_em) < Date.now() - 864e5))   // código passou a ser reconhecido, ou peça cadastrada depois
+      || (v.situacao === 'ignorado' && !ign);
     if (!mudou) continue;
-    if (!codigoDoArquivo(a.nome)) semCodigo.push({ drive_id: a.id, nome: a.nome, pasta: a.pasta, modificado: a.modificado, tamanho: a.tamanho, situacao: 'sem_codigo',
+    if (ign) { if (v?.situacao !== 'ignorado' || Date.parse(v.modificado) !== Date.parse(a.modificado!)) semCodigo.push({ drive_id: a.id, nome: a.nome, pasta: a.pasta, modificado: a.modificado, tamanho: a.tamanho, codigo: cod, situacao: 'ignorado', mensagem: ign, recebido_em: agora() }); continue; }
+    if (!cod) semCodigo.push({ drive_id: a.id, nome: a.nome, pasta: a.pasta, modificado: a.modificado, tamanho: a.tamanho, situacao: 'sem_codigo',
       mensagem: 'O nome não começa com o código da peça (ex.: 200.0230 ou DF-053)', recebido_em: agora() });
     else precisa.push(a.id!);
   }
@@ -119,7 +126,8 @@ async function arquivo(x: any) {
   const modificado = Date.parse(x?.modificado) ? new Date(x.modificado).toISOString() : agora(), tamanho = Number(x?.tamanho) || 0;
   if (!id || !nome || typeof x?.base64 !== 'string') return resp({ erro: 'Arquivo inválido' }, 400);
   const log = (campos: Record<string, unknown>) => db.from('desenhos_drive_arquivos').upsert({ drive_id: id, nome, pasta, modificado, tamanho, recebido_em: agora(), ...campos });
-  const cod = codigoDoArquivo(nome);
+  const cod = codigoDoArquivo(nome), ign = ignorar(nome, pasta);
+  if (ign) { await log({ codigo: cod, situacao: 'ignorado', mensagem: ign }); return resp({ ok: true, situacao: 'ignorado' }); }
   if (!cod) { await log({ situacao: 'sem_codigo', mensagem: 'O nome não começa com o código da peça' }); return resp({ ok: true, situacao: 'sem_codigo' }); }
   const p = await produtoPorCodigo(cod);
   if (!p) { await log({ codigo: cod, situacao: 'sem_codigo', mensagem: `Não há produto com o código ${cod} no cadastro` }); return resp({ ok: true, situacao: 'sem_codigo' }); }
@@ -130,16 +138,23 @@ async function arquivo(x: any) {
   const { data: atuais } = await db.from('produto_arquivos').select('id, nome, tamanho, finalidade').eq('produto_id', p.id).eq('tipo', 'desenho').eq('obsoleto', false);
   const mesmo = (atuais || []).find(a => a.nome === nome && Number(a.tamanho) === bytes.length);
   if (mesmo) { await log({ codigo: cod, produto_id: p.id, produto_arquivo_id: mesmo.id, situacao: 'igual', mensagem: 'Igual ao desenho que já vale no sistema' }); return resp({ ok: true, situacao: 'igual' }); }
+  // a mesma peça pode estar em mais de uma pasta (ex.: base do Onix também na pasta do Tracker): vale o arquivo mais novo do Drive
+  const mesmaFin = (atuais || []).filter(a => a.finalidade === fin && (fin !== 'montagem' || a.nome === nome)).map(a => a.id);
+  let maisNovo = false;
+  if (mesmaFin.length) {
+    const { data: dr } = await db.from('desenhos_drive_arquivos').select('modificado').in('produto_arquivo_id', mesmaFin).neq('drive_id', id);
+    maisNovo = (dr || []).some(d => Date.parse(d.modificado) > Date.parse(modificado));
+  }
   const limpo = nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9._-]+/gi, '_');
   const caminho = `${p.id}/${Date.now()}_${limpo}`;
   const up = await db.storage.from('produtos').upload(caminho, bytes, { contentType: pdf ? 'application/pdf' : 'application/dxf' });
   if (up.error) { await log({ codigo: cod, produto_id: p.id, situacao: 'erro', mensagem: 'Não guardou o arquivo: ' + curto(up.error.message, 200) }); return resp({ erro: 'não guardou o arquivo' }, 500); }
   const { data: novo, error } = await db.from('produto_arquivos').insert({ produto_id: p.id, tipo: 'desenho', nome, caminho, mime: pdf ? 'application/pdf' : 'application/dxf',
-    tamanho: bytes.length, revisao_data: modificado.slice(0, 10) }).select('id, finalidade').single();
+    tamanho: bytes.length, revisao_data: modificado.slice(0, 10), obsoleto: maisNovo }).select('id, finalidade').single();
   if (error || !novo) { await db.storage.from('produtos').remove([caminho]); await log({ codigo: cod, produto_id: p.id, situacao: 'erro', mensagem: 'Não anexou: ' + curto(error?.message, 200) }); return resp({ erro: 'não anexou' }, 500); }
-  const velhos = (atuais || []).filter(a => a.finalidade === (novo.finalidade || fin) && ((novo.finalidade || fin) !== 'montagem' || a.nome === nome)).map(a => a.id);
+  const velhos = maisNovo ? [] : (atuais || []).filter(a => a.finalidade === (novo.finalidade || fin) && ((novo.finalidade || fin) !== 'montagem' || a.nome === nome)).map(a => a.id);
   if (velhos.length) await db.from('produto_arquivos').update({ obsoleto: true }).in('id', velhos);
-  await log({ codigo: cod, produto_id: p.id, produto_arquivo_id: novo.id, situacao: 'importado', mensagem: velhos.length ? `Substituiu ${velhos.length} desenho(s) anterior(es)` : 'Desenho novo na peça' });
+  await log({ codigo: cod, produto_id: p.id, produto_arquivo_id: novo.id, situacao: 'importado', mensagem: maisNovo ? 'Guardado como histórico: há um arquivo mais novo da mesma peça em outra pasta' : velhos.length ? `Substituiu ${velhos.length} desenho(s) anterior(es)` : 'Desenho novo na peça' });
   const st = await situacao();
   await marcar({ situacao: 'ativo', ultima_conexao: agora(), arquivos_importados: (st?.arquivos_importados || 0) + 1, ultimo_status: `OK · último desenho recebido: ${nome}` });
   return resp({ ok: true, situacao: 'importado' });
