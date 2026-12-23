@@ -6,7 +6,7 @@ import re, pathlib, datetime
 raiz = pathlib.Path(__file__).resolve().parent.parent
 v = datetime.datetime.now().strftime('%Y%m%d%H%M')
 n = 0
-for p in list(raiz.glob('*.html')) + list(raiz.glob('pages/*/*.html')):
+for p in list(raiz.glob('*.html')) + list(raiz.glob('pages/*.html')) + list(raiz.glob('pages/*/*.html')):
     t = p.read_text(encoding='utf-8')
     novo = re.sub(r'(assets/(?:js|css)/[\w-]+\.(?:js|css))(\?v=\w+)?"', rf'\1?v={v}"', t)
     if novo != t:
