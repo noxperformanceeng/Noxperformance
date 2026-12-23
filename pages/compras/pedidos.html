@@ -635,7 +635,7 @@ async function pacoteDesenhos(r) {
     ...itens.map(i => `${num(i.quantidade)} ${i.unidade || ''} · ${prod(i.produto_id)?.codigo || ''} ${i.descricao || ''}`.replace(/\s+/g, ' ')), '',
     'Arquivos por peça: DXF = corte a laser · PDF corte = desenho cotado/planificado · PDF dobra = sequência de dobra.',
     'Na pasta PINTURA: desenho de montagem do conjunto e as peças que serão pintadas.'].join('\r\n'));
-  const blob = await zip.generateAsync({ type: 'blob' });
+  const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
   return { blob, n: lista.length - falhas.length, falhas, semDxf, nome: `${r.numero} - desenhos.zip` };
 }
 async function baixarDesenhos(r) {
