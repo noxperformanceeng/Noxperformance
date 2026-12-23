@@ -6,7 +6,7 @@
 <title>Desenho técnico · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612231505">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612231702">
 <style>
   .des td { vertical-align: top; }
   .des .arq { display: inline-block; font-size: 11.5px; padding: 2px 7px; border-radius: 10px; margin: 1px 3px 1px 0; text-decoration: none; white-space: nowrap; }
@@ -32,10 +32,10 @@
   <div class="cartao" style="padding:0;overflow:auto"><table class="des"><thead><tr><th>Código</th><th>Peça</th><th>Desenhos que valem</th><th>Revisão</th></tr></thead><tbody id="lista"><tr><td colspan="4" class="vazio">Carregando…</td></tr></tbody></table></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612231505"></script>
-<script src="../../assets/js/ui.js?v=202612231505"></script>
-<script src="../../assets/js/auth.js?v=202612231505"></script>
-<script src="../../assets/js/layout.js?v=202612231505"></script>
+<script src="../../assets/js/supabase.js?v=202612231702"></script>
+<script src="../../assets/js/ui.js?v=202612231702"></script>
+<script src="../../assets/js/auth.js?v=202612231702"></script>
+<script src="../../assets/js/layout.js?v=202612231702"></script>
 <script>
 /* =====================================================================
    Desenho técnico
@@ -176,11 +176,15 @@ function codigoDoArquivo(nome) {
   m = n.match(/^(DF-\d{3}(?:\.\d+)?)(?!\d)/); if (m) return m[1];
   return null;
 }
+// mesma regra da ligação com o Drive: pastas de histórico/referência e moldes de conferência não sobem
+const ignorar = (nome, pasta) => /HISTORIC|NAO USAR|ANTERIOR|OBSOLET|ANTIG|BACKUP|LIXO/.test(normal(pasta)) ? 'histórico' : /MOLDE/.test(normal(nome + ' ' + pasta)) ? 'molde' : null;
 function atualizarPelaPasta() {
   const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.webkitdirectory = true;
   inp.onchange = async () => {
-    const todos = [...inp.files].filter(f => /\.(pdf|dxf)$/i.test(f.name) && !f.name.startsWith('.'));
-    if (!todos.length) return aviso('Nenhum PDF ou DXF nessa pasta', true);
+    const pdfDxf = [...inp.files].filter(f => /\.(pdf|dxf)$/i.test(f.name) && !f.name.startsWith('.'));
+    const pastaDe = f => (f.webkitRelativePath || '').split('/').slice(0, -1).join(' / ');
+    const ignorados = pdfDxf.filter(f => ignorar(f.name, pastaDe(f))), todos = pdfDxf.filter(f => !ignorar(f.name, pastaDe(f)));
+    if (!todos.length) return aviso(ignorados.length ? 'Só há histórico e moldes nessa pasta' : 'Nenhum PDF ou DXF nessa pasta', true);
     const porCod = new Map(PRODS.map(p => [normal(p.codigo), p]));
     const lidos = todos.map(f => { const c = codigoDoArquivo(f.name), p = c ? porCod.get(c) : null; return { f, c, p, fin: finalidadeArq(f.name) }; });
     // a mesma peça e finalidade repetida na pasta (cópia em outra subpasta): fica o arquivo mais novo
@@ -189,7 +193,7 @@ function atualizarPelaPasta() {
     const igual = x => ARQS.some(a => a.produto_id === x.p.id && !a.obsoleto && a.nome === x.f.name && Number(a.tamanho) === x.f.size);
     const novos = [...vistos.values()].filter(x => !igual(x)), semCad = lidos.filter(x => !x.p), iguais = vistos.size - novos.length;
     const m = abrirModal(`<h2>Atualizar desenhos pela pasta</h2>
-      <p>${todos.length} arquivo(s) PDF/DXF na pasta · <b>${novos.length} novo(s) ou alterado(s) em ${new Set(novos.map(x => x.p.id)).size} peça(s)</b> · ${iguais} iguais ao sistema${semCad.length ? ` · ${semCad.length} sem código de peça reconhecido` : ''}.</p>
+      <p>${todos.length} arquivo(s) PDF/DXF na pasta · <b>${novos.length} novo(s) ou alterado(s) em ${new Set(novos.map(x => x.p.id)).size} peça(s)</b> · ${iguais} iguais ao sistema${semCad.length ? ` · ${semCad.length} sem código de peça reconhecido` : ''}${ignorados.length ? ` · ${ignorados.length} de histórico ou molde, que ficam de fora` : ''}.</p>
       ${novos.length ? `<div style="max-height:240px;overflow:auto;font-size:12.5px;border:1px solid var(--borda);border-radius:6px;padding:6px 8px">${novos.map(x => `<div>${esc(x.p.codigo)} · ${esc(x.f.name)}</div>`).join('')}</div>` : ''}
       ${semCad.length ? `<details style="margin-top:6px"><summary class="sub">Arquivos que não reconheci (o nome precisa começar com o código, ex.: 200.0230 ou DF-053)</summary><div style="max-height:160px;overflow:auto;font-size:12px">${semCad.map(x => esc(x.f.webkitRelativePath || x.f.name)).join('<br>')}</div></details>` : ''}
       <p class="sub" style="margin-top:8px">O desenho anterior de cada peça fica guardado como histórico; o novo passa a ir nas cotações e nos pedidos de compra.</p>
