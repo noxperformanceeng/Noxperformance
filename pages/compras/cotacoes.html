@@ -106,6 +106,7 @@ function colForn(f, ed) {
       <div><label>Contato</label><input data-k="contato" value="${esc(f.contato || '')}"${dis}></div>
     </div>
     ${f.pedido_id ? `<div style="margin-top:4px"><a class="tg pc" href="${RAIZ}pages/compras/pedidos.html?abrir=${f.pedido_id}">pedido gerado ›</a></div>` : ''}
+    ${f.fornecedor_id && ed ? `<button type="button" class="btn fino primario" data-enviar="${f.fornecedor_id}" style="margin-top:4px" title="Manda o pedido de cotação (lista sem preços) e os desenhos ao fornecedor por e-mail (o sistema envia) ou WhatsApp">✉ Enviar ao fornecedor</button>` : ''}
     ${f.fornecedor_id ? `<button type="button" class="btn fino" data-pdf="${f.fornecedor_id}" style="margin-top:4px" title="PDF do pedido de cotação com o nome deste fornecedor e os desenhos (PDF de corte e dobra) no final">Baixar PDF para o fornecedor</button>` : ''}
     ${f.fornecedor_id ? `<button type="button" class="btn fino discreto" data-copiar style="margin-top:4px" title="Copia a lista de itens para mandar ao fornecedor por WhatsApp ou e-mail">Copiar pedido de cotação</button>` : ''}
     ${f.id ? blocoAnexos(f, ed) : ''}</th>`;
@@ -320,13 +321,69 @@ function textoCotacao(r, fornId) {
     + (r.data_limite ? `\n\nResposta até ${dataCurta(r.data_limite)}.` : '') + '\n\nObrigado!';
 }
 
+
+/* ---------- Enviar o pedido de cotação ao fornecedor (igual à ordem de compra): e-mail direto do sistema ou WhatsApp ---------- */
+function abrirEnvioCot(r, m, fid) {
+  const f = forn(fid); if (!f) return aviso('Escolha o fornecedor da coluna', true);
+  const cab = { ...r, ...lerCab(m) }, temDes = itensNaTela(m, r).some(i => arqsDe(i.produto_id).length);
+  const msg = `Olá${f.contato ? ' ' + f.contato.split(' ')[0] : ''}! Segue o pedido de cotação ${r.numero} da NOX, com a lista dos itens${temDes ? ' e os desenhos' : ''}. `
+    + `Por favor, informe o preço unitário de cada item, IPI, condição de pagamento, prazo de entrega e frete${cab.data_limite ? `, até ${dataCurta(cab.data_limite)}` : ''}.${cab.observacoes ? '\n\n' + cab.observacoes : ''}\n\nObrigado!`;
+  const z = abrirModal(`<h2>Enviar pedido de cotação ${esc(r.numero)}</h2>
+    <p class="sub" style="margin:0 0 8px">${esc(nomeComFantasia(f))} · vai o PDF com a lista (sem preços)${temDes ? ' e os desenhos de corte e dobra no final, mais o link do ZIP com os DXF' : ''}.</p>
+    <div class="grade"><div class="campo"><label>Enviar por</label><select id="evVia"><option value="email">E-mail (o sistema envia)</option><option value="whats">WhatsApp</option></select></div>
+      <div class="campo"><label>Para</label><input id="evPara" value="${esc(f.email || '')}" placeholder="e-mail do fornecedor"></div></div>
+    <div class="campo"><label>Mensagem</label><textarea id="evMsg" rows="7">${esc(msg)}</textarea></div>
+    ${temDes ? '<label class="ck"><input type="checkbox" id="evDes" checked> Enviar também os desenhos das peças (ZIP com DXF e PDF)</label>' : ''}
+    <div class="acoes"><button class="btn discreto" id="evF">Cancelar</button><button class="btn primario" id="evOk">Enviar</button></div>`);
+  const via = z.querySelector('#evVia'), para = z.querySelector('#evPara');
+  via.onchange = () => { para.value = via.value === 'email' ? (f.email || '') : (f.whatsapp || f.telefone || ''); para.placeholder = via.value === 'email' ? 'e-mail do fornecedor' : 'WhatsApp com DDD'; };
+  z.querySelector('#evF').onclick = () => z.remove();
+  z.querySelector('#evOk').onclick = async e => {
+    const bt = e.target, destino = para.value.trim(), ehEmail = via.value === 'email';
+    if (!destino) return aviso(ehEmail ? 'Informe o e-mail do fornecedor' : 'Informe o WhatsApp do fornecedor', true);
+    bt.disabled = true; bt.textContent = '⏳ Gerando o PDF e os desenhos…';
+    try {
+      const emp = r.empresa_id || cab.empresa_id, pasta = `${emp}/${r.numero}/`;
+      const pdf = await pdfCotacao(r, m, fid, true); if (!pdf?.blob) throw new Error('não gerou o PDF');
+      const pPdf = pasta + pdf.nome.replace(/[^\w.\- ]+/g, '_');
+      let up = await db.storage.from('compras').upload(pPdf, pdf.blob, { contentType: 'application/pdf', upsert: true }); if (up.error) throw up.error;
+      let texto = z.querySelector('#evMsg').value.trim(), linkDes = '';
+      if (z.querySelector('#evDes')?.checked) {
+        const zp = await zipDesenhos(r, m, true);
+        if (zp?.blob) { const pz = pasta + `${r.numero} - desenhos.zip`;
+          up = await db.storage.from('compras').upload(pz, zp.blob, { contentType: 'application/zip', upsert: true }); if (up.error) throw up.error;
+          const { data: sz } = await db.storage.from('compras').createSignedUrl(pz, 30 * 86400); linkDes = sz?.signedUrl || ''; }
+      }
+      if (ehEmail) {
+        if (linkDes) texto += `\n\nDesenhos (DXF e PDF de cada peça, link válido por 30 dias): ${linkDes}`;
+        const { data, error } = await db.functions.invoke('pc-enviar-fornecedor', { body: { cotacao_id: r.id, fornecedor_id: fid, para: destino, mensagem: texto, pdf_path: pPdf } });
+        const erro = error ? ((await error.context?.json?.().catch(() => null))?.erro || error.message) : data?.erro; if (erro) throw new Error(erro);
+        z.remove(); aviso(`Pedido de cotação enviado por e-mail para ${data.para.join(', ')}${data.email_salvo_no_cadastro ? ' · e-mail salvo no cadastro do fornecedor' : ''}`);
+      } else {
+        const { data: sp } = await db.storage.from('compras').createSignedUrl(pPdf, 30 * 86400);
+        texto += `\n\nPedido de cotação (PDF): ${sp?.signedUrl || ''}${linkDes ? `\nDesenhos (DXF e PDF de cada peça): ${linkDes}` : ''}`;
+        const fone = destino.replace(/\D/g, '').replace(/^(?!55)/, '55'), t = encodeURIComponent(texto);
+        z.innerHTML = `<div class="modal"><h2>Mensagem pronta para o WhatsApp</h2>
+          <p class="sub" style="margin:0 0 10px">${esc(r.numero)} para ${esc(destino)}. Clique para abrir a conversa com a mensagem e os links já escritos e aperte <b>enviar</b> no WhatsApp.</p>
+          <div class="acoes" style="flex-wrap:wrap;justify-content:flex-start"><a class="btn primario" href="whatsapp://send?phone=${fone}&text=${t}">Abrir no aplicativo do WhatsApp</a>
+          <a class="btn" href="https://wa.me/${fone}?text=${t}" target="_blank" rel="noopener">Abrir no WhatsApp Web</a><button class="btn" id="zCop">Copiar a mensagem</button><button class="btn discreto" id="zF">Fechar</button></div></div>`;
+        z.querySelector('#zF').onclick = () => z.remove();
+        z.querySelector('#zCop').onclick = async () => { try { await navigator.clipboard.writeText(texto); aviso('Mensagem copiada'); } catch { aviso('Não copiou', true); } };
+      }
+      const obs = `Enviado por ${ehEmail ? 'e-mail' : 'WhatsApp'} em ${new Date().toLocaleDateString('pt-BR')}`;
+      const { data: cf } = await db.from('cotacoes_compra_fornecedores').select('id, observacao').eq('cotacao_id', r.id).eq('fornecedor_id', fid).maybeSingle();
+      if (cf) await db.from('cotacoes_compra_fornecedores').update({ observacao: [cf.observacao, obs].filter(Boolean).join(' · ').slice(0, 500) }).eq('id', cf.id);
+      if (pdf.semDes?.length) setTimeout(() => aviso('Atenção: peça sem PDF de corte: ' + pdf.semDes.join(', '), true), 900);
+    } catch (er) { aviso('Não enviou: ' + (er.message || er), true); bt.disabled = false; bt.textContent = 'Enviar'; }
+  };
+}
 /* ---------- PDF do pedido de cotação (com os desenhos) e ZIP de desenhos ---------- */
 function carregarScript(src) { return new Promise((ok, err) => { if (document.querySelector(`script[src="${src}"]`)) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = err; document.head.appendChild(s); }); }
 const nomeArquivo = t => String(t || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
 function baixarBlob(blob, nome) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 // itens que estão na tela agora (se o comprador tirou algum e ainda não salvou, não entra no PDF)
 const itensNaTela = (m, r) => { const ids = new Set([...m.querySelectorAll('.mapa tbody tr[data-item]')].map(tr => Number(tr.dataset.item))); return itensDe(r).filter(i => ids.has(i.id)); };
-async function pdfCotacao(r, m, fornId) {
+async function pdfCotacao(r, m, fornId, soArquivo = false) {
   try {
     await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
     await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js');
@@ -368,18 +425,21 @@ async function pdfCotacao(r, m, fornId) {
       (await out.copyPages(src, src.getPageIndices())).forEach(p => out.addPage(p));
     } catch { falhas.push(a.nome); } }
   const nome = f ? `${nomeArquivo(f.nome_fantasia || f.nome)} - ${r.numero} cotação.pdf` : `${r.numero} - cotação.pdf`;
-  baixarBlob(new Blob([await out.save()], { type: 'application/pdf' }), nome);
+  const blob = new Blob([await out.save()], { type: 'application/pdf' });
   const semDes = itens.filter(ehPeca).filter(i => !arqsDe(i.produto_id).some(a => a.finalidade === 'corte_pdf')).map(i => PRODS[i.produto_id]?.codigo);
+  if (soArquivo) return { blob, nome, semDes, falhas };
+  baixarBlob(blob, nome);
   aviso(`PDF baixado${usados.size - falhas.length ? ` com ${usados.size - falhas.length} desenho(s)` : ''}${semDes.length ? ' · sem PDF de corte: ' + semDes.join(', ') : ''}${falhas.length ? ' · não baixou: ' + falhas.join(', ') : ''}`, !!(semDes.length || falhas.length));
 }
-async function zipDesenhos(r, m) {
+async function zipDesenhos(r, m, soArquivo = false) {
   try { await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'); } catch { return aviso('Não carregou o compactador (internet?)', true); }
   const itens = itensNaTela(m, r), lista = [], zip = new JSZip(), falhas = [];
   [...new Set(itens.map(i => i.produto_id).filter(Boolean))].forEach(pid => arqsDe(pid).filter(a => a.finalidade !== 'montagem').forEach(a => lista.push({ ...a, pasta: a.codigo })));
-  if (!lista.length) return aviso('Nenhum desenho anexado às peças desta cotação', true);
+  if (!lista.length) return soArquivo ? null : aviso('Nenhum desenho anexado às peças desta cotação', true);
   await Promise.all(lista.map(async a => { const { data, error } = await db.storage.from('produtos').download(a.caminho); if (error || !data) falhas.push(a.nome); else zip.file(`${a.pasta}/${a.nome}`, data); }));
   zip.file('LEIA-ME.txt', [`Pedido de cotação ${r.numero}`, '', 'Itens:', ...itens.map(i => `${num(i.quantidade)} ${i.unidade || ''} · ${PRODS[i.produto_id]?.codigo || ''} ${i.descricao || ''}`.replace(/\s+/g, ' ')), '',
     'Arquivos por peça: DXF = corte a laser · PDF corte = desenho cotado/planificado · PDF dobra = sequência de dobra.'].join('\r\n'));
+  if (soArquivo) return { blob: await zip.generateAsync({ type: 'blob' }), nome: `${r.numero} - desenhos.zip`, qtd: lista.length - falhas.length, falhas };
   baixarBlob(await zip.generateAsync({ type: 'blob' }), `${r.numero} - desenhos.zip`);
   const semDxf = itens.filter(ehPeca).filter(i => !arqsDe(i.produto_id).some(a => a.finalidade === 'corte_dxf')).map(i => PRODS[i.produto_id]?.codigo);
   aviso(`${lista.length - falhas.length} desenho(s) no ZIP${semDxf.length ? ' · sem DXF de corte: ' + semDxf.join(', ') : ''}${falhas.length ? ' · não baixou: ' + falhas.join(', ') : ''}`, !!(semDxf.length || falhas.length));
@@ -465,6 +525,7 @@ const cfg = {
         if (error) { t.disabled = false; return aviso('Não adiou o lembrete: ' + error.message, true); }
         m.querySelector('#cotLembreteBox')?.remove(); aviso('Ok · o lembrete volta em 24h'); window.top.dispatchEvent(new Event('nox:aprovacoes')); cfg.recarregar(); return; }
       if (t.closest('[data-pdf]')) { const b = t.closest('[data-pdf]'); b.disabled = true; try { await pdfCotacao(r, m, Number(b.dataset.pdf) || null); } catch (er) { aviso('Não gerou o PDF: ' + (er.message || er), true); } b.disabled = false; return; }
+      if (t.closest('[data-enviar]')) return abrirEnvioCot(r, m, Number(t.closest('[data-enviar]').dataset.enviar));
       if (t.id === 'cotZip') { t.disabled = true; try { await zipDesenhos(r, m); } catch (er) { aviso('Não gerou o ZIP: ' + (er.message || er), true); } t.disabled = false; return; }
       if (t.closest('[data-abrir-anx]')) { e.preventDefault(); const id = Number(t.closest('[data-anx]').dataset.anx), a = Object.values(ex.anexos).flat().find(x => x.id === id);
         const { data, error } = a ? await db.storage.from('compras').createSignedUrl(a.caminho, 3600) : { error: { message: 'anexo não encontrado' } };
