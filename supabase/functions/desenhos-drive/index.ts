@@ -97,27 +97,51 @@ async function produtoPorCodigo(cod: string) {
 async function lista(itens: any[]) {
   const arqs = (Array.isArray(itens) ? itens : []).slice(0, 5000).map(x => ({ id: idDrive(x?.id), nome: curto(x?.nome, 250), pasta: curto(x?.pasta, 400),
     modificado: Date.parse(x?.modificado) ? new Date(x.modificado).toISOString() : null, tamanho: Number(x?.tamanho) || 0 })).filter(x => x.id && x.nome);
+  // lotes de 100: com 500 ids o endereço da consulta passava do limite, a consulta falhava calada e tudo parecia novo a cada rodada
   const ja = new Map<string, any>();
-  for (let i = 0; i < arqs.length; i += 500) {
-    const { data } = await db.from('desenhos_drive_arquivos').select('drive_id, modificado, tamanho, situacao, codigo, recebido_em').in('drive_id', arqs.slice(i, i + 500).map(a => a.id));
+  for (let i = 0; i < arqs.length; i += 100) {
+    const { data, error } = await db.from('desenhos_drive_arquivos').select('drive_id, modificado, tamanho, situacao, codigo, recebido_em').in('drive_id', arqs.slice(i, i + 100).map(a => a.id));
+    if (error) throw new Error('lista: ' + error.message);
     (data || []).forEach(d => ja.set(d.drive_id, d));
   }
-  const precisa: string[] = [], semCodigo: any[] = [];
+  const candidatos: any[] = [], registrar: any[] = [];
   for (const a of arqs) {
     const v = ja.get(a.id!), cod = codigoDoArquivo(a.nome), ign = ignorar(a.nome, a.pasta);
     const mudou = !v || v.situacao === 'erro' || Date.parse(v.modificado) !== Date.parse(a.modificado!) || Number(v.tamanho) !== a.tamanho
       || (v.situacao === 'sem_codigo' && !ign && cod && (!v.codigo || Date.parse(v.recebido_em) < Date.now() - 864e5))   // código passou a ser reconhecido, ou peça cadastrada depois
       || (v.situacao === 'ignorado' && !ign);
     if (!mudou) continue;
-    if (ign) { if (v?.situacao !== 'ignorado' || Date.parse(v.modificado) !== Date.parse(a.modificado!)) semCodigo.push({ drive_id: a.id, nome: a.nome, pasta: a.pasta, modificado: a.modificado, tamanho: a.tamanho, codigo: cod, situacao: 'ignorado', mensagem: ign, recebido_em: agora() }); continue; }
-    if (!cod) semCodigo.push({ drive_id: a.id, nome: a.nome, pasta: a.pasta, modificado: a.modificado, tamanho: a.tamanho, situacao: 'sem_codigo',
-      mensagem: 'O nome não começa com o código da peça (ex.: 200.0230 ou DF-053)', recebido_em: agora() });
-    else precisa.push(a.id!);
+    const base = { drive_id: a.id, nome: a.nome, pasta: a.pasta, modificado: a.modificado, tamanho: a.tamanho, codigo: cod, recebido_em: agora() };
+    if (ign) registrar.push({ ...base, situacao: 'ignorado', mensagem: ign });
+    else if (!cod) registrar.push({ ...base, situacao: 'sem_codigo', mensagem: 'O nome não começa com o código da peça (ex.: 200.0230 ou DF-053)' });
+    else candidatos.push({ ...a, cod, base });
   }
-  if (semCodigo.length) await db.from('desenhos_drive_arquivos').upsert(semCodigo);
-  const st = await situacao();
-  if (st?.situacao !== 'ativo' || !st?.ultima_conexao || Date.parse(st.ultima_conexao) < Date.now() - 3600e3 || precisa.length)
-    await marcar({ situacao: 'ativo', ultima_conexao: agora(), ultimo_status: `OK · ${arqs.length} desenho(s) no Drive · ${precisa.length} para atualizar` });
+  // já igual ao que vale no sistema (mesmo nome e tamanho): registra sem precisar baixar do Drive
+  const cods = [...new Set(candidatos.map(c => c.cod))], prod = new Map<string, number>(), atuais = new Map<number, any[]>();
+  for (let i = 0; i < cods.length; i += 100) {
+    const { data, error } = await db.from('produtos').select('id, codigo').in('codigo', cods.slice(i, i + 100));
+    if (error) throw new Error('produtos: ' + error.message);
+    (data || []).forEach(p => prod.set(normal(p.codigo), p.id));
+  }
+  const pids = [...new Set(prod.values())];
+  for (let i = 0; i < pids.length; i += 50) {
+    const { data, error } = await db.from('produto_arquivos').select('id, produto_id, nome, tamanho').in('produto_id', pids.slice(i, i + 50)).eq('tipo', 'desenho').eq('obsoleto', false).limit(1000);
+    if (error) throw new Error('desenhos: ' + error.message);
+    (data || []).forEach(a => (atuais.get(a.produto_id) || atuais.set(a.produto_id, []).get(a.produto_id)!).push(a));
+  }
+  const precisa: string[] = [];
+  for (const c of candidatos) {
+    const pid = prod.get(c.cod);
+    if (!pid) { registrar.push({ ...c.base, situacao: 'sem_codigo', mensagem: `Não há produto com o código ${c.cod} no cadastro` }); continue; }
+    const mesmo = (atuais.get(pid) || []).find(a => a.nome === c.nome && Number(a.tamanho) === c.tamanho);
+    if (mesmo) registrar.push({ ...c.base, produto_id: pid, produto_arquivo_id: mesmo.id, situacao: 'igual', mensagem: 'Igual ao desenho que já vale no sistema' });
+    else precisa.push(c.id);
+  }
+  for (let i = 0; i < registrar.length; i += 200) {
+    const { error } = await db.from('desenhos_drive_arquivos').upsert(registrar.slice(i, i + 200));
+    if (error) throw new Error('registro: ' + error.message);
+  }
+  await marcar({ situacao: 'ativo', ultima_conexao: agora(), ultimo_status: precisa.length ? `Atualizando · ${arqs.length} desenho(s) no Drive · ${precisa.length} para baixar` : `OK · ${arqs.length} desenho(s) no Drive, todos em dia` });
   return resp({ ok: true, precisa });
 }
 
