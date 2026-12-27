@@ -53,7 +53,7 @@ function diagnosticarShopee(linhas){
   return {ultimas,quedas};
 }
 export const PAPEL_OBSERVADOR="nox_observer_readonly";
-function validarToken(token, agora, identidade=null) {
+export function validarToken(token, agora, identidade=null) {
   try {
     const partes=token.split('.');
     if(partes.length!==3)throw Error();
