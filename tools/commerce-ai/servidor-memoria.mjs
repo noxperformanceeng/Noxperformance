@@ -17,10 +17,10 @@ export async function iniciarServidor({porta=8765,caminho=join(homedir(),'.nox-c
     try{
       if(req.headers.host!==host)return json(res,403,{ok:false,erros:['Host local inválido.']});
       const url=new URL(req.url,origem);
-      if(['/api/memoria','/api/observador','/api/auditoria','/api/diretor','/api/autonomia','/api/central','/api/central-operacao'].includes(url.pathname)){
-        const central=url.pathname==='/api/central',centralOperacao=url.pathname==='/api/central-operacao';
+      if(['/api/memoria','/api/observador','/api/auditoria','/api/diretor','/api/autonomia','/api/central','/api/central-operacao','/api/conector'].includes(url.pathname)){
+        const conector=url.pathname==='/api/conector',central=url.pathname==='/api/central',centralOperacao=url.pathname==='/api/central-operacao';
         const observador=url.pathname==='/api/observador',auditoria=url.pathname==='/api/auditoria',diretor=url.pathname==='/api/diretor',autonomia=url.pathname==='/api/autonomia';
-        if(req.method==='GET')return json(res,200,{ok:true,estado:central?{...banco.lerCentral(),catalogo:catalogoDemo(),autonomia:banco.lerAutonomia()}:centralOperacao?null:autonomia?{...banco.lerAutonomia(),recusas:banco.recusasAutonomia()}:diretor?banco.lerDiretor():auditoria?banco.lerAuditoria():observador?banco.observacoes():banco.ler()});
+        if(req.method==='GET')return json(res,200,{ok:true,estado:conector?banco.lerConector():central?{...banco.lerCentral(),catalogo:catalogoDemo(),autonomia:banco.lerAutonomia(),conector:banco.lerConector()}:centralOperacao?null:autonomia?{...banco.lerAutonomia(),recusas:banco.recusasAutonomia()}:diretor?banco.lerDiretor():auditoria?banco.lerAuditoria():observador?banco.observacoes():banco.ler()});
         if(req.method!=='POST')return json(res,405,{ok:false,erros:['Método não permitido.']});
         if(req.headers.origin!==origem||!/^application\/json(?:;|$)/i.test(req.headers['content-type']??''))return json(res,403,{ok:false,erros:['Somente a interface local pode registrar memória.']});
         let tam=0;const chunks=[];
@@ -31,7 +31,7 @@ export async function iniciarServidor({porta=8765,caminho=join(homedir(),'.nox-c
           const p=prepararOperacao(dado.comando);if(!p.ok)return json(res,400,p);
           const r=banco.registrarAutonomia({id:p.comando.id,comando:p.comando},dado.versao);return json(res,r.ok?200:r.conflito?409:400,r);
         }
-        const r=central?banco.registrarCentral(dado.comando,dado.versao):autonomia?banco.registrarAutonomia(dado.comando,dado.versao):diretor?banco.registrarDiretor(dado.comando):auditoria?banco.registrarAuditoria(dado.comando,dado.versao):observador?banco.observar(dado.comando,dado.versao):banco.registrar(dado.comando,dado.versao);
+        const r=conector?banco.registrarConector(dado.comando,dado.versao):central?banco.registrarCentral(dado.comando,dado.versao):autonomia?banco.registrarAutonomia(dado.comando,dado.versao):diretor?banco.registrarDiretor(dado.comando):auditoria?banco.registrarAuditoria(dado.comando,dado.versao):observador?banco.observar(dado.comando,dado.versao):banco.registrar(dado.comando,dado.versao);
         return json(res,r.ok?200:r.conflito?409:400,r);
       }
       if(req.method!=='GET')return json(res,405,{ok:false,erros:['Método não permitido.']});

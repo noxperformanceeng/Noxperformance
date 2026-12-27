@@ -18,7 +18,15 @@ function render(){if(!estado)return;
  const f=estado.autonomia.solicitacoes.filter(t=>t.empresa===e.empresa&&t.canal===e.canal&&Object.hasOwn(ACOES,t.acao)).reverse();
  el('fila').replaceChildren(...(f.length?f.map(t=>{
   const n=node('article');n.className='card';n.append(node('h3',ACOES[t.acao]+' · '+t.estado),node('p',t.motivo),node('p','Aprovações: '+(t.aprovacoes.map(a=>a.papel).join(', ')||'nenhuma')+' / '+(t.papeis.join(', ')||'não exigida')),node('small',t.razao??'Expira: '+new Date(t.expiraEm).toLocaleString('pt-BR')),node('pre',JSON.stringify(previa(t),null,2)));
-  if(['aguarda_aprovacao','pronta_simulacao'].includes(t.estado)){const row=node('div');row.className='row';if(t.estado==='aguarda_aprovacao')row.append(botao('Aprovar',()=>autonomia(t.id,'aprovar',el('papel').value)));row.append(botao('Rejeitar',()=>autonomia(t.id,'rejeitar',el('papel').value)));if(t.estado==='pronta_simulacao')row.append(botao('Revalidar e simular',()=>autonomia(t.id,'simular','agente')));n.append(row);}return n;
+  if(['aguarda_aprovacao','pronta_simulacao'].includes(t.estado)){const row=node('div');row.className='row';if(t.estado==='aguarda_aprovacao')row.append(botao('Aprovar',()=>autonomia(t.id,'aprovar',el('papel').value)));row.append(botao('Rejeitar',()=>autonomia(t.id,'rejeitar',el('papel').value)));if(t.estado==='pronta_simulacao')row.append(botao('Revalidar e simular',()=>autonomia(t.id,'simular','agente')));n.append(row);}
+  if(t.estado==='simulada_sem_execucao'&&['pausar','reativar'].includes(t.acao)){
+   const r=estado.conector.registros.find(x=>x.solicitacao===t.id);
+   if(r)n.append(node('p','Conector fictício: '+r.estado+' · '+r.tentativas+' tentativa(s) · nenhuma chamada externa'));
+   if(!r||['incerto','divergente'].includes(r.estado)){
+    const row=node('div');row.className='row';const select=node('select');const op=r?['confirmar','divergir','indisponivel']:['confirmar','rejeitar','timeout','divergir'];for(const x of op)select.append(new Option(x,x));
+    row.append(select,botao(r?'Simular releitura':'Testar conector fictício',()=>enviar('/api/conector',{id:crypto.randomUUID(),solicitacao:t.id,tipo:r?'reconciliar':'testar',cenario:select.value},estado.conector.versao)));n.append(row);
+   }
+  }return n;
  }):[node('p','Nenhuma operação registrada nesta conta.')]));
  const rs=estado.registros.filter(r=>r.empresa===e.empresa&&r.canal===e.canal).reverse();el('registros').replaceChildren(...(rs.length?rs.map(r=>{const n=node('article');n.className='card';n.append(node('h3',r.tipo+' · '+r.estado),node('p',r.motivo),node('pre',JSON.stringify(r.detalhes,null,2)));if(r.estado!=='arquivado'){const row=node('div');row.className='row';if(r.estado!=='revisado_sem_execucao')row.append(botao('Registrar revisão',()=>registro({tipo:'revisar',registro:r.id})));row.append(botao('Arquivar',()=>registro({tipo:'arquivar',registro:r.id})));n.append(row);}return n;}):[node('p','Nenhum rascunho ou pendência nesta conta.')]));
 }

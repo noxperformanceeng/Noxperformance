@@ -17,12 +17,12 @@ const FONTES = Object.freeze({
   produtosCustos: {tabela:'produtos',campos:'id,custo_referencia,custo_referencia_em',ordem:'id'},
   anuncios: { tabela:'anuncios', campos:'id,canal_id,anuncio_id,variacao_id,sku,titulo,produto_id,situacao,revisado_em,atualizado_em', ordem:'id' },
   produtos: { tabela:'produtos', campos:'id,codigo,descricao,situacao', ordem:'id' },
-  ml: { tabela:'ml_itens', campos:'canal_id,item_id,titulo,situacao,atualizado_em', ordem:'item_id' },
+  ml: { tabela:'ml_itens', campos:'canal_id,item_id,titulo,situacao,atualizado_em', ordem:'canal_id,item_id' },
   mlSemana: { tabela:'ml_anuncio_semana', campos:'canal_id,item_id,semana,preco,situacao,visitas,vendas_qtd,vendas_valor,ads_custo,ads_receita,atualizado_em', ordem:'canal_id,item_id,semana', data:'semana' },
   mlHistorico: {tabela:'ml_anuncio_semana',campos:'canal_id,item_id,semana,situacao,visitas,vendas_qtd,vendas_valor,ads_custo,ads_receita,atualizado_em',ordem:'canal_id,item_id,semana'},
   shopeeAdsHistorico: {tabela:'shopee_ads_dia',campos:'canal_id,dia,gasto,vendas,atualizado_em',ordem:'canal_id,dia'},
   full: { tabela:'ml_full_estoque', campos:'canal_id,item_id,variacao_id,preco,situacao,disponivel,estoque_anuncio,ativo,atualizado_em', ordem:'canal_id,item_id,variacao_id' },
-  shopee: { tabela:'shopee_item_dia', campos:'canal_id,item_id,dia,titulo,preco,situacao,visitas_total,vendas_total,atualizado_em', ordem:'dia,item_id', data:'dia' }
+  shopee: { tabela:'shopee_item_dia', campos:'canal_id,item_id,dia,titulo,preco,situacao,visitas_total,vendas_total,atualizado_em', ordem:'canal_id,dia,item_id', data:'dia' }
 });
 export function selecaoConhecida(tabela,campos){return Object.values(FONTES).some(f=>f.tabela===tabela&&f.campos===campos);}
 const diasAntes = (agora,dias)=>new Date(agora-dias*86400000).toISOString().slice(0,10);
