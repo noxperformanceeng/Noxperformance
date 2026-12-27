@@ -20,14 +20,14 @@
 <ul class="queue" id="eventos"></ul></section>
 <div class="grid"><section class="card"><h2>Contexto comercial</h2>
 <label for="anuncio">Anúncio de teste</label><select id="anuncio"></select><div id="contexto" class="facts"></div>
-<label for="modo">Modo</label><select id="modo"><option value="supervisionado">Supervisionado (simulado)</option><option value="simulador">Simulador</option><option value="observador">Observador</option></select></section>
+<label for="modo">Modo</label><select id="modo"><option value="observador">Observador (padrão)</option><option value="supervisionado">Supervisionado (simulado)</option><option value="simulador">Simulador</option></select></section>
 <section class="card"><h2>Nova decisão</h2><form id="form">
 <label for="tipo">Ação proposta</label><select id="tipo"></select><div id="entrada"><label for="valor" id="rotulo-valor">Novo valor</label><input id="valor" type="number" step="any"></div>
 <div id="contexto-excecao" role="status" aria-live="polite"></div>
 <div class="grid"><div><label for="analise-de">Análise de (opcional)</label><input type="date" id="analise-de"></div><div><label for="analise-ate">Até (opcional)</label><input type="date" id="analise-ate"></div></div><p id="comparabilidade"></p>
 <p><strong>Orientações revisadas para este contexto</strong></p><ul id="licoes"></ul><label for="motivo">Motivo da decisão</label><textarea id="motivo" rows="3" maxlength="1000" placeholder="O que motivou a alteração?" required></textarea>
-<button type="submit">Validar e registrar</button><div id="mensagem" role="status" aria-live="polite"></div></form></section></div>
-<section class="card"><div class="row between"><h2>Fila de decisões</h2><button id="exportar" class="secondary" type="button">Exportar histórico de teste</button></div>
+<button type="submit">Registrar intenção / analisar</button><div id="mensagem" role="status" aria-live="polite"></div></form></section></div>
+<section class="card"><h2>Observador — comparação independente</h2><p>O motor usa o contexto fictício, sem receber a escolha humana. Concordância não prova eficácia. Nenhuma ação é executada.</p><p id="obs-resumo" role="status">Carregando observações…</p><ul class="queue" id="observacoes"></ul></section><section class="card"><div class="row between"><h2>Fila de decisões</h2><button id="exportar" class="secondary" type="button">Exportar histórico de teste</button></div>
 <div class="row between"><span id="resumo" class="muted"></span></div>
 <label for="razao">Justificativa para rejeitar</label><input id="razao" maxlength="1000" placeholder="Ex.: prazo de produção confirmado"><div id="resultado-fila" role="status" aria-live="polite"></div>
 <ul id="fila" class="queue"></ul></section>

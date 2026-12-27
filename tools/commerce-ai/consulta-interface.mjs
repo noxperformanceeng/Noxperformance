@@ -1,3 +1,4 @@
+import {triagemLeitura} from './observador.mjs';
 import {consultar,consolidar} from './leitura.mjs';
 const el=id=>document.getElementById(id);
 const local=['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&['http:','https:'].includes(location.protocol);
@@ -18,7 +19,7 @@ async function chaveLocal(){
   if(url?.[1]!=='https://qijeqdfhwwruhoruvvgb.supabase.co'||!chave?.[1]?.startsWith('sb_publishable_'))throw Error('Configuração pública inesperada.');
   return chave[1];
 }
-function limpar(){controle?.abort();controle=null;geracao++;leitura=null;pagina=0;el('token').value='';el('resultado').hidden=true;el('linhas').replaceChildren();el('fontes').replaceChildren();el('indicadores').replaceChildren();el('conta').replaceChildren(new Option('Todas',''));el('busca').value='';el('filtro').value='';el('total').textContent='';el('buscar').disabled=!local;status('Consulta removida da memória da interface.');}
+function limpar(){controle?.abort();controle=null;geracao++;leitura=null;pagina=0;el('token').value='';el('resultado').hidden=true;el('linhas').replaceChildren();el('fontes').replaceChildren();el('indicadores').replaceChildren();el('triagem').replaceChildren();el('conta').replaceChildren(new Option('Todas',''));el('busca').value='';el('filtro').value='';el('total').textContent='';el('buscar').disabled=!local;status('Consulta removida da memória da interface.');}
 el('limpar').onclick=limpar;
 el('conectar').onsubmit=async e=>{
   e.preventDefault();if(!local)return;
@@ -31,6 +32,10 @@ function mostrar(){
   el('resultado').hidden=false;
   el('fontes').replaceChildren(...Object.entries(leitura.fontes).map(([k,f])=>node('span',k+' · '+f.situacao+' ('+fmt(f.linhas)+')','pill source')));
   const a=leitura.linhas;
+  el('triagem').replaceChildren(...triagemLeitura(leitura).map(g=>{
+    const d=node('div','');d.append(node('strong',g.conta+' · '+g.total+' linhas consultadas'),node('p','Cadastro: '+g.cadastro+' · Sincronização: '+g.sincronizacao+' · Métricas: '+g.metricas+' (podem sobrepor)'));
+    const ul=node('ul','');for(const p of g.prioridades)ul.append(node('li',p.acao+' · '+p.anuncio+(p.variacao?' / '+p.variacao:'')+' · '+(p.sku??'SKU indisponível')));d.append(ul);return d;
+  }));
   el('indicadores').replaceChildren(...[['Linhas anúncio/variação',a.length],['Contas encontradas',new Set(a.map(x=>x.canal)).size],['Linhas com pendências',a.filter(x=>x.pendencias.length).length],['Sem preço observado',a.filter(x=>x.preco===null).length]].map(([k,v])=>{const d=node('div','');d.append(node('small',k),node('div',fmt(v),'metric'));return d;}));
   el('conta').replaceChildren(new Option('Todas',''),...[...new Map(a.map(x=>[x.canal,x.conta]))].map(([k,v])=>new Option(v,k)));
   pagina=0;render();

@@ -119,3 +119,29 @@ alterações no Supabase nesta etapa.
 - O modo estático não registra memória. O painel separado de leitura real continua sem conexão com a memória e pode ser aberto pelo servidor Python descrito na etapa de leitura; não copie dados reais para este laboratório.
 
 Projeto de centralização (não aplicado): [MODELO-MEMORIA-SUPABASE.md](./MODELO-MEMORIA-SUPABASE.md).
+
+## Etapa 5 — Observador independente e captura de intenções
+
+A tela do laboratório abre no modo observador por padrão. Ao enviar uma intenção
+(inclusive manter, ou uma tentativa que não seria aprovada), o servidor local
+gera a recomendação com dados artificiais e regras versionadas **sem receber a
+intenção humana no motor**; só depois compara. Não cria proposta operacional
+no modo observador. Em modo supervisionado ou simulador, a mesma captura antecede
+a validação da proposta existente. O diário `observacoes` no SQLite é append-only,
+separado do diário das decisões, com ID idempotente e versão de memória conferida.
+A interface lista até 100 recentes (mostra as dez últimas); não captura o Caio real.
+
+A análise independente pode propor manter, investigar cadastro, atualização,
+calendário, conversão, ADS ou capacidade; sinaliza risco de estoque confirmado.
+Não define novos preços, verbas ou promoções. Férias, amostra insuficiente,
+métricas inválidas e ausência de custos impedem conclusões correspondentes.
+A concordância não é acerto; a divergência não é erro. Sem resultados reais não
+há prova de superioridade nem aprendizado automático de políticas.
+
+A consulta real separada agora resume prioridades por conta, com contagens de
+pendências cadastrais, sincronização e métricas, até cinco exemplos por conta.
+As contagens podem se sobrepor; a consulta não foi executada nesta etapa e não
+envia dados para o diário. O histórico curto atual não habilita recomendações
+financeiras. Nenhum endpoint novo é exposto fora do loopback.
+Veja [PLANO-CAPTURA-E-VALIDACAO.md](./PLANO-CAPTURA-E-VALIDACAO.md) para contrato
+da futura captura autenticada e critérios objetivos de avaliação (margem e risco).

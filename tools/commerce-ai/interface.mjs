@@ -1,20 +1,17 @@
-import {carregarMemoria,salvarMemoria} from './memoria-client.mjs';
+import {carregarMemoria,salvarMemoria,carregarObservacoes,observarIntencao} from './memoria-client.mjs';
 import {estadoVazio,recuperarLicoes,METRICAS} from './memoria.mjs';
 import { TIPOS, propor, decidir, arquivar } from './decisoes.mjs';
 import { EVENTOS, ROTULOS_ESCOPO, diaOperacional, registrarEvento, encerrarEvento, cancelarEvento, situacaoEvento, contextoOperacional, avaliarJanela } from './operacao.mjs';
 const el = id => document.getElementById(id);
 const moeda = v => Number(v).toLocaleString('pt-BR', { style:'currency',currency:'BRL' });
+import {cenarios} from './cenarios-observador.mjs';
 const hoje = Date.now();
-const base = { variacao:'', situacao:'ativo', prazo:2, estoque:3, estoqueFisico:5, preco:799, ads:12, promocao:null, vinculoValidado:true, produtoAtivo:true, custosValidados:true, custo:400, taxasPct:.2, atualizadoEm:new Date(hoje).toISOString(), ultimoReajusteEm:new Date(hoje-10*86400000).toISOString() };
-const anuncios = [
-  {...base, canal:'ML-DEMO-A', anuncio:'DEMO-001', sku:'DEMO-A', titulo:'Intake demonstrativo A'},
-  {...base, canal:'ML-DEMO-B', anuncio:'DEMO-002', sku:'DEMO-B', titulo:'Intake demonstrativo B', custosValidados:false, vinculoValidado:false},
-  {...base, canal:'SHOPEE-DEMO', anuncio:'DEMO-003', sku:'DEMO-C', titulo:'Kit demonstrativo C', situacao:'pausado', atualizadoEm:new Date(hoje-3*86400000).toISOString()}
-];
+const anuncios=cenarios(hoje);
 let fila = [], eventos = [], memoria=estadoVazio(), pronta=false, ocupada=false;
 const texto = (tag, valor, classe) => { const n = document.createElement(tag); n.textContent = valor; if(classe)n.className=classe; return n; };
 const mensagem = (id, resultado) => { const n = el(id); n.className = resultado.ok ? 'ok small' : 'error small'; n.textContent = resultado.ok ? 'Registro confirmado na memória local.' : resultado.erros.join(' '); };
 anuncios.forEach((a,i)=>{ const o=texto('option',a.canal+' · '+a.titulo); o.value=String(i);el('anuncio').append(o); });
+el('tipo').append(new Option('Manter sem alteração','manter'));
 Object.entries(TIPOS).forEach(([k,t])=>{const o=texto('option',t.rotulo);o.value=k;el('tipo').append(o);});
 function contexto() {
   const a=anuncios[Number(el('anuncio').value)];
@@ -31,7 +28,7 @@ function contextoExcecao(){
   if(j){const r=avaliarJanela(a,eventos,j.de,j.ate);n.className=r.comparavel?'ok':'error';n.textContent=r.comparavel?'Janela sem exceções registradas.':r.motivo;}
   else n.textContent='Informe uma janela se a decisão se basear em métricas históricas.';
 }
-function entrada() { const t=TIPOS[el('tipo').value];el('entrada').hidden=t.valor!==undefined;el('valor').required=t.valor===undefined;el('rotulo-valor').textContent=t.rotulo;el('valor').value=''; }
+function entrada() { const t=TIPOS[el('tipo').value]??{rotulo:'Manter',valor:'manter'};el('entrada').hidden=t.valor!==undefined;el('valor').required=t.valor===undefined;el('rotulo-valor').textContent=t.rotulo;el('valor').value=''; }
 function render() {
   renderAprendizado();
   el('resumo').textContent=fila.length+' decisões · '+fila.filter(d=>d.situacao==='aguardando_aprovacao').length+' aguardando aprovação';
@@ -60,7 +57,29 @@ async function persistir(comando,id){
   }finally{ocupada=false;}
 }
 async function alterar(id,r){if(!r.ok)return mensagem('resultado-fila',r);await persistir({tipo:'decisao',dado:r.decisao},'resultado-fila');}
-el('form').addEventListener('submit',async e=>{e.preventDefault();const r=propor({anuncio:anuncios[Number(el('anuncio').value)],tipo:el('tipo').value,valor:el('valor').value===''?null:Number(el('valor').value),motivo:el('motivo').value,modo:el('modo').value,fila,eventos,janelaAnalise:janelaAnalise()});if(!r.ok)return mensagem('mensagem',r);if(await persistir({tipo:'decisao',dado:r.decisao},'mensagem'))el('motivo').value='';});
+let observando=false;
+function exibirObservacoes(lista){
+  const rotulos={alinhada:'Alinhada — não prova acerto',divergente:'Divergente — investigar',evidencia_insuficiente:'Evidência insuficiente para comparar',nao_comparavel:'Não comparável'};
+  el('observacoes').replaceChildren(...lista.slice(0,10).map(o=>{
+    const li=texto('li','');li.append(texto('strong',o.identidade.canal+' · '+o.identidade.sku+' · '+rotulos[o.comparacao]),texto('p','Intenção fictícia: '+(TIPOS[o.tentativa.tipo]?.rotulo??o.tentativa.tipo)+' | '+o.tentativa.motivo),...o.analise.recomendacoes.map(r=>texto('p','Motor: '+r.titulo+' — '+r.motivo)),...o.analise.pendencias.map(x=>texto('p',x,'small muted')),texto('p','Sem execução ou resultado observado · '+new Date(o.em).toLocaleString('pt-BR'),'small muted'));return li;
+  }));
+  el('obs-resumo').textContent=lista.length+' observações recentes (até 100 recuperadas).';
+}
+async function atualizarObservacoes(){const r=await carregarObservacoes();if(r.ok)exibirObservacoes(r.estado);else el('obs-resumo').textContent=r.erros.join(' ');}
+el('form').addEventListener('submit',async e=>{
+  e.preventDefault();if(!pronta||ocupada||observando)return mensagem('mensagem',{ok:false,erros:['Memória indisponível ou ocupada.']});
+  observando=true;const a=anuncios[Number(el('anuncio').value)],tipo=el('tipo').value,modo=el('modo').value,valor=el('valor').value===''?null:Number(el('valor').value),motivo=el('motivo').value;
+  try{
+    const cap=await observarIntencao({id:crypto.randomUUID(),canal:a.canal,anuncio:a.anuncio,variacao:a.variacao,sku:a.sku,tipo,modo,valor,motivo,papel:el('papel').value},memoria.versao);
+    if(!cap.ok){mensagem('mensagem',cap);if(cap.conflito){const atual=await carregarMemoria();if(atual.ok)aplicarEstado(atual.estado);}return;}
+    await atualizarObservacoes();
+    if(modo==='observador'){el('mensagem').textContent='Intenção capturada. Nenhuma proposta operacional criada.';el('mensagem').className='ok';return;}
+    if(tipo==='manter'){el('mensagem').textContent='Intenção de manter registrada, sem alteração.';return;}
+    const r=propor({anuncio:a,tipo,valor,motivo,modo,fila,eventos,janelaAnalise:janelaAnalise()});
+    if(!r.ok)return mensagem('mensagem',r);
+    if(await persistir({tipo:'decisao',dado:r.decisao},'mensagem'))el('motivo').value='';
+  }finally{observando=false;}
+});
 el('anuncio').onchange=()=>{contexto();contextoExcecao();renderLicoes();};el('tipo').onchange=()=>{entrada();renderLicoes();};
 el('exportar').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({ambiente:'simulacao',...memoria},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='nox-decisoes-simuladas.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 for(const [k,v] of Object.entries(EVENTOS)){const o=texto('option',v);o.value=k;el('evento-tipo').append(o);}
@@ -111,5 +130,5 @@ el('revisao-form').onsubmit=async e=>{e.preventDefault();await persistir({tipo:'
 const periodo=p=>({de:el(p+'-de').value,ate:el(p+'-ate').value,valor:el(p+'-valor').valueAsNumber,amostra:el(p+'-amostra').valueAsNumber});
 el('resultado-form').onsubmit=async e=>{e.preventDefault();await persistir({tipo:'resultado',decisaoId:el('revisao-decisao').value,papel:el('papel').value,metrica:el('resultado-metrica').value,antes:periodo('antes'),depois:periodo('depois'),fonte:el('resultado-fonte').value,limitacoes:el('resultado-limitacoes').value},'resultado-msg');};
 const inicial=await carregarMemoria();
-if(inicial.ok){pronta=true;aplicarEstado(inicial.estado);el('memoria-status').textContent='Memória local conectada — registros sobrevivem ao reinício.';el('memoria-status').className='ok';}
+if(inicial.ok){pronta=true;aplicarEstado(inicial.estado);await atualizarObservacoes();el('memoria-status').textContent='Memória local conectada — registros sobrevivem ao reinício.';el('memoria-status').className='ok';}
 else{el('memoria-status').textContent=inicial.erros.join(' ');el('memoria-status').className='error';}
