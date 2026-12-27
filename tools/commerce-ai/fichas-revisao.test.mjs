@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {validarLote,novoLog,registrarRevisao,importarLog,statusRevisao} from './fichas-revisao.mjs';
+import {iniciarHomologacao} from './servidor-homologacao.mjs';
+const f={sku:'DEMO',versao:'a'.repeat(64),estado:'proposta_revisao',executavel:false,erp:{estado:'ativo_unico',produto:{unidade:'UN'}},pendencias:[],linhas:[{categoria:'componente',escopo:'base_candidata',erp:{estado:'ativo_unico',produto:{unidade:'UN'}},quantidade_candidata:{valor:'1'}},{categoria:'servico',erp:{estado:'sem_sku'}}]};
+const lote={schema:'nox-fichas-homologacao-v1',executavel:false,fontes:[],fichas:[f]};
+const cmd=(acao,linha)=>({id:randomUUID(),sku:f.sku,versao:f.versao,acao,linha,responsavel:'Engenharia fictícia',motivo:'Evidência revisada'});
+test('revisão exige todas as linhas, não aprova, exporta e reimporta',()=>{let l=novoLog();assert.throws(()=>registrarRevisao(lote,l,cmd('encaminhar_validacao',null)));l=registrarRevisao(lote,l,cmd('confirmar_evidencia',0));assert.throws(()=>registrarRevisao(lote,l,cmd('confirmar_evidencia',1)));l=registrarRevisao(lote,l,cmd('excluir_candidato',1));l=registrarRevisao(lote,l,cmd('encaminhar_validacao',null));assert.equal(statusRevisao(f,l),'encaminhada_sem_aprovacao');assert.equal(l.executavel,false);assert.deepEqual(importarLog(lote,l),l);});
+test('rejeita duplicatas, mudança de versão e promoção de estado',()=>{assert.throws(()=>validarLote({...lote,fichas:[f,f]}));assert.throws(()=>validarLote({...lote,executavel:true}));assert.throws(()=>registrarRevisao(lote,novoLog(),{...cmd('confirmar_evidencia',0),versao:'b'.repeat(64)}));assert.throws(()=>registrarRevisao(lote,novoLog(),cmd('aprovar',0)));});
+test('servidor GET fornece revisão sem endpoint de gravação',async()=>{const s=await iniciarHomologacao({porta:0});try{assert.equal((await fetch(s.url+'fichas-revisao.html')).status,200);assert.equal((await fetch(s.url+'fichas-revisao.mjs')).status,200);assert.equal((await fetch(s.url+'fichas-revisao.html',{method:'POST'})).status,405);}finally{await s.fechar();}});

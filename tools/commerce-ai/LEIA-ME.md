@@ -304,3 +304,6 @@ Veja [PLANO-CONTROLE-AUTONOMIA.md](./PLANO-CONTROLE-AUTONOMIA.md).
 ## Parametrização inteligente industrial
 `http://127.0.0.1:8766/parametrizacao.html` — histórico de 180 dias, ciclos conciliados por fornecedor/CNPJ, consumo físico e parâmetros candidatos para revisão. Consulte `PLANO-PARAMETRIZACAO-INDUSTRIAL.md`. Somente leitura.
 Triagem das planilhas legadas, opcional e local: `python analisar-planilhas-kits.py arquivo.xlsx` (requer openpyxl). A opção `--codigos` retorna candidatos para cruzamento autorizado, não associa componentes aos kits. Sem upload ou alteração do arquivo.
+
+## Fichas técnicas digitais
+`http://127.0.0.1:8766/fichas-revisao.html` abre lote privado de propostas JSON e exporta histórico de revisão local, sem gravação no ERP. Para gerar propostas a partir das duas planilhas, use `fichas-digitais.py` e snapshot cadastral autorizado. Veja `PLANO-FICHAS-DIGITAIS.md`. Planilhas originais, snapshot e lote real ficam privados e não são versionados no GitHub.
