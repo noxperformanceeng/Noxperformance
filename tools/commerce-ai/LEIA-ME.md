@@ -300,3 +300,7 @@ Veja [PLANO-CONTROLE-AUTONOMIA.md](./PLANO-CONTROLE-AUTONOMIA.md).
 
 ## PCP inteligente
 `http://127.0.0.1:8766/pcp.html` — simulador e consulta observadora dos últimos 56 dias completos, demanda bruta por CNPJ, estruturas, consumo registrado, saldo global, mínimo, lead time, compras e OP. Risco e prévia de pendência sem ação/recado real. Consulte `PLANO-PCP-INTELIGENTE.md` para limites e portões de homologação.
+
+## Parametrização inteligente industrial
+`http://127.0.0.1:8766/parametrizacao.html` — histórico de 180 dias, ciclos conciliados por fornecedor/CNPJ, consumo físico e parâmetros candidatos para revisão. Consulte `PLANO-PARAMETRIZACAO-INDUSTRIAL.md`. Somente leitura.
+Triagem das planilhas legadas, opcional e local: `python analisar-planilhas-kits.py arquivo.xlsx` (requer openpyxl). A opção `--codigos` retorna candidatos para cruzamento autorizado, não associa componentes aos kits. Sem upload ou alteração do arquivo.
