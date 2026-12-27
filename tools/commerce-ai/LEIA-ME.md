@@ -307,3 +307,6 @@ Triagem das planilhas legadas, opcional e local: `python analisar-planilhas-kits
 
 ## Fichas técnicas digitais
 `http://127.0.0.1:8766/fichas-revisao.html` abre lote privado de propostas JSON e exporta histórico de revisão local, sem gravação no ERP. Para gerar propostas a partir das duas planilhas, use `fichas-digitais.py` e snapshot cadastral autorizado. Veja `PLANO-FICHAS-DIGITAIS.md`. Planilhas originais, snapshot e lote real ficam privados e não são versionados no GitHub.
+
+## Validação inteligente das fichas
+`http://127.0.0.1:8766/validacao-fichas.html` — carregue o lote privado de fichas para cruzar evidências, identificar candidatos, filtrar pendências por equipe e exportar prévias agrupadas de recados. Nenhuma aprovação, gravação ou envio; consulte `PLANO-VALIDACAO-FICHAS.md`.
