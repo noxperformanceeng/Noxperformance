@@ -6,12 +6,11 @@ Os limites numéricos são exemplos de teste, não políticas comerciais aprovad
 
 ## Rodar localmente
 
-Na raiz do repositório: `python3 -m http.server 8000 --bind 127.0.0.1`.
-Abra `http://127.0.0.1:8000/tools/commerce-ai/`.
-Testes: `node --test tools/commerce-ai/decisoes.test.mjs`.
+Na raiz do repositório, com Node.js 24 ou superior: `node tools/commerce-ai/servidor-memoria.mjs`.
+Abra `http://127.0.0.1:8765/tools/commerce-ai/`.
+Testes: `node --test tools/commerce-ai/*.test.mjs`.
 
-A interface simula três anúncios/contas fictícios. O histórico fica em memória no navegador
-até recarregar a página e pode ser exportado como JSON. O seletor de papel não representa
+A interface simula três anúncios/contas fictícios. O histórico é persistido em SQLite local, fora do repositório, e pode ser exportado como JSON. O seletor de papel não representa
 autenticação. Não há acesso real concedido por ele.
 
 ## Núcleo proposto
@@ -104,7 +103,19 @@ manuais sem janela continuam possíveis. O painel mostra se uma janela cruza exc
 A análise não presume que as métricas de uma conta normal sejam completas ou corretas.
 
 O calendário é somente memória local e não está ligado ao painel de dados reais nem
-às contas reais. A próxima integração deve persistir eventos e trilha com autorização
+às contas reais. A próxima integração deve centralizar eventos e trilha com autorização
 do servidor, associar os escopos às chaves reais do ERP, exigir calendário confiável na
 validação antes de executar e avaliar a recuperação das métricas. Não há executor nem
 alterações no Supabase nesta etapa.
+
+
+## Memória operacional e aprendizado — laboratório persistente
+
+- O diário em SQLite (`~/.nox-commerce-ai/laboratorio.sqlite`) retém decisões, exceções, revisões e comparações após reiniciar. Cada registro é anexado; alteração ou exclusão por operações normais do diário é bloqueada. O arquivo local não é inviolável; faça backup sob controle da equipe.
+- A versão da memória impede sobrescrever alterações de outra janela. O servidor aceita somente demonstrações, no loopback; não é um serviço autenticado multiusuário.
+- Finalize a decisão por rejeição ou arquivamento sem execução. O diretor fictício registra uma orientação validada, corrigida ou descartada e justificativa. A revisão mais recente governa a recuperação, sem apagar anteriores.
+- O painel recupera até cinco orientações pelo mesmo canal + SKU + ação. Nenhuma orientação altera políticas ou habilita uma ação. Uma aprovação humana não prova eficácia.
+- Uma comparação **hipotética** pode ser registrada após arquivamento/revisão, com janelas de duração igual, amostras, fonte e limitações. Exceções bloqueiam comparabilidade. Não há execução real, validação causal, treinamento de modelo ou ingestão de dados comerciais neste laboratório.
+- O modo estático não registra memória. O painel separado de leitura real continua sem conexão com a memória e pode ser aberto pelo servidor Python descrito na etapa de leitura; não copie dados reais para este laboratório.
+
+Projeto de centralização (não aplicado): [MODELO-MEMORIA-SUPABASE.md](./MODELO-MEMORIA-SUPABASE.md).

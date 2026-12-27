@@ -1,0 +1,50 @@
+// Servidor isolado para homologação: somente loopback, SQLite local, nenhuma integração externa.
+import {createServer} from 'node:http';
+import {readFile,mkdir,chmod} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {join,dirname} from 'node:path';
+import {homedir} from 'node:os';
+import {abrirMemoria} from './banco-memoria.mjs';
+const raiz=dirname(fileURLToPath(import.meta.url));
+const arquivos=new Set(['index.html','interface.mjs','decisoes.mjs','operacao.mjs','memoria.mjs','memoria-client.mjs','consulta.html','consulta-interface.mjs','leitura.mjs']);
+const json=(res,codigo,obj)=>{res.writeHead(codigo,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(obj));};
+export async function iniciarServidor({porta=8765,caminho=join(homedir(),'.nox-commerce-ai','laboratorio.sqlite')}={}){
+  if(caminho!==':memory:'){await mkdir(dirname(caminho),{recursive:true,mode:0o700});}
+  const banco=abrirMemoria(caminho);if(caminho!==':memory:')await chmod(caminho,0o600);
+  let host,origem;
+  const server=createServer(async(req,res)=>{
+    try{
+      if(req.headers.host!==host)return json(res,403,{ok:false,erros:['Host local inválido.']});
+      const url=new URL(req.url,origem);
+      if(url.pathname==='/api/memoria'){
+        if(req.method==='GET')return json(res,200,{ok:true,estado:banco.ler()});
+        if(req.method!=='POST')return json(res,405,{ok:false,erros:['Método não permitido.']});
+        if(req.headers.origin!==origem||!/^application\/json(?:;|$)/i.test(req.headers['content-type']??''))return json(res,403,{ok:false,erros:['Somente a interface local pode registrar memória.']});
+        let tam=0;const chunks=[];
+        for await(const chunk of req){tam+=chunk.length;if(tam>100000){json(res,413,{ok:false,erros:['Registro muito grande.']});return;}chunks.push(chunk);}
+        let dado;try{dado=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return json(res,400,{ok:false,erros:['JSON inválido.']});}
+        const r=banco.registrar(dado.comando,dado.versao);
+        return json(res,r.ok?200:r.conflito?409:400,r);
+      }
+      if(req.method!=='GET')return json(res,405,{ok:false,erros:['Método não permitido.']});
+      if(url.pathname==='/'){res.writeHead(302,{Location:'/tools/commerce-ai/'});res.end();return;}
+      let nome=url.pathname==='/tools/commerce-ai/'?'index.html':url.pathname.replace(/^\/tools\/commerce-ai\//,'');
+      let path;
+      if(arquivos.has(nome))path=join(raiz,nome);
+      else if(url.pathname==='/assets/js/supabase.js')path=join(raiz,'../../assets/js/supabase.js'); // somente configuração pública já existente, nunca executada pelo laboratório
+      else return json(res,404,{ok:false,erros:['Arquivo não encontrado.']});
+      let body;try{body=await readFile(path);}catch{return json(res,404,{ok:false,erros:['Arquivo não encontrado.']});}
+      const html=nome.endsWith('.html');
+      const h={'Content-Type':html?'text/html; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
+      if(nome==='index.html')h['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+      res.writeHead(200,h);res.end(body);
+    }catch{return json(res,500,{ok:false,erros:['Falha da memória local; nenhum êxito confirmado.']});}
+  });
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(porta,'127.0.0.1',resolve);});
+  host='127.0.0.1:'+server.address().port;origem='http://'+host;
+  return {url:origem+'/tools/commerce-ai/',fechar:async()=>{await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));banco.fechar();}};
+}
+if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){
+  const s=await iniciarServidor();console.log('Laboratório da memória local: '+s.url);
+  for(const sig of ['SIGINT','SIGTERM'])process.once(sig,async()=>{await s.fechar();process.exit(0);});
+}
