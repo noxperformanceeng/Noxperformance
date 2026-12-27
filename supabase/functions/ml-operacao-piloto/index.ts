@@ -1,7 +1,7 @@
 // Operações manuais NOX 30 e 37: sem agentes, sem jobs e sem refresh de token.
 import { createClient } from 'npm:@supabase/supabase-js@2.89.0';
 import { chaveServidor, chavePublica } from '../_shared/chaves.ts';
-import { modeloConta, planoVariacao, pedidoVariacao } from './estoque-variacao.mjs';
+import { modeloConta, planoVariacao, pedidoVariacao, assinaturaEstoqueVariacoes, conferirVariacao } from './estoque-variacao.mjs';
 
 const CONTAS: Record<number,{seller:string,nome:string}> = {1:{seller:'94932308',nome:'NOX 30'},2:{seller:'392799893',nome:'NOX 37'}};
 const ORIGEM = 'https://erp.noxperfeng.com.br';
@@ -175,7 +175,7 @@ Deno.serve(async (req: Request) => {
     const estoque=!razaoEstoque, podeStatus=!razaoStatus;
     if(b.acao==='consultar') return resp({canal_id:CANAL,canal:nome,item:{...antes,detalhes_variacoes:antes.detalhes_variacoes.map((v:any)=>({...v,operacao:planos.find(p=>p.id===v.id)??{pode:false,motivo:razaoVariacao}}))},escrita,pode_alterar:podeStatus,pode_estoque:estoque,pode_estoque_variacao:!razaoVariacao,pode_prazo:!!unidade,alvo,agentes:false,motivos:{status:razaoStatus,estoque:razaoEstoque,variacao:razaoVariacao,prazo:razaoPrazo},aviso_vinculo:i.catalog_listing===true||!!i.user_product_id||(Array.isArray(i.item_relations)&&i.item_relations.length>0)});
     if(!escrita) return resp({erro:'Publicação e sincronização ainda está em somente leitura'},403);
-    if(b.confirmacao!=='CONFIRMAR' || b.ultima_alteracao!==i.last_updated) return resp({erro:'Anúncio mudou; consulte novamente'},409);
+    if(b.confirmacao!=='CONFIRMAR' || (b.acao==='alterar_estoque_variacao' && typeof b.status_anterior==='string' ? b.status_anterior!==i.status : b.ultima_alteracao!==i.last_updated)) return resp({erro:'Anúncio mudou; consulte novamente'},409);
     let payload:Record<string,unknown>, campo:string, pedido:unknown, verificar:(x:any)=>boolean, plano:any=null, variacao:any=null;
     if(b.acao==='alterar_status') {
       if(b.alvo!==alvo || !podeStatus) return resp({erro:razaoStatus||'Situação mudou; consulte novamente'},409);
@@ -204,7 +204,8 @@ Deno.serve(async (req: Request) => {
     // Registra primeiro a tentativa, incluindo conta e campo, sem armazenar credenciais.
     const {data:aud,error:ea}=await db.from('auditoria').insert({usuario_id:user.id,usuario_nome:usuario.nome,tela:'marketplaces',tabela:'ml_itens',acao:'alterou',registro:b.item_id,antes:{...antes,canal_id:CANAL},depois:{canal_id:CANAL,campo,pedido,resultado:'pendente'},campos:[campo]}).select('id').single();
     if(ea || !aud) return resp({erro:'Auditoria indisponível; nada enviado'},503);
-    let resultado='incerto', depois:unknown=null;
+    let resultado='incerto', depois:unknown=null, motivo:string|null=null, httpML:number|null=null;
+    let enviado=false;
     try {
       // Segunda leitura imediatamente antes da escrita. Não há compare-and-swap na API;
       // não reenviar e reconciliar mesmo em caso de timeout.
@@ -213,25 +214,36 @@ Deno.serve(async (req: Request) => {
       const recente=await ler();
       const vRecente=campo==='variations'?recente.variations?.find((v:any)=>String(v.id)===b.variacao_id):null;
       const planoRecente=vRecente&&!motivoEstoqueVariacao(recente)?await planoVariacao(recente,vRecente,await consultarModeloConta(),consultarStock):null;
-      if(assinatura(recente)!==assinatura(i) ||
+      if((campo==='variations'?assinaturaEstoqueVariacoes(recente)!==assinaturaEstoqueVariacoes(i):assinatura(recente)!==assinatura(i)) ||
         (campo==='status' && motivoStatus(recente,alvo)) ||
         (campo==='available_quantity' && (motivoEstoque(recente)||motivoConta)) ||
         (campo==='variations' && (motivoEstoqueVariacao(recente)||!planoRecente?.pode||planoRecente.chave!==plano.chave)) ||
         (campo==='MANUFACTURING_TIME' && (motivoPrazo(recente)||unidadeAtual!==unidade))) {
-        resultado='cancelado';depois=estado(recente);
+        resultado='cancelado';depois=estado(recente);motivo=campo==='variations'?(motivoEstoqueVariacao(recente)||planoRecente?.motivo||'O estoque, versão do depósito ou situação mudou antes do envio. Nenhuma alteração enviada.'):'Anúncio mudou antes do envio.';
       } else {
         const armazem=campo==='variations'&&plano.modo==='armazem';
         const destino=armazem?'https://api.mercadolibre.com/user-products/'+variacao.user_product_id+'/stock/type/seller_warehouse':api+b.item_id;
+        enviado=true;
         const r=await fetch(destino,{method:'PUT',headers:armazem?{...headers,'x-version':plano.versao}:headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(12000)});
+        httpML=r.status;
         const retorno=await r.json().catch(()=>null);
-        const atualizado=await ler(); depois=estado(atualizado);
-        const saldo=armazem?await consultarStock(variacao.user_product_id):null;
-        const localOk=!armazem||(!saldo?.erro&&!saldo?.ausente&&saldo?.locais?.length===1&&saldo.locais[0].type==='seller_warehouse'&&saldo.locais[0].store_id===plano.local.store_id&&saldo.locais[0].network_node_id===plano.local.network_node_id&&saldo.locais[0].quantity===b.quantidade);
         const alerta=Array.isArray(retorno?.warnings)&&retorno.warnings.length>0 || Array.isArray(retorno?.cause)&&retorno.cause.length>0;
-        resultado=r.ok && verificar(atualizado) && localOk && !alerta?(campo==='MANUFACTURING_TIME'?'verificado_inicialmente':'confirmado'):r.status>=400 && r.status<500 && !verificar(atualizado)?'recusado':'incerto';
+        if(campo==='variations'){
+          // O depósito e a publicação podem refletir a mudança em momentos diferentes.
+          // Somente GETs limitados; jamais reenvia o PUT.
+          const ver=await conferirVariacao({ler,consultarSaldo:armazem?()=>consultarStock(variacao.user_product_id):null,plano,quantidade:b.quantidade,verificar,aceito:r.ok&&!alerta,esperar:ms=>new Promise(resolve=>setTimeout(resolve,ms))});
+          depois=ver.item?estado(ver.item):null;
+          if(r.ok&&!alerta&&ver.confirmado){resultado='confirmado';}
+          else if(r.ok&&!alerta&&ver.localOk&&armazem){motivo='Estoque do depósito confirmado; publicação ainda sincronizando. Consulte novamente.';}
+          else if(r.status>=400&&r.status<500&&!ver.confirmado){resultado='recusado';motivo='Mercado Livre recusou a solicitação (HTTP '+r.status+'). Consulte novamente.';}
+          else {motivo=alerta?'Mercado Livre devolveu avisos; confira o saldo antes de repetir.':'Ainda não foi possível confirmar o saldo no Mercado Livre. Não repita sem consultar.';}
+        }else{
+          const atualizado=await ler(); depois=estado(atualizado);
+          resultado=r.ok && verificar(atualizado) && !alerta?(campo==='MANUFACTURING_TIME'?'verificado_inicialmente':'confirmado'):r.status>=400 && r.status<500 && !verificar(atualizado)?'recusado':'incerto';
+        }
       }
-    } catch { /* só nova consulta; nunca repetir PUT automaticamente */ }
-    const {error:ef}=await db.from('auditoria').update({depois:{canal_id:CANAL,campo,pedido,resultado,item:depois}}).eq('id',aud.id);
-    return resp({resultado,item:depois,registro:aud.id,avisos:ef?'Auditoria final não registrada; consulte novamente':campo==='MANUFACTURING_TIME'?'Confira novamente o prazo após processamento do ML.':null},['confirmado','verificado_inicialmente'].includes(resultado)&&!ef?200:409);
+    } catch { motivo=enviado?'Resposta não confirmada. Consulte o saldo antes de repetir.':'Não foi possível revalidar antes do envio; nenhuma alteração enviada.';if(!enviado)resultado='cancelado'; }
+    const {error:ef}=await db.from('auditoria').update({depois:{canal_id:CANAL,campo,pedido,resultado,item:depois,motivo,http_ml:httpML,enviado}}).eq('id',aud.id);
+    return resp({resultado,item:depois,registro:aud.id,motivo,http_ml:httpML,enviado,avisos:ef?'Auditoria final não registrada; consulte novamente':campo==='MANUFACTURING_TIME'?'Confira novamente o prazo após processamento do ML.':null},['confirmado','verificado_inicialmente'].includes(resultado)&&!ef?200:409);
   } catch { return resp({erro:'Não foi possível completar a operação. Consulte novamente antes de tentar alterar.'},503); }
 });
