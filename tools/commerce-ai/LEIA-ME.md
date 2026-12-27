@@ -1,0 +1,51 @@
+# NOX Commerce AI — etapa 1: laboratório de decisões
+
+Área isolada de desenvolvimento. Não usa as credenciais do ERP, Supabase, APIs externas,
+dados reais, menu oficial ou arquivos de produção. Nenhum executor está implementado.
+Os limites numéricos são exemplos de teste, não políticas comerciais aprovadas.
+
+## Rodar localmente
+
+Na raiz do repositório: `python3 -m http.server 8000 --bind 127.0.0.1`.
+Abra `http://127.0.0.1:8000/tools/commerce-ai/`.
+Testes: `node --test tools/commerce-ai/decisoes.test.mjs`.
+
+A interface simula três anúncios/contas fictícios. O histórico fica em memória no navegador
+até recarregar a página e pode ser exportado como JSON. O seletor de papel não representa
+autenticação. Não há acesso real concedido por ele.
+
+## Núcleo proposto
+
+- Uma decisão contém conta, anúncio, variação, tipo, antes, depois, justificativa,
+  origem, data, evidência, papel exigido e histórico.
+- Observador não cria decisões; simulador e supervisionado somente registram propostas.
+- Validação inicial bloqueia dados antigos, vínculos não validados, decisões conflitantes,
+  preço fora do intervalo configurado, orçamento inválido e ações financeiras sem custos.
+- Aprovação não é execução. O arquivamento libera a fila para um novo cenário.
+- O valor de margem usado pela simulação é ilustrativo, antes de ADS; em produção, integrar
+  a margem real por SKU e canal, valores de frete, subsídio, tributos e todas as despesas aplicáveis.
+
+## Próximas etapas (não implementadas)
+
+1. Confirmar permissões e campos realmente suportados por cada marketplace (incluindo
+   particularidades de logísticas, anúncios e variações). Consultar o banco em modo leitura,
+   comparar dados de origem e confirmar identidade conta/CNPJ. Diagnosticar discrepâncias
+   na coleta e no cálculo de visitas, sem converter dado desconhecido em zero.
+2. Criar migração de fila/histórico e políticas por conta e ação, seguindo as convenções de
+   módulos, RLS, funções de autorização, auditoria e tempo real do ERP. Reaproveitar a Central
+   de Aprovações e os avisos existentes; não substituir o histórico atual. Tratar o registro
+   de decisão como dado interno privado. Submeter o SQL à aprovação antes de aplicar.
+3. Integrar um snapshot de leitura e política versionada, com relógio do servidor, identidade
+   autenticada, expiração de aprovação, controle transacional de duplicidade, verificação de
+   mudança de estado desde a proposta, observabilidade e botão de bloqueio.
+4. Implementar adaptadores de escrita com lista explícita de ações, credenciais no servidor,
+   pré-validação remota, idempotência, tratamento de falhas parciais e confirmação por releitura.
+   Testar em ambiente e contas autorizados antes de liberar ações reais.
+5. Alimentar o agente com decisões humanas validadas e resultados posteriores, sem tratar
+   aprovação como comprovação de eficácia; comparar métricas e registrar fatores de confusão.
+   Definir limites com a equipe, não copiar os números do laboratório.
+6. Liberar autonomia por etapa e revogar acessos diretos somente após comprovar cobertura da
+   operação, com acesso administrativo de emergência.
+
+Não aplicar migrações, publicar na main, alterar permissões nem usar tokens de produção
+durante a homologação do laboratório. Os retornos de erro e trilhas exportadas são fictícios.

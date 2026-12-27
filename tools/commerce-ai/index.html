@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NOX · Gestão de anúncios — laboratório</title>
+<style>
+:root{font:15px/1.5 system-ui,sans-serif;color:#e9edf2;background:#10151c;color-scheme:dark;--card:#1a222c;--line:#333f4b;--muted:#a7b4c3;--accent:#65d9ab}
+*{box-sizing:border-box}body{margin:0}main{max-width:1080px;margin:auto;padding:28px}header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px;margin-bottom:20px}h1{font-size:26px;margin:0}h2{font-size:18px;margin:0 0 14px}p{margin:6px 0;color:var(--muted)}.warn{background:#30291a;border:1px solid #746039;color:#ffe1a2;border-radius:9px;padding:13px;margin:0 0 20px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:16px}label{display:block;margin-bottom:5px;font-weight:600}input,select,textarea,button{font:inherit;border:1px solid #47576a;border-radius:7px;padding:10px;background:#121923;color:#e9edf2}input,select,textarea{width:100%;margin-bottom:13px}button{cursor:pointer;background:#34654f;border-color:#4b8d6f;font-weight:650}button.secondary{background:#273443;border-color:#47576a}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button:disabled{opacity:.5;cursor:not-allowed}.status{border-radius:6px;padding:8px 10px;background:#122b20;color:var(--accent);font-size:13px}.muted{color:var(--muted)}.metric{font-size:24px;font-weight:700}.facts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.facts div{border-bottom:1px solid var(--line);padding-bottom:6px}.queue{list-style:none;padding:0;margin:0}.queue li{border-top:1px solid var(--line);padding:15px 0}.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.between{justify-content:space-between}.error{color:#ffb2aa}.ok{color:var(--accent)}.small{font-size:13px}.history{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:13px}.decision-text{overflow-wrap:anywhere}textarea{resize:vertical}footer{color:var(--muted);font-size:12px}@media(max-width:740px){main{padding:16px}.grid{grid-template-columns:1fr}}
+</style></head>
+<body><main>
+<header><div><h1>Gestão de anúncios</h1><p>NOX Commerce AI · Laboratório de decisões</p></div><span class="status">Sem conexão com produção</span></header>
+<div class="warn"><strong>Simulação isolada:</strong> anúncios, contas, custos e limites são fictícios. Nenhuma operação é enviada ao Supabase, Mercado Livre ou Shopee. O histórico fica apenas na memória desta sessão.</div>
+<div class="grid"><section class="card"><h2>Contexto comercial</h2>
+<label for="anuncio">Anúncio de teste</label><select id="anuncio"></select><div id="contexto" class="facts"></div>
+<label for="modo">Modo</label><select id="modo"><option value="supervisionado">Supervisionado (simulado)</option><option value="simulador">Simulador</option><option value="observador">Observador</option></select></section>
+<section class="card"><h2>Nova decisão</h2><form id="form">
+<label for="tipo">Ação proposta</label><select id="tipo"></select><div id="entrada"><label for="valor" id="rotulo-valor">Novo valor</label><input id="valor" type="number" step="any"></div>
+<label for="motivo">Motivo da decisão</label><textarea id="motivo" rows="3" maxlength="1000" placeholder="O que motivou a alteração?" required></textarea>
+<button type="submit">Validar e registrar</button><div id="mensagem" role="status" aria-live="polite"></div></form></section></div>
+<section class="card"><div class="row between"><h2>Fila de decisões</h2><button id="exportar" class="secondary" type="button">Exportar histórico de teste</button></div>
+<div class="row between"><span id="resumo" class="muted"></span><label class="small">Papel fictício <select id="papel"><option value="operador">Operador</option><option value="diretor">Diretor</option></select></label></div>
+<label for="razao">Justificativa para rejeitar</label><input id="razao" maxlength="1000" placeholder="Ex.: prazo de produção confirmado"><div id="resultado-fila" role="status" aria-live="polite"></div>
+<ul id="fila" class="queue"></ul></section>
+<footer>Aprovações são somente registros de simulação. Não há executor, chamadas externas, login real ou persistência de dados.</footer>
+</main><script type="module" src="./interface.mjs"></script></body></html>
