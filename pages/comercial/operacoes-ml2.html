@@ -37,10 +37,10 @@ function mostrarVariacoes(j){
  const dados=Array.isArray(i.detalhes_variacoes)?i.detalhes_variacoes:[];
  if(!dados.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=4;td.textContent='Variações ainda não disponíveis. Consulte novamente.';tr.append(td);tbody.append(tr);return;}
  for(const v of dados){
-   const tr=document.createElement('tr'),ident=document.createElement('td'),sub=document.createElement('small');ident.textContent=v.nome;sub.textContent=(v.sku?'SKU '+v.sku+' · ':'')+'ID '+v.id;ident.append(sub);tr.append(ident);
-   const antigo=document.createElement('td');antigo.textContent=v.quantidade??'—';tr.append(antigo);
-   const td=document.createElement('td'),input=document.createElement('input');input.type='number';input.min='0';input.max='9999';input.step='1';input.value=v.quantidade??'';input.setAttribute('aria-label','Novo estoque de '+v.nome+' · '+v.id);input.disabled=!j.pode_estoque_variacao;td.append(input);tr.append(td);
-   const acao=document.createElement('td'),btn=document.createElement('button');btn.className='btn acao';btn.textContent='Alterar';btn.disabled=!j.pode_estoque_variacao;btn.onclick=()=>alterar('variacao',v.id,input.valueAsNumber);acao.append(btn);tr.append(acao);tbody.append(tr);
+   const tr=document.createElement('tr'),ident=document.createElement('td'),sub=document.createElement('small');ident.textContent=v.nome;sub.textContent=(v.sku?'SKU '+v.sku+' · ':'')+'ID '+v.id;ident.append(sub);const detalhe=document.createElement('small');detalhe.textContent=v.operacao?.pode?(v.operacao.modo==='armazem'?'Depósito '+v.operacao.local.store_id+' · ':'')+(v.operacao.vinculado?'Estoque compartilhável com outras ofertas':'Estoque direto'):v.operacao?.motivo||'Consulte novamente.';ident.append(detalhe);tr.append(ident);
+   const antigo=document.createElement('td');antigo.textContent=v.operacao?.quantidade??v.quantidade??'—';tr.append(antigo);
+   const td=document.createElement('td'),input=document.createElement('input');input.type='number';input.min='0';input.max='9999';input.step='1';input.value=v.operacao?.quantidade??v.quantidade??'';input.setAttribute('aria-label','Novo estoque de '+v.nome+' · '+v.id);input.disabled=!v.operacao?.pode;td.append(input);tr.append(td);
+   const acao=document.createElement('td'),btn=document.createElement('button');btn.className='btn acao';btn.textContent='Alterar';btn.disabled=!v.operacao?.pode;btn.onclick=()=>alterar('variacao',v.id,input.valueAsNumber);acao.append(btn);tr.append(acao);tbody.append(tr);
  }
 }
 async function executar(body,canal=canalId){
@@ -79,9 +79,9 @@ async function alterar(tipo,variacaoId,quantidade){
  else if(tipo==='estoque'&&a.pode_estoque){const n=el('estoque').valueAsNumber;if(!Number.isInteger(n)||n<1||n>9999||n===i.quantidade){msg('Informe uma quantidade diferente entre 1 e 9999.');return;}b={acao:'alterar_estoque',quantidade:n,quantidade_anterior:i.quantidade};descricao='Alterar estoque de '+i.quantidade+' para '+n+' un. (confirme estoque físico disponível)';}
  else if(tipo==='variacao'&&a.pode_estoque_variacao){
  const v=i.detalhes_variacoes.find(x=>x.id===variacaoId),n=quantidade;
- if(!v||!Number.isInteger(n)||n<0||n>9999||n===v.quantidade){msg('Informe uma quantidade diferente entre 0 e 9999 para a variação.');return;}
+ if(!v?.operacao?.pode||!Number.isInteger(n)||n<0||n>9999||n===v.operacao?.quantidade){msg('Informe uma quantidade diferente entre 0 e 9999 para a variação.');return;}
  if(n===0&&!i.detalhes_variacoes.some(x=>x.id!==v.id&&x.quantidade>0)){msg('Para zerar todas as variações, pause o anúncio separadamente.');return;}
- b={acao:'alterar_estoque_variacao',variacao_id:v.id,quantidade:n,quantidade_anterior:v.quantidade};descricao='Alterar estoque da variação '+v.nome+' (ID '+v.id+') de '+v.quantidade+' para '+n+' un. (confirme a disponibilidade)';
+ b={acao:'alterar_estoque_variacao',variacao_id:v.id,quantidade:n,quantidade_anterior:v.operacao.quantidade,chave_estoque:v.operacao.chave,confirmar_vinculo:v.operacao.vinculado===true};descricao='Alterar estoque da variação '+v.nome+' (ID '+v.id+') de '+v.operacao.quantidade+' para '+n+' un. (confirme a disponibilidade)'+(v.operacao.modo==='armazem'?' · depósito '+v.operacao.local.store_id:'')+(v.operacao.vinculado?'\nATENÇÃO: o Mercado Livre pode sincronizar outras ofertas do mesmo User Product. Confirme esse impacto.':'');
  }
  else if(tipo==='prazo'&&a.pode_prazo){const n=el('prazo').valueAsNumber;if(!Number.isInteger(n)||n<0||n>45||n===i.prazo_dias){msg('Informe um prazo diferente entre 0 e 45 dias.');return;}b={acao:'alterar_prazo',dias:n,prazo_anterior:i.prazo_dias};descricao='Alterar prazo de '+i.prazo_dias+' para '+n+' dias'+(n===0?' (retirar prazo)':'');}else return;
  if(!confirm(descricao+'?\n'+nome()+' · '+i.id+'\n'+i.titulo+'\nEsta ação afeta o anúncio real.'+(a.aviso_vinculo?'\nConfira as demais publicações vinculadas separadamente.':'')))return;
