@@ -228,7 +228,7 @@ begin
   -- 10/2026: banco cobrou 4.613,77 (juros 1.429,10); estavam lançados 979,10
   if exists (select 1 from public.titulos_pagar where id = 1774 and valor = 979.10) and not exists (select 1 from public.titulos_pagar where origem_ref->>'complemento_de' = '1774') then
     insert into public.titulos_pagar (empresa_id, fornecedor_id, documento, descricao, categoria_financeira_id, valor, data_emissao, data_competencia, data_vencimento, data_programada, conta_bancaria_id, origem, origem_ref, projecao, situacao, valor_pago, saldo)
-    select empresa_id, fornecedor_id, documento, 'GIRO PRONAMPE - JUROS - COMPLEMENTO DA PARCELA 11 (LANÇADO 979,10; O BANCO COBROU 1.429,10)', categoria_financeira_id, 450.00, data_emissao, data_competencia,
+    select empresa_id, coalesce(fornecedor_id, (select fornecedor_id from public.titulos_pagar where id = 1913)), documento, 'GIRO PRONAMPE - JUROS - COMPLEMENTO DA PARCELA 11 (LANÇADO 979,10; O BANCO COBROU 1.429,10)', categoria_financeira_id, 450.00, coalesce(data_emissao, data_vencimento), data_competencia,
            data_vencimento, data_vencimento, 8, 'manual', jsonb_build_object('complemento_de', '1774'), false, 'aberto', 0, 450.00 from public.titulos_pagar where id = 1774 returning id into v_t;
     insert into public.pagamentos (titulo_id, data_pagamento, valor, conta_bancaria_id, observacoes) values (v_t, date '2026-10-13', 450.00, 8, 'Complemento dos juros da parcela 11, conferido com o extrato');
   end if;
