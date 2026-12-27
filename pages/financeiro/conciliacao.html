@@ -262,6 +262,7 @@ async function baixasSugeridas() {
     <div style="max-height:55vh;overflow:auto"><table class="lista-mini" style="width:100%"><thead><tr><th><input type="checkbox" id="bsTodos" title="Marcar todos"></th><th>Saiu em</th><th>Quem recebeu (banco)</th><th>Conta a pagar</th><th style="text-align:right">Valor</th></tr></thead>
       <tbody>${ls.map(linha).join('')}</tbody></table></div>
     <div class="acoes" style="margin-top:12px"><button class="btn" id="bsFechar">Fechar</button><button class="btn primario" id="bsOk"></button></div>`);
+  Object.assign(m.querySelector('.modal').style, { width: 'min(980px, 96vw)', maxWidth: '96vw' });
   const cx = [...m.querySelectorAll('[data-i]')], bt = m.querySelector('#bsOk');
   const marcadas = () => cx.filter(c => c.checked).map(c => ls[c.dataset.i]);
   const resumo = () => { const s = marcadas(); bt.disabled = !s.length; bt.textContent = `Dar baixa em ${s.length} · ${reais(s.reduce((t, x) => t + Number(x.valor), 0))}`; };
