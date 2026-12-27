@@ -6,7 +6,7 @@
 <title>Desenho técnico · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612270013">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612270226">
 <style>
   .des td { vertical-align: top; }
   .des .arq { display: inline-block; font-size: 11.5px; padding: 2px 7px; border-radius: 10px; margin: 1px 3px 1px 0; text-decoration: none; white-space: nowrap; }
@@ -21,7 +21,7 @@
 <body data-modulo="desenhos" data-titulo="Desenho técnico">
 <main id="conteudo">
   <div class="cab-tela"><div><h1>Desenho técnico</h1>
-    <p class="sub">Os desenhos que valem de cada peça (DXF e PDF de corte, PDF de dobra e montagem do conjunto). São estes que vão nas cotações e nos pedidos de compra. Ligado ao Google Drive, o que você salvar lá entra aqui sozinho.</p></div>
+    <p class="sub">Os desenhos que valem de cada peça (DXF e PDF de corte, PDF de dobra, montagem do conjunto e desenhos de usinagem). São estes que vão nas cotações e nos pedidos de compra. Ligado ao Google Drive, o que você salvar lá entra aqui sozinho.</p></div>
     <div style="display:flex;gap:8px;align-items:flex-start"><button class="btn" type="button" id="btnPasta" hidden title="Escolha a pasta dos desenhos no computador (ex.: Google Drive › DEFLETORES POR CARRO): o sistema acha cada peça pelo código no nome do arquivo e sobe só o que mudou">⟳ Subir pasta manualmente</button></div>
   </div>
   <div class="cartao" id="drive" style="padding:10px 14px;margin-bottom:10px"></div>
@@ -32,10 +32,10 @@
   <div class="cartao" style="padding:0;overflow:auto"><table class="des"><thead><tr><th>Código</th><th>Peça</th><th>Desenhos que valem</th><th>Revisão</th></tr></thead><tbody id="lista"><tr><td colspan="4" class="vazio">Carregando…</td></tr></tbody></table></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612270013"></script>
-<script src="../../assets/js/ui.js?v=202612270013"></script>
-<script src="../../assets/js/auth.js?v=202612270013"></script>
-<script src="../../assets/js/layout.js?v=202612270013"></script>
+<script src="../../assets/js/supabase.js?v=202612270226"></script>
+<script src="../../assets/js/ui.js?v=202612270226"></script>
+<script src="../../assets/js/auth.js?v=202612270226"></script>
+<script src="../../assets/js/layout.js?v=202612270226"></script>
 <script>
 /* =====================================================================
    Desenho técnico
@@ -52,18 +52,18 @@ const FIN = [['corte_dxf', 'DXF corte'], ['corte_pdf', 'PDF corte'], ['dobra_pdf
 const podeEditar = () => CTX.pode('produtos', 'editar');
 const diaBR = v => v ? String(v).slice(0, 10).split('-').reverse().join('/') : '';
 const normal = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
-const ehPeca = p => /^2\d{6}$/.test(p.codigo || ''), ehConj = p => /^DF-/i.test(p.codigo || '');
+const ehPeca = p => /^2\d{6}$/.test(p.codigo || ''), ehConj = p => /^DF-/i.test(p.codigo || ''), ehUsin = p => /^NX\d{1,3}(\/\d{1,3})?$/i.test(p.codigo || '');
 
 async function carregar() {
   try {
     const [pr, ar, es, dv, da] = await Promise.all([
-      buscarTodos(() => db.from('produtos').select('id, codigo, descricao, situacao').or('codigo.like.2%,codigo.ilike.DF-%').order('codigo')),
+      buscarTodos(() => db.from('produtos').select('id, codigo, descricao, situacao').or('codigo.like.2%,codigo.ilike.DF-%,codigo.ilike.NX%').order('codigo')),
       buscarTodos(() => db.from('produto_arquivos').select('id, produto_id, nome, caminho, finalidade, revisao_data, criado_em, obsoleto, tamanho').eq('tipo', 'desenho').order('id')),
       buscarTodos(() => db.from('produto_estrutura').select('produto_id, componente_id').eq('ativo', true)),
       db.from('desenhos_drive').select('*').eq('id', 1).maybeSingle(),
       buscarTodos(() => db.from('desenhos_drive_arquivos').select('drive_id, nome, pasta, situacao, mensagem, recebido_em, codigo').in('situacao', ['sem_codigo', 'erro']).order('nome')),
     ]);
-    PRODS = pr.filter(p => ehPeca(p) || ehConj(p)); ARQS = ar; ESTR = es; DRV = dv.data || null; DRVARQ = da || [];
+    PRODS = pr.filter(p => ehPeca(p) || ehConj(p) || ehUsin(p)); ARQS = ar; ESTR = es; DRV = dv.data || null; DRVARQ = da || [];
   } catch (e) { $('#lista').innerHTML = `<tr><td colspan="4" class="vazio">Não carregou: ${esc(e.message || e)}</td></tr>`; return; }
   desenhar();
 }
@@ -124,7 +124,7 @@ function editarPastas() {
 function desenhar() {
   desenharDrive();
   if (ABA === 'drive') return desenharNaoReconhecidos();
-  const abas = [['pecas', 'Peças (200.xxxx)', ehPeca], ['conj', 'Conjuntos (DF)', ehConj], ['sem', 'Peças sem DXF ou PDF de corte', p => ehPeca(p) && p.situacao === 'ativo' && (() => { const v = vigentes(p.id); return !v.corte_dxf || !v.corte_pdf; })()],
+  const abas = [['pecas', 'Peças (200.xxxx)', ehPeca], ['conj', 'Conjuntos (DF)', ehConj], ['usin', 'Usinagem (NX)', ehUsin], ['sem', 'Peças sem DXF ou PDF de corte', p => ehPeca(p) && p.situacao === 'ativo' && (() => { const v = vigentes(p.id); return !v.corte_dxf || !v.corte_pdf; })()],
     ['recentes', 'Atualizados nos últimos 7 dias', p => ARQS.some(a => a.produto_id === p.id && !a.obsoleto && Date.now() - Date.parse(a.criado_em) < 7 * 864e5)]];
   $('#abas').innerHTML = abasHtml(abas);
   const termos = normal($('#fBusca').value).split(/\s+/).filter(Boolean);
@@ -134,7 +134,8 @@ function desenhar() {
   $('#lista').innerHTML = lista.length ? lista.slice(0, 600).map(p => {
     const v = vigentes(p.id), datas = Object.values(v).flat().map(a => a.revisao_data || String(a.criado_em).slice(0, 10)).sort(), ult = datas[datas.length - 1];
     const novo = Object.values(v).flat().some(a => Date.now() - Date.parse(a.criado_em) < 7 * 864e5);
-    const chips = FIN.filter(([k]) => ehConj(p) ? k === 'montagem' : k !== 'montagem' || v.montagem).map(([k, n]) => {
+    const chips = FIN.filter(([k]) => ehConj(p) ? k === 'montagem' : ehUsin(p) ? k === 'corte_pdf' || v[k] : k !== 'montagem' || v.montagem).map(([k, n]) => {
+      if (ehUsin(p) && k === 'corte_pdf') n = 'PDF usinagem';
       const as = k === 'montagem' ? (v.montagem || []) : (v[k] ? [v[k]] : []);
       if (!as.length) return k === 'dobra_dxf' ? '' : `<span class="arq falta">— ${n}</span>`;
       return as.map(a => `<a class="arq ok" data-abrir="${a.id}" title="${esc(a.nome)}">✓ ${n}</a>`).join('');
@@ -151,7 +152,7 @@ function abasHtml(abas) {
     + (DRVARQ.length ? `<button type="button" class="aba${ABA === 'drive' ? ' ativa' : ''}" data-aba="drive">Não reconhecidos no Drive<span class="n">${DRVARQ.length}</span></button>` : '');
 }
 function desenharNaoReconhecidos() {
-  const abas = [['pecas', 'Peças (200.xxxx)', ehPeca], ['conj', 'Conjuntos (DF)', ehConj]];
+  const abas = [['pecas', 'Peças (200.xxxx)', ehPeca], ['conj', 'Conjuntos (DF)', ehConj], ['usin', 'Usinagem (NX)', ehUsin]];
   $('#abas').innerHTML = abasHtml(abas);
   const termos = normal($('#fBusca').value).split(/\s+/).filter(Boolean);
   const l = DRVARQ.filter(a => termos.every(t => normal(a.nome + ' ' + a.pasta).includes(t)));
@@ -174,6 +175,7 @@ function codigoDoArquivo(nome) {
   let m = n.match(/^(\d)(\d{2})\.(\d{4})(?!\d)/); if (m) return m[1] + m[2] + m[3];
   m = n.match(/^(\d{7})(?!\d)/); if (m) return m[1];
   m = n.match(/^(DF-\d{3}(?:\.\d+)?)(?!\d)/); if (m) return m[1];
+  m = n.match(/^(NX\d{1,3})(?:_(\d{1,3}))?(?![\d])/); if (m) return m[2] ? `${m[1]}/${m[2]}` : m[1];   // usinagem: "NX39=…", "NX7_8=…" → NX7/8
   return null;
 }
 // mesma regra da ligação com o Drive: pastas de histórico/referência e moldes de conferência não sobem
