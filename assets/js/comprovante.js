@@ -48,10 +48,10 @@ function datasNoTexto(texto, anoPadrao) {
   const t = _norm(texto), achadas = new Set(), add = (d, m, a) => { d = +d; m = +m; if (a && d >= 1 && d <= 31 && m >= 1 && m <= 12) achadas.add(`${_ano(a)}-${_2(m)}-${_2(d)}`); };
   for (const x of t.matchAll(/(?<!\d)(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{4}|\d{2})(?!\d)/g)) add(x[1], x[2], x[3]);
   for (const x of t.matchAll(/(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/g)) add(x[3], x[2], x[1]);
-  // OCR às vezes troca O por zero no mês ("0UT", "N0V", "AG0") e letras por números no dia ("OS nov." = 05, "O5/nov", "003 nov.")
+  // OCR às vezes troca O por zero no mês ("0UT", "N0V", "AG0") e letras por números no dia ("OS nov." = 05, "O5/nov", "003 nov.", "l6/nov" = 16, "Ol/dez" = 01)
   const tm = t.replace(/(?<=\d[\s\/.\-]*(?:DE\s+)?)([A-Z0]{3})(?=[A-Z]*\.?\s*(?:DE\s+)?[\/.\-, ]?\s*\d{2})/g, w => w.replace(/0/g, 'O'))
-    .replace(new RegExp('(?<![A-Z0-9])([0-9OSI]{1,3})(?=\\s*(?:DE\\s+)?[\\/.\\- ]?\\s*(?:' + _MES_RE + ')[A-Z]*\\b)', 'g'),
-      w => /\d|^O/.test(w) ? w.replace(/O/g, '0').replace(/S/g, '5').replace(/I/g, '1').replace(/^0(?=\d\d$)/, '') : w);
+    .replace(new RegExp('(?<![A-Z0-9])([0-9OSIL]{1,3})(?=\\s*(?:DE\\s+)?[\\/.\\- ]?\\s*(?:' + _MES_RE + ')[A-Z]*\\b)', 'g'),
+      w => /\d|^O/.test(w) ? w.replace(/O/g, '0').replace(/S/g, '5').replace(/[IL]/g, '1').replace(/^0(?=\d\d$)/, '') : w);
   // com o mês escrito; sem ano (extrato: "03/nov") usa o ano do pagamento
   for (const x of tm.matchAll(new RegExp('(?<!\\d)(\\d{1,2})\\s*(?:DE\\s+)?[\\/.\\- ]?\\s*(' + _MES_RE + ')[A-Z]*\\.?(?:\\s*(?:DE\\s+)?[\\/.\\-, ]?\\s*(\\d{4}|\\d{2})(?![\\d:]))?', 'g')))
     add(x[1], _MESES[x[2]], x[3] || anoPadrao);
