@@ -44,3 +44,26 @@ export function pedidoVariacao(i,v,p,n) {
   if(!esperado.some(x=>x.quantidade>0))return null;
   return {esperado,body:p.modo==='armazem'?{locations:[{...p.local,quantity:n}]}:{variations:i.variations.map(x=>x.id===v.id?{id:x.id,available_quantity:n}:{id:x.id})}};
 }
+
+// Só campos que influenciam a segurança da alteração de estoque.
+// Não cancela por atualização de descrição, preço, relógio ou metadados voláteis.
+export function assinaturaEstoqueVariacoes(i) {
+  return JSON.stringify([i.id,String(i.seller_id),i.status,
+    [...(i.sub_status??[])].sort(),i.shipping?.logistic_type,i.inventory_id??null,
+    i.catalog_listing,i.user_product_id??null,i.stock_locations??null,
+    [...(i.variations??[])].map(v=>[String(v.id),v.available_quantity,v.user_product_id??null,v.inventory_id??null]).sort((a,b)=>a[0].localeCompare(b[0]))]);
+}
+export async function conferirVariacao({ler,consultarSaldo,plano,quantidade,verificar,aceito,esperar}) {
+  let item=null,localOk=false,confirmado=false;
+  for(const atraso of (aceito?[0,750,1500,3000,5000]:[0])){
+    if(atraso)await esperar(atraso);
+    const [r,s]=await Promise.allSettled([ler(),consultarSaldo?consultarSaldo():Promise.resolve(null)]);
+    item=r.status==='fulfilled'?r.value:null;
+    const saldo=s.status==='fulfilled'?s.value:null;
+    const l=saldo?.locais?.[0];
+    localOk=!consultarSaldo||(!saldo?.erro&&!saldo?.ausente&&saldo?.locais?.length===1&&l.type==='seller_warehouse'&&l.store_id===plano.local.store_id&&l.network_node_id===plano.local.network_node_id&&l.quantity===quantidade);
+    confirmado=!!item&&verificar(item)&&localOk;
+    if(confirmado)break;
+  }
+  return {item,localOk,confirmado};
+}
