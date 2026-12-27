@@ -696,6 +696,8 @@ body.embutido:not([data-emp="0"]) .empresa-chips .ec-info { color: var(--emp-cor
 .alerta-recados { background: #2f4fb0; color: #fff; animation: none; font-size: 14.5px; padding: 9px 16px; }
 .alerta-recados .sino { animation: none; font-size: 20px; }
 .alerta-recados .btn { color: #2f4fb0; }
+.alerta-recados .fechar-faixa { background: none; border: 0; color: #fff; font-size: 24px; line-height: 1; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
+.alerta-recados .fechar-faixa:hover { background: rgba(255,255,255,.2); }
 .alerta-recados.novo { animation: alerta-recados 1.4s ease-in-out infinite; }
 .alerta-recados.novo .sino { animation: pisca-alerta 1s ease-in-out infinite; }
 @keyframes alerta-recados { 0%, 100% { background: #2f4fb0; } 50% { background: #4466d6; } }

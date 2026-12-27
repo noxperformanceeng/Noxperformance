@@ -7,7 +7,7 @@
    ===================================================================== */
 // versão das telas (carimbada por tools/versao.py): vai no endereço de cada tela aberta nas abas,
 // para o navegador não mostrar uma cópia antiga da tela depois de uma atualização
-const VERSAO_TELAS = '202612231702';
+const VERSAO_TELAS = '202612270013';
 const urlTela = c => RAIZ + c + (c.includes('?') ? '&' : '?') + 'v=' + VERSAO_TELAS;
 // Menu por ÁREA (nov/2026): cada área tem uma página de cartões (pages/area.html?a=<slug>) com as telas dela.
 // "sub" separa partes dentro da área; arquivo null = tela ainda não feita ("em breve", só o administrador vê).
@@ -751,8 +751,14 @@ function alertaPerguntasML(comSom) {
 /* ---------- Recados para mim (faixa azul) ----------
    Recados da tabela recados ainda não concluídos. As ordens de compra aprovadas (recado automático para o
    almoxarifado) aparecem destacadas. Pisca e toca enquanto houver recado que a pessoa ainda não viu. */
+// Só o Paulo pode fechar a faixa (pedido dele, 27/12/2026); para os demais ela fica até o recado ser concluído.
+// Fechada, volta quando chega recado ou resposta que ainda não estava nela. O número no menu continua.
+const FECHA_FAIXA_RECADOS = ['f4b027eb-fd32-4007-900d-701c92a3ecd1'];
 function alertaRecados(ctx) {
   const eu = ctx.usuario?.id; if (!eu) return;
+  const podeFechar = FECHA_FAIXA_RECADOS.includes(eu), chaveFech = 'nox_faixa_recados_' + eu;
+  let fechados = new Set(); if (podeFechar) try { fechados = new Set(JSON.parse(localStorage.getItem(chaveFech) || '[]')); } catch {}
+  const marca = r => r.nova_msg_para ? 'm' + r.id + (r.ultima_msg_em || '') : String(r.id);
   const vistos = new Set(); let primeira = true;
   const faixa = document.createElement('div'); faixa.id = 'alertaRecados'; faixa.className = 'alerta-perg alerta-recados'; faixa.hidden = true;
   faixasTopo().appendChild(faixa);
@@ -761,7 +767,7 @@ function alertaRecados(ctx) {
     nt.onclick = () => { window.focus(); faixa.querySelector('a.btn')?.click(); nt.close(); }; } } catch {} };
   async function conferir() {
     const [{ data, error }, { data: resp }] = await Promise.all([
-      db.from('recados').select('id, texto, link, visto_em, criado_em, nova_msg_para').eq('para_id', eu).is('feito_em', null).order('criado_em', { ascending: false }),
+      db.from('recados').select('id, texto, link, visto_em, criado_em, nova_msg_para, ultima_msg_em').eq('para_id', eu).is('feito_em', null).order('criado_em', { ascending: false }),
       db.from('recados').select('id, texto, ultima_msg_em').eq('de_id', eu).eq('nova_msg_de', true)]);   // resposta nova nos que eu mandei
     if (error) return;
     const nr = (resp || []).length, novaMsg = (data || []).filter(r => r.nova_msg_para).length + nr;
@@ -772,12 +778,18 @@ function alertaRecados(ctx) {
       if (n) a.insertAdjacentHTML('beforeend', `<span class="cont-perg n-aprov${naoVistos || novaMsg ? ' pisca' : ''}" title="${n} recado(s) para você${novaMsg ? ' · ' + novaMsg + ' com resposta nova' : ''}">${n}</span>`);
     });
     if (!n) { faixa.hidden = true; medirFaixas(); primeira = false; return; }
+    if (podeFechar && ls.every(r => fechados.has(marca(r)))) { faixa.hidden = true; medirFaixas(); primeira = false; return; }
     const outros = n - oc - nr;
     const oQue = [oc ? `${oc} ordem${oc > 1 ? 'ns' : ''} de compra para receber` : '', outros ? `${outros} recado${outros > 1 ? 's' : ''} para você` : '',
       nr ? `${nr} resposta${nr > 1 ? 's' : ''} nova${nr > 1 ? 's' : ''} em recados que você mandou` : ''].filter(Boolean).join(' · ');
     faixa.innerHTML = `<span class="sino">${oc ? '📦' : '✉'}</span><b>${oQue}</b>
       <span class="ult">${naoVistos - nr > 0 ? `${naoVistos - nr} ainda não ${naoVistos - nr > 1 ? 'vistos' : 'visto'} · ` : ''}${novaMsg ? `💬 ${novaMsg} com resposta nova · ` : ''}${esc(String(ls[0].texto).slice(0, 110))}</span>
-      <a class="btn" href="${RAIZ}pages/recados.html">Ver recados</a>`;
+      <a class="btn" href="${RAIZ}pages/recados.html">Ver recados</a>${podeFechar ? '<button type="button" class="fechar-faixa" title="Fechar (volta quando chegar recado ou resposta nova)" aria-label="Fechar a faixa de recados">×</button>' : ''}`;
+    if (podeFechar) faixa.querySelector('.fechar-faixa').onclick = () => {
+      fechados = new Set(ls.flatMap(r => [String(r.id), marca(r)]));
+      try { localStorage.setItem(chaveFech, JSON.stringify([...fechados])); } catch {}
+      faixa.hidden = true; medirFaixas();
+    };
     faixa.classList.toggle('novo', naoVistos > 0 || novaMsg > 0);
     faixa.hidden = false; medirFaixas();
     if (novos.length && !primeira) { notificar(novos[0], n); SOM.tocar([[660, 0], [880, .18]], 'sine', .22, .2); }
