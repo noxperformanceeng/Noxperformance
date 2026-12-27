@@ -256,3 +256,16 @@ invalida orientação anterior, de modo que uma resposta não encerra tarefas
 nem libera ações. Propostas financeiras voltam aos especialistas, e dados
 faltantes não são tratados como aprovação. Nenhuma notificação real.
 Veja [PLANO-DIRETOR-EXECUTIVO.md](./PLANO-DIRETOR-EXECUTIVO.md).
+
+## Etapa 11 — ambiente de homologação observadora
+
+Inicie `node tools/commerce-ai/servidor-homologacao.mjs` e abra
+`http://127.0.0.1:8766/`. Servidor separado, exclusivamente GET, sem acesso
+à memória fictícia nem à escrita em produção. A página usa sessão autorizada
+temporária do ERP e chave publishable, exige escopo exato dos três canais,
+consulta especialidades em modo observador, mostra cobertura e bloqueios e
+permite avaliar achados de forma independente na memória da aba. Não há
+login ou coleta recorrente automática nem persistência de dados e avaliações
+reais. A leitura SQL de amostra real foi testada; o fluxo REST foi testado
+com mocks e requer sessão real na homologação. Veja
+[PLANO-HOMOLOGACAO-OBSERVADORA.md](./PLANO-HOMOLOGACAO-OBSERVADORA.md).

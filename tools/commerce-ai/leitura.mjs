@@ -24,6 +24,7 @@ const FONTES = Object.freeze({
   full: { tabela:'ml_full_estoque', campos:'canal_id,item_id,variacao_id,preco,situacao,disponivel,estoque_anuncio,ativo,atualizado_em', ordem:'canal_id,item_id,variacao_id' },
   shopee: { tabela:'shopee_item_dia', campos:'canal_id,item_id,dia,titulo,preco,situacao,visitas_total,vendas_total,atualizado_em', ordem:'dia,item_id', data:'dia' }
 });
+export function selecaoConhecida(tabela,campos){return Object.values(FONTES).some(f=>f.tabela===tabela&&f.campos===campos);}
 const diasAntes = (agora,dias)=>new Date(agora-dias*86400000).toISOString().slice(0,10);
 const num = x => x===null||x===undefined||x===''||!Number.isFinite(Number(x))?null:Number(x);
 const id = x => String(x??'');
@@ -56,12 +57,12 @@ function validarToken(token, agora) {
     const partes=token.split('.');
     if(partes.length!==3)throw Error();
     const payload=JSON.parse(atob(partes[1].replace(/-/g,'+').replace(/_/g,'/')));
-    if(payload.role!=='authenticated'||payload.iss!==PROJETO+'/auth/v1'||!Number.isFinite(payload.exp)||payload.exp*1000<=agora)throw Error();
+    if(payload.role!=='authenticated'||payload.is_anonymous===true||payload.iss!==PROJETO+'/auth/v1'||!Number.isFinite(payload.exp)||payload.exp*1000<=agora)throw Error();
   } catch { throw new Error('Use apenas um token de sessão vigente do usuário autenticado deste ERP; nunca uma chave de serviço.'); }
 }
 // O JWT é validado de verdade pelo Supabase. O teste local só impede configuração indevida.
 // fetchFn existe para testes: nenhum endpoint pode ser fornecido pelo usuário.
-export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=fetch, tamanhoPagina=500, maxPaginas=24, sinal, historicoComercial=false,diagnosticoCustos=false,produtoIndustrial=null,auditoriaERP=false}) {
+export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=fetch, tamanhoPagina=500, maxPaginas=24, sinal, historicoComercial=false,diagnosticoCustos=false,produtoIndustrial=null,auditoriaERP=false,contasPermitidas=null}) {
   validarToken(token,agora);
   if(typeof chavePublica!=='string'||!chavePublica.startsWith('sb_publishable_')) throw new Error('Chave pública do projeto inválida.');
   if(!Number.isInteger(tamanhoPagina)||tamanhoPagina<1||tamanhoPagina>500||!Number.isInteger(maxPaginas)||maxPaginas<1||maxPaginas>24)throw Error('Limite de paginação inválido.');
@@ -89,9 +90,11 @@ export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=
       dados[nome]=[];fontes[nome]={situacao:'incompleta',linhas:linhas.length};
     }catch(e){if(sinal?.aborted)throw Error("Consulta cancelada.");dados[nome]=[];fontes[nome]={situacao:'indisponivel',linhas:0,erro:/^HTTP \d+$/.test(e.message)?e.message:'Falha de leitura'};}
   }
-  await ler('canais');
+  if(contasPermitidas!==null&&(!Array.isArray(contasPermitidas)||contasPermitidas.length!==3||new Set(contasPermitidas.map(id)).size!==3||contasPermitidas.some(x=>!/^\d+$/.test(id(x)))))throw Error('Escopo de contas inválido.');
+  await ler('canais',contasPermitidas?{id:'in.('+contasPermitidas.map(id).join(',')+')'}:{});
   // A identidade da conta vem do canal existente no ERP, nunca de nomes inferidos.
   const canais=(dados.canais??[]).filter(c=>['mercado_livre','shopee'].includes(c.plataforma)&&/^\d+$/.test(id(c.id)));
+  if(contasPermitidas&&(fontes.canais.situacao!=='lida'||dados.canais.length!==3||canais.length!==3||new Set(canais.map(c=>id(c.id))).size!==3||canais.some(c=>!contasPermitidas.map(id).includes(id(c.id))||!/^\d+$/.test(id(c.empresa_id)))||new Set(canais.map(c=>id(c.empresa_id))).size!==2||canais.filter(c=>c.plataforma==='mercado_livre').length!==2||canais.filter(c=>c.plataforma==='shopee').length!==1)){fontes.canais={situacao:'incompleta',linhas:0};dados.canais=[];return {dados,fontes,consultadoEm:new Date(agora).toISOString()};}
   if(!canais.length)return {dados,fontes,consultadoEm:new Date(agora).toISOString()};
   const filtros=(lista)=>({canal_id:'in.('+lista.map(c=>id(c.id)).join(',')+')'});
   const ml=canais.filter(c=>c.plataforma==='mercado_livre'), shopee=canais.filter(c=>c.plataforma==='shopee');
