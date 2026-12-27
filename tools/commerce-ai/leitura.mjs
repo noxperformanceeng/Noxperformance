@@ -15,6 +15,27 @@ const id = x => String(x??'');
 const chave = (c,i,v='')=>JSON.stringify([id(c),id(i),id(v)]);
 const dataMs = x=>Number.isFinite(Date.parse(x))?Date.parse(x):-Infinity;
 const sku = s => String(s??'').trim().toUpperCase();
+const diaSP = agora => new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(agora));
+function segundaSP(agora){
+  const d=new Date(diaSP(agora)+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return d.toISOString().slice(0,10);
+}
+const recente=(d,agora)=>dataMs(d)<=agora&&agora-dataMs(d)<=86400000;
+function diagnosticarShopee(linhas){
+  const ultimas=new Map(), series=new Map(), quedas=new Set();
+  for(const x of linhas??[]){
+    const c=id(x.canal_id),k=chave(c,x.item_id);
+    if(typeof x.dia==='string'&&x.dia>(ultimas.get(c)??''))ultimas.set(c,x.dia);
+    const a=series.get(k)??[];a.push(x);series.set(k,a);
+  }
+  for(const [k,a] of series){
+    a.sort((x,y)=>String(x.dia).localeCompare(String(y.dia)));
+    for(let i=1;i<a.length;i++){
+      const antes=num(a[i-1].visitas_total),depois=num(a[i].visitas_total);
+      if(antes!==null&&depois!==null&&depois<antes){quedas.add(k);break;}
+    }
+  }
+  return {ultimas,quedas};
+}
 function validarToken(token, agora) {
   try {
     const partes=token.split('.');
@@ -95,6 +116,7 @@ export function consolidar({dados={},fontes={},consultadoEm}, agora=Date.parse(c
   const sem=maisRecente(dados.mlSemana,['semana','atualizado_em']);
   const ful=maisRecente(dados.full,['atualizado_em'],'variacao');
   const sh=maisRecente(dados.shopee,['dia','atualizado_em']);
+  const diagnostico=diagnosticarShopee(dados.shopee);const semanaAtual=segundaSP(agora);
   const cad=new Map();
   for(const a of dados.anuncios??[])if(canais.has(id(a.canal_id)))cad.set(chave(a.canal_id,a.anuncio_id,a.variacao_id),a);
   const itensCadastrados=new Set([...cad.values()].map(a=>chave(a.canal_id,a.anuncio_id)));
@@ -112,6 +134,8 @@ export function consolidar({dados={},fontes={},consultadoEm}, agora=Date.parse(c
     const p=produtos.get(id(a.produto_id)), m=ml.get(k), w=sem.get(k), f=ful.get(v), s=sh.get(k);
     const e=c.plataforma==='mercado_livre'?[m,w,f].filter(x=>x?.situacao).sort((a,b)=>dataMs(b.atualizado_em)-dataMs(a.atualizado_em))[0]:s;
     // Preço agregado não vira preço da variação; ml_itens pode atualizar data sem consultar preço.
+    const fotoAtual=c.plataforma==='shopee'&&s?.dia===diagnostico.ultimas.get(id(c.id))&&recente(s?.atualizado_em,agora);
+    const semanaValida=Boolean(w&&w.semana===semanaAtual&&recente(w.atualizado_em,agora));
     const pr=c.plataforma==='mercado_livre'?(a.variacao_id?f:[f,w].filter(x=>num(x?.preco)!==null).sort((a,b)=>dataMs(b.atualizado_em)-dataMs(a.atualizado_em))[0]):a.variacao_id?null:s;
     const pendencias=[];
     if(a.semCadastro)pendencias.push('sem cadastro de anúncio');
@@ -122,13 +146,16 @@ export function consolidar({dados={},fontes={},consultadoEm}, agora=Date.parse(c
     if(!a.revisado_em)pendencias.push('não revisado');
     if(!c.empresa_id)pendencias.push('empresa do canal não identificada');
     if(!e||agora-dataMs(e.atualizado_em)>86400000||dataMs(e.atualizado_em)>agora)pendencias.push('situação remota sem leitura recente');
+    if(c.plataforma==='mercado_livre'&&!semanaValida)pendencias.push('métricas semanais ausentes ou desatualizadas');
+    if(c.plataforma==='shopee'&&!fotoAtual)pendencias.push('ausente da foto mais recente ou foto antiga');
+    if(c.plataforma==='shopee'&&diagnostico.quedas.has(k))pendencias.push('contador de visitas diminuiu; período não confiável');
     if(num(pr?.preco)===null)pendencias.push('preço sem leitura específica');
     else if(agora-dataMs(pr.atualizado_em)>86400000)pendencias.push('preço sem leitura recente');
     saida.push({chave:v,canal:id(c.id),conta:c.nome,plataforma:c.plataforma,empresaId:c.empresa_id??null,anuncio:id(a.anuncio_id),variacao:id(a.variacao_id),titulo:a.titulo??e?.titulo??s?.titulo??m?.titulo??id(a.anuncio_id),
-      sku:a.sku??null,produto:p?.descricao??null,situacaoCadastro:a.situacao??null,situacao:estado(c.plataforma,e?.situacao),situacaoEm:e?.atualizado_em??null,
+      sku:a.sku??null,produto:p?.descricao??null,situacaoCadastro:a.situacao??null,situacao:c.plataforma==='shopee'&&!fotoAtual?null:estado(c.plataforma,e?.situacao),situacaoEm:e?.atualizado_em??null,
       preco:num(pr?.preco),precoEm:pr?.atualizado_em??null,precoFonte:pr?(pr===f?'Full':pr===w?'Painel ML semanal':'Foto diária Shopee'):null,
       estoqueFull:f?.ativo===true?num(f.disponivel):null,estoqueAnuncio:f?.ativo===true?num(f.estoque_anuncio):null,estoqueEm:f?.ativo===true?f.atualizado_em:null,
-      semana:w?.semana??null,vendasSemana:num(w?.vendas_qtd),visitasSemana:num(w?.visitas)>=0?num(w?.visitas):null,adsGastoSemana:num(w?.ads_custo),adsReceitaSemana:num(w?.ads_receita),
+      semana:w?.semana??null,semanaEm:w?.atualizado_em??null,semanaValida,fotoAtual,vendasSemana:num(w?.vendas_qtd),visitasSemana:num(w?.visitas)>=0?num(w?.visitas):null,adsGastoSemana:num(w?.ads_custo),adsReceitaSemana:num(w?.ads_receita),
       visitasAcumuladas:num(s?.visitas_total)>=0?num(s?.visitas_total):null,diaShopee:s?.dia??null,
       pendencias,custosValidados:false,prazo:null,estoqueFisico:null});
   }

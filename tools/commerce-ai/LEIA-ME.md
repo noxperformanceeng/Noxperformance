@@ -71,3 +71,12 @@ preenchem preço de variação. Preço, estoque e situação carregam datas pró
 custos, prazo ou estoque físico. Esta etapa não é uma auditoria dos dados em tempo real.
 Testes: `node --test tools/commerce-ai/*.test.mjs`. A execução autenticada real e o escopo efetivo
 das RLS devem ser confirmados antes de liberar qualquer uso operacional. Nenhuma migração necessária.
+
+### Proteções de qualidade após validar estrutura real
+O painel distingue a semana corrente no fuso de São Paulo e a data de atualização
+das métricas do ML, mesmo quando o catálogo tem leitura recente. Na Shopee, uma
+foto anterior à última foto da conta não confirma a situação atual, e reduções no
+contador de visitas geram pendência, sem transformar a diferença em visitas válidas.
+As fontes consultadas e suas políticas RLS foram conferidas por SQL de leitura; a
+sessão autenticada do frontend ainda precisa ser homologada. Não incluímos nenhum
+resultado comercial real no Git.

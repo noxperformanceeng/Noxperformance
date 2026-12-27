@@ -50,7 +50,7 @@ function render(){
     celula(tr,[[x.situacao??'Situação sincronizada desconhecida',false],['Cadastro: '+(x.situacaoCadastro??'—'),true],[data(x.situacaoEm),true]]);
     celula(tr,[[brl(x.preco),false],[x.precoFonte??'Sem fonte',true],[data(x.precoEm),true]]);
     celula(tr,[['Full: '+fmt(x.estoqueFull),false],['Anúncio: '+fmt(x.estoqueAnuncio),true],[data(x.estoqueEm),true]]);
-    celula(tr,x.plataforma==='shopee'?[['Visitas acumuladas: '+fmt(x.visitasAcumuladas),false],[x.diaShopee??'Sem foto',true]]:[['Vendas: '+fmt(x.vendasSemana)+' · visitas: '+fmt(x.visitasSemana),false],['ADS: '+brl(x.adsGastoSemana)+' / '+brl(x.adsReceitaSemana),true],[x.semana??'Sem semana',true]]);
+    celula(tr,x.plataforma==='shopee'?[['Visitas acumuladas: '+fmt(x.visitasAcumuladas),false],[x.diaShopee??'Sem foto',true]]:[['Vendas: '+fmt(x.vendasSemana)+' · visitas: '+fmt(x.visitasSemana),false],['ADS: '+brl(x.adsGastoSemana)+' / '+brl(x.adsReceitaSemana),true],[x.semana??'Sem semana',true],['Atualização: '+data(x.semanaEm),true],[x.semanaValida?'Semana atual / recente':'Histórico ou leitura incompleta',true]]);
     const td=document.createElement('td');for(const p of x.pendencias)td.append(node('span',p,'pill'));if(!x.pendencias.length)td.append(node('small','Nenhuma detectada'));tr.append(td);return tr;
   }));
 }
