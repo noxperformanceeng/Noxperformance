@@ -1,6 +1,7 @@
 // Operações manuais NOX 30 e 37: sem agentes, sem jobs e sem refresh de token.
 import { createClient } from 'npm:@supabase/supabase-js@2.89.0';
 import { chaveServidor, chavePublica } from '../_shared/chaves.ts';
+import { modeloConta, planoVariacao, pedidoVariacao } from './estoque-variacao.mjs';
 
 const CONTAS: Record<number,{seller:string,nome:string}> = {1:{seller:'94932308',nome:'NOX 30'},2:{seller:'392799893',nome:'NOX 37'}};
 const ORIGEM = 'https://erp.noxperfeng.com.br';
@@ -64,7 +65,7 @@ function motivoEstoqueVariacao(i:any):string|null {
   const ids=new Set<number>();
   for(const v of i.variations){
     if(!Number.isSafeInteger(v?.id)||v.id<=0||ids.has(v.id)||!Number.isSafeInteger(v.available_quantity)||v.available_quantity<0)return 'Dados de variações incompletos ou duplicados.';
-    if(v.inventory_id||v.user_product_id||(v.stock_locations&&Object.keys(v.stock_locations).length)||(Array.isArray(v.item_relations)&&v.item_relations.length))return 'Variação com estoque vinculado ou por local: edição direta indisponível.';
+    
     ids.add(v.id);
   }
   return null;
@@ -131,15 +132,25 @@ Deno.serve(async (req: Request) => {
     let razaoPrazo=escrita?motivoPrazo(i):semEscrita;
     let unidade:string|null=null;
     // Estoque multiorigem é da conta, não apenas do item.
-    const verificarContaEstoque=async()=>{
+    const consultarModeloConta=async()=>{
       try {
         const u=await fetch('https://api.mercadolibre.com/users/me',{headers,signal:AbortSignal.timeout(10000)});
         const eu=u.ok?await u.json():null;
-        if(String(eu?.id)!==SELLER||!Array.isArray(eu?.tags))return 'Não foi possível confirmar o modelo de estoque da conta.';
-        if(eu.tags.some((t:string)=>['warehouse_management','multiwarehouse'].includes(t)))return 'Conta com estoque por armazém: exige seleção de local.';
-        return null;
-      }catch{return 'Não foi possível consultar o modelo de estoque da conta.';}
+        return modeloConta(eu,SELLER);
+      }catch{return null;}
     };
+    const verificarContaEstoque=async()=>{const m=await consultarModeloConta();return m==='direto'?null:m==='armazem'?'Conta com estoque por armazém: exige seleção de local.':'Modelo de estoque da conta não confirmado.';};
+    const consultarStock=async(up:string)=>{
+      try{
+        const r=await fetch('https://api.mercadolibre.com/user-products/'+up+'/stock',{headers,signal:AbortSignal.timeout(10000)});
+        if(r.status===404)return {ausente:true};
+        if(!r.ok)return {erro:true};
+        const a=await r.json();
+        if(a.id!==up||String(a.user_id)!==SELLER||!Array.isArray(a.locations))return {erro:true};
+        return {locais:a.locations,versao:r.headers.get('x-version')};
+      }catch{return {erro:true};}
+    };
+    let planos:any[]=[];
     const verificarCategoria=async()=>{
       try {
         const r=await fetch('https://api.mercadolibre.com/categories/'+i.category_id+'/sale_terms',{headers,signal:AbortSignal.timeout(10000)});
@@ -150,14 +161,22 @@ Deno.serve(async (req: Request) => {
       }catch{return null;}
     };
     await Promise.all([
-      (async()=>{if(!razaoEstoque||!razaoVariacao){const motivo=await verificarContaEstoque();if(!razaoEstoque)razaoEstoque=motivo;if(!razaoVariacao)razaoVariacao=motivo;}})(),
+      (async()=>{if(!razaoEstoque||!razaoVariacao){
+        const modelo=await consultarModeloConta();
+        if(!razaoEstoque&&modelo!=='direto')razaoEstoque=modelo==='armazem'?'Conta com estoque por armazém: exige seleção de local.':'Modelo de estoque da conta não confirmado.';
+        if(!razaoVariacao){
+          // Consultas em grupos limitados, sem enviar alterações.
+          for(let k=0;k<i.variations.length;k+=5)planos.push(...await Promise.all(i.variations.slice(k,k+5).map((v:any)=>planoVariacao(i,v,modelo,consultarStock))));
+          if(!planos.some(p=>p.pode))razaoVariacao='Nenhuma variação elegível; veja o motivo de cada opção.';
+        }
+      }})(),
       (async()=>{if(!razaoPrazo){unidade=await verificarCategoria();if(!unidade)razaoPrazo='Categoria sem prazo em dias confirmado pelo Mercado Livre.';}})()
     ]);
     const estoque=!razaoEstoque, podeStatus=!razaoStatus;
-    if(b.acao==='consultar') return resp({canal_id:CANAL,canal:nome,item:antes,escrita,pode_alterar:podeStatus,pode_estoque:estoque,pode_estoque_variacao:!razaoVariacao,pode_prazo:!!unidade,alvo,agentes:false,motivos:{status:razaoStatus,estoque:razaoEstoque,variacao:razaoVariacao,prazo:razaoPrazo},aviso_vinculo:i.catalog_listing===true||!!i.user_product_id||(Array.isArray(i.item_relations)&&i.item_relations.length>0)});
+    if(b.acao==='consultar') return resp({canal_id:CANAL,canal:nome,item:{...antes,detalhes_variacoes:antes.detalhes_variacoes.map((v:any)=>({...v,operacao:planos.find(p=>p.id===v.id)??{pode:false,motivo:razaoVariacao}}))},escrita,pode_alterar:podeStatus,pode_estoque:estoque,pode_estoque_variacao:!razaoVariacao,pode_prazo:!!unidade,alvo,agentes:false,motivos:{status:razaoStatus,estoque:razaoEstoque,variacao:razaoVariacao,prazo:razaoPrazo},aviso_vinculo:i.catalog_listing===true||!!i.user_product_id||(Array.isArray(i.item_relations)&&i.item_relations.length>0)});
     if(!escrita) return resp({erro:'Publicação e sincronização ainda está em somente leitura'},403);
     if(b.confirmacao!=='CONFIRMAR' || b.ultima_alteracao!==i.last_updated) return resp({erro:'Anúncio mudou; consulte novamente'},409);
-    let payload:Record<string,unknown>, campo:string, pedido:unknown, verificar:(x:any)=>boolean;
+    let payload:Record<string,unknown>, campo:string, pedido:unknown, verificar:(x:any)=>boolean, plano:any=null, variacao:any=null;
     if(b.acao==='alterar_status') {
       if(b.alvo!==alvo || !podeStatus) return resp({erro:razaoStatus||'Situação mudou; consulte novamente'},409);
       payload={status:alvo};campo='status';pedido=alvo;verificar=x=>x.status===alvo;
@@ -169,14 +188,13 @@ Deno.serve(async (req: Request) => {
       if(razaoVariacao)return resp({erro:razaoVariacao},409);
       if(typeof b.variacao_id!=='string'||!/^\d{1,16}$/.test(b.variacao_id))return resp({erro:'Identificador de variação inválido'},400);
       const v=i.variations.find((x:any)=>String(x.id)===b.variacao_id);
-      if(!v||b.quantidade_anterior!==v.available_quantity||!Number.isSafeInteger(b.quantidade)||b.quantidade<0||b.quantidade>9999||b.quantidade===v.available_quantity)return resp({erro:'Variação ou estoque inválido/alterado. Consulte novamente; use 0 a 9999 unidades.'},409);
-      const esperado=i.variations.map((x:any)=>({id:String(x.id),quantidade:x.id===v.id?b.quantidade:x.available_quantity}));
-      if(!esperado.some((x:any)=>x.quantidade>0))return resp({erro:'Para zerar todas as variações, pause o anúncio separadamente.'},409);
-      // IDs de TODAS as variações são obrigatórios: os IDs omitidos podem ser excluídos pelo ML.
-      // Só a variação selecionada recebe available_quantity; não reenviar preço, fotos ou demais atributos.
-      payload={variations:i.variations.map((x:any)=>x.id===v.id?{id:x.id,available_quantity:b.quantidade}:{id:x.id})};
-      campo='variations';pedido={variacao_id:String(v.id),quantidade:b.quantidade,quantidade_anterior:v.available_quantity};
-      verificar=x=>x.status===i.status&&Array.isArray(x.variations)&&x.variations.length===esperado.length&&esperado.every((e:any)=>x.variations.some((a:any)=>String(a.id)===e.id&&a.available_quantity===e.quantidade));
+      plano=planos.find(p=>p.id===b.variacao_id);variacao=v;
+      if(!v||!plano?.pode||b.quantidade_anterior!==plano.quantidade||b.chave_estoque!==plano.chave)return resp({erro:plano?.motivo||'Estoque mudou ou tela desatualizada. Consulte novamente.'},409);
+      if(plano.vinculado&&b.confirmar_vinculo!==true)return resp({erro:'Confirme o possível impacto em outras ofertas do mesmo produto.'},409);
+      const p=pedidoVariacao(i,v,plano,b.quantidade);
+      if(!p)return resp({erro:'Quantidade inválida, igual à atual ou zeraria todas as variações.'},409);
+      payload=p.body;campo='variations';pedido={variacao_id:String(v.id),quantidade:b.quantidade,quantidade_anterior:plano.quantidade,modo:plano.modo,produto_vinculado:v.user_product_id??null,local:plano.local??null};
+      verificar=x=>x.status===i.status&&Array.isArray(x.variations)&&x.variations.length===p.esperado.length&&p.esperado.every((e:any)=>x.variations.some((a:any)=>String(a.id)===e.id&&a.available_quantity===e.quantidade));
     } else {
       if(!unidade || b.prazo_anterior!==prazoDias(i) || !Number.isInteger(b.dias) || b.dias<0 || b.dias>45 || b.dias===prazoDias(i))
         return resp({erro:razaoPrazo||'Prazo inválido ou alterado; use 0 a 45 dias em anúncio elegível.'},409);
@@ -190,21 +208,27 @@ Deno.serve(async (req: Request) => {
     try {
       // Segunda leitura imediatamente antes da escrita. Não há compare-and-swap na API;
       // não reenviar e reconciliar mesmo em caso de timeout.
-      const motivoConta=(campo==='available_quantity'||campo==='variations')?await verificarContaEstoque():null;
+      const motivoConta=campo==='available_quantity'?await verificarContaEstoque():null;
       const unidadeAtual=campo==='MANUFACTURING_TIME'?await verificarCategoria():null;
       const recente=await ler();
+      const vRecente=campo==='variations'?recente.variations?.find((v:any)=>String(v.id)===b.variacao_id):null;
+      const planoRecente=vRecente&&!motivoEstoqueVariacao(recente)?await planoVariacao(recente,vRecente,await consultarModeloConta(),consultarStock):null;
       if(assinatura(recente)!==assinatura(i) ||
         (campo==='status' && motivoStatus(recente,alvo)) ||
         (campo==='available_quantity' && (motivoEstoque(recente)||motivoConta)) ||
-        (campo==='variations' && (motivoEstoqueVariacao(recente)||motivoConta)) ||
+        (campo==='variations' && (motivoEstoqueVariacao(recente)||!planoRecente?.pode||planoRecente.chave!==plano.chave)) ||
         (campo==='MANUFACTURING_TIME' && (motivoPrazo(recente)||unidadeAtual!==unidade))) {
         resultado='cancelado';depois=estado(recente);
       } else {
-        const r=await fetch(api+b.item_id,{method:'PUT',headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(12000)});
+        const armazem=campo==='variations'&&plano.modo==='armazem';
+        const destino=armazem?'https://api.mercadolibre.com/user-products/'+variacao.user_product_id+'/stock/type/seller_warehouse':api+b.item_id;
+        const r=await fetch(destino,{method:'PUT',headers:armazem?{...headers,'x-version':plano.versao}:headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(12000)});
         const retorno=await r.json().catch(()=>null);
         const atualizado=await ler(); depois=estado(atualizado);
+        const saldo=armazem?await consultarStock(variacao.user_product_id):null;
+        const localOk=!armazem||(!saldo?.erro&&!saldo?.ausente&&saldo?.locais?.length===1&&saldo.locais[0].type==='seller_warehouse'&&saldo.locais[0].store_id===plano.local.store_id&&saldo.locais[0].network_node_id===plano.local.network_node_id&&saldo.locais[0].quantity===b.quantidade);
         const alerta=Array.isArray(retorno?.warnings)&&retorno.warnings.length>0 || Array.isArray(retorno?.cause)&&retorno.cause.length>0;
-        resultado=r.ok && verificar(atualizado) && !alerta?(campo==='MANUFACTURING_TIME'?'verificado_inicialmente':'confirmado'):r.status>=400 && r.status<500 && !verificar(atualizado)?'recusado':'incerto';
+        resultado=r.ok && verificar(atualizado) && localOk && !alerta?(campo==='MANUFACTURING_TIME'?'verificado_inicialmente':'confirmado'):r.status>=400 && r.status<500 && !verificar(atualizado)?'recusado':'incerto';
       }
     } catch { /* só nova consulta; nunca repetir PUT automaticamente */ }
     const {error:ef}=await db.from('auditoria').update({depois:{canal_id:CANAL,campo,pedido,resultado,item:depois}}).eq('id',aud.id);
