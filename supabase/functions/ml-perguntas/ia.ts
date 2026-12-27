@@ -1,7 +1,7 @@
 // ERP NOX · sugestão de resposta para pergunta do Mercado Livre (Claude, API da Anthropic)
 // Chave só no servidor: segredo ANTHROPIC_API_KEY (Supabase › Edge Functions › Secrets). Modelo: ANTHROPIC_MODELO.
 // Nada é enviado ao cliente aqui: a sugestão fica gravada e a equipe confere na tela antes de responder.
-import { mlGet, tokenValido, Conta } from '../_shared/ml.ts';
+import { lerItens, mlGet, tokenValido, Conta } from '../_shared/ml.ts';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 const PARADAS = new Set('o a os as de da do das dos e em no na nos nas um uma para pra pro com por que se eu meu minha voce vc tem ter esse essa este esta isso ola oi bom dia boa tarde noite amigo serve servir'.split(' '));
@@ -106,10 +106,8 @@ export async function sugerir(db: SupabaseClient, conta: Conta, id: number) {
     const idsCompat = compatRank.flatMap(({ c }) => doSku(c).flatMap(sku => (anCanal ?? []).filter(a => String(a.sku).toUpperCase().startsWith(sku) && ativos.has(a.anuncio_id)).map(a => a.anuncio_id)));
     // quais estão no FULL (o ML informa no envio do anúncio) e o SKU (identifica filtro K&N: sufixo KN)
     const full = new Set<string>(), idsFull = [...new Set([q.item_id, ...outrosRank.map(o => o.i.item_id), ...idsCompat])];
-    for (let k = 0; k < idsFull.length; k += 20) {
-      const r = await mlGet(token, `/items?ids=${idsFull.slice(k, k + 20).join(',')}&attributes=id,shipping`).catch(() => null);
-      (r ?? []).forEach((x: { code: number; body: { id: string; shipping?: { logistic_type?: string } } }) => { if (x.code === 200 && x.body.shipping?.logistic_type === 'fulfillment') full.add(x.body.id); });
-    }
+    const marcarFull = async (ids: string[]) => { for (const b of (await lerItens(token, ids, 'id,shipping')).itens) if (b.shipping?.logistic_type === 'fulfillment') full.add(b.id); };
+    await marcarFull(idsFull);
     const { data: skusOutros } = await db.from('anuncios').select('anuncio_id, sku').in('anuncio_id', idsFull);
     const skuDe = new Map((skusOutros ?? []).map(a => [a.anuncio_id, a.sku]));
     // versões COM FILTRO (NOX e K&N/RS) do mesmo carro do anúncio: título com "filtro" e sem "s/ filtro", mesmas palavras do carro
@@ -119,10 +117,7 @@ export async function sugerir(db: SupabaseClient, conta: Conta, id: number) {
     const carroDoAnuncio = carro(item?.title ?? '');
     const versoesFiltro = (itens ?? []).filter(i => i.item_id !== q.item_id && comFiltro(i.titulo ?? '') && carroDoAnuncio.size && parecida(carroDoAnuncio, carro(i.titulo ?? '')) >= 0.75).slice(0, 14);
     const semFull = versoesFiltro.map(i => i.item_id).filter(x => !idsFull.includes(x));
-    if (semFull.length) {
-      const r = await mlGet(token, `/items?ids=${semFull.join(',')}&attributes=id,shipping`).catch(() => null);
-      (r ?? []).forEach((x: { code: number; body: { id: string; shipping?: { logistic_type?: string } } }) => { if (x.code === 200 && x.body.shipping?.logistic_type === 'fulfillment') full.add(x.body.id); });
-    }
+    await marcarFull(semFull);
     // vendas de cada anúncio candidato nos últimos 180 dias (o "campeão de vendas" de cada versão)
     const idsVenda = [...new Set([...idsFull, ...versoesFiltro.map(i => i.item_id)])];
     const vendas = new Map<string, number>();
