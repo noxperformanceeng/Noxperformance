@@ -1,3 +1,4 @@
+import {estadoCentral,evoluirCentral} from './central-marketplaces.mjs';
 import {createHash} from 'node:crypto';
 import {estadoAutonomia,evoluirAutonomia} from './autonomia.mjs';
 import {coordenar,validarDiretriz} from './diretor.mjs';
@@ -13,6 +14,9 @@ export function abrirMemoria(caminho){
       dado TEXT NOT NULL CHECK(json_valid(dado)), criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS observacoes (
       id TEXT PRIMARY KEY, dado TEXT NOT NULL CHECK(json_valid(dado)), entrada TEXT NOT NULL CHECK(json_valid(entrada)));
+    CREATE TABLE IF NOT EXISTS central_diario (seq INTEGER PRIMARY KEY,id TEXT NOT NULL UNIQUE,entrada TEXT NOT NULL CHECK(json_valid(entrada)),estado TEXT NOT NULL CHECK(json_valid(estado)));
+    CREATE TRIGGER IF NOT EXISTS central_sem_edicao BEFORE UPDATE ON central_diario BEGIN SELECT RAISE(ABORT,'Central somente append'); END;
+    CREATE TRIGGER IF NOT EXISTS central_sem_exclusao BEFORE DELETE ON central_diario BEGIN SELECT RAISE(ABORT,'Central somente append'); END;
     CREATE TABLE IF NOT EXISTS autonomia_diario (seq INTEGER PRIMARY KEY,id TEXT NOT NULL UNIQUE,entrada TEXT NOT NULL CHECK(json_valid(entrada)),estado TEXT NOT NULL CHECK(json_valid(estado)));
     CREATE TABLE IF NOT EXISTS autonomia_recusas (id TEXT PRIMARY KEY,hash TEXT NOT NULL,erros TEXT NOT NULL CHECK(json_valid(erros)),em TEXT NOT NULL);
     CREATE TRIGGER IF NOT EXISTS autonomia_recusa_sem_edicao BEFORE UPDATE ON autonomia_recusas BEGIN SELECT RAISE(ABORT,'Recusa somente append'); END;
@@ -103,5 +107,17 @@ export function abrirMemoria(caminho){
       db.exec('COMMIT');return r;
     }catch(e){db.exec('ROLLBACK');throw e;}
   }
-  return {ler,registrar,observacoes,observar,lerAuditoria,registrarAuditoria,lerDiretor,registrarDiretor,lerAutonomia,registrarAutonomia,recusasAutonomia,fechar:()=>db.close()};
+  function lerCentral(){const r=db.prepare('SELECT estado FROM central_diario ORDER BY seq DESC LIMIT 1').get();return r?JSON.parse(r.estado):estadoCentral();}
+  function registrarCentral(cmd,versao,agora=Date.now()){
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      const s=lerCentral(),canon=JSON.stringify(cmd,(_k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+      const ant=typeof cmd?.id==='string'?db.prepare('SELECT entrada FROM central_diario WHERE id=?').get(cmd.id):null;
+      if(ant){db.exec('ROLLBACK');return ant.entrada===canon?{ok:true,estado:s,repetida:true,executada:false}:{ok:false,conflito:true,erros:['Identificador reutilizado.']};}
+      if(versao!==s.versao){db.exec('ROLLBACK');return {ok:false,conflito:true,erros:['Central atualizada; recarregue.']};}
+      const r=evoluirCentral(s,cmd,agora);if(!r.ok){db.exec('ROLLBACK');return r;}
+      db.prepare('INSERT INTO central_diario(id,entrada,estado) VALUES(?,?,?)').run(cmd.id,canon,JSON.stringify(r.estado));db.exec('COMMIT');return r;
+    }catch(e){db.exec('ROLLBACK');throw e;}
+  }
+  return {lerCentral,registrarCentral,ler,registrar,observacoes,observar,lerAuditoria,registrarAuditoria,lerDiretor,registrarDiretor,lerAutonomia,registrarAutonomia,recusasAutonomia,fechar:()=>db.close()};
 }
