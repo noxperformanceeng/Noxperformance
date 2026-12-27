@@ -310,3 +310,6 @@ Triagem das planilhas legadas, opcional e local: `python analisar-planilhas-kits
 
 ## Validação inteligente das fichas
 `http://127.0.0.1:8766/validacao-fichas.html` — carregue o lote privado de fichas para cruzar evidências, identificar candidatos, filtrar pendências por equipe e exportar prévias agrupadas de recados. Nenhuma aprovação, gravação ou envio; consulte `PLANO-VALIDACAO-FICHAS.md`.
+
+## Engenharia de produto
+`http://127.0.0.1:8766/engenharia.html` — revisão técnica observadora, rastreamento reverso de componentes e fichas, impactos por evidência e propostas de encaminhamento aos especialistas, pareceres locais exportáveis. Consulte `PLANO-ENGENHARIA-PRODUTO.md`. Sem edição da estrutura ou recados reais.

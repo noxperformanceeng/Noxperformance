@@ -10,12 +10,12 @@ const recente=(v,agora)=>Number.isFinite(Date.parse(v))&&Date.parse(v)<=agora&&a
 const escopo=(empresa,canal)=>[empresa??null,canal??null];
 const ordem=(a,b)=>a.prioridade-b.prioridade||a.chave.localeCompare(b.chave);
 const financeiro=new Set(['preco','ads','promocao']);
-const carteira=['operacao','observador','memoria','comercial','rentabilidade','industrial','auditoria'];
-export function coordenar({modo='leitura',memoria=null,observacoes=null,auditoria=null,estadoAuditoria=null,comercial=null,custos=null,industrial=null,triagem=null,diretrizes=[],agora=Date.now()}={}){
+const carteira=['operacao','observador','memoria','comercial','rentabilidade','industrial','auditoria','engenharia'];
+export function coordenar({modo='leitura',memoria=null,observacoes=null,auditoria=null,estadoAuditoria=null,comercial=null,custos=null,industrial=null,triagem=null,engenharia=null,diretrizes=[],agora=Date.now()}={}){
   if(!['leitura','laboratorio'].includes(modo)||!Number.isFinite(agora))throw Error('Contexto inválido.');
   const lab=modo==='laboratorio',candidatas=[],delegadas=new Map(),bloqueios=new Set(),cobertura={};
   const marcar=(k,x)=>{cobertura[k]=x?'recebido (cobertura não integral)':'não consultado';};
-  for(const [k,v] of Object.entries({operacao:lab&&memoria,observador:lab?observacoes:triagem,memoria:lab&&memoria,comercial,rentabilidade:custos,industrial,auditoria:lab?estadoAuditoria:auditoria}))marcar(k,v);
+  for(const [k,v] of Object.entries({operacao:lab&&memoria,observador:lab?observacoes:triagem,memoria:lab&&memoria,comercial,rentabilidade:custos,industrial,engenharia,auditoria:lab?estadoAuditoria:auditoria}))marcar(k,v);
   function delegar(area,empresa,canal,motivo,n=1){if(!Number.isInteger(n)||n<=0)return;const k=chave(area,...escopo(empresa,canal),motivo);const anterior=delegadas.get(k);delegadas.set(k,{area,empresaId:empresa??null,canal:canal??null,motivo,total:(anterior?.total??0)+n});}
   function abrir({tipo,ref,prioridade,titulo,contexto,pergunta,recomendacao,alternativa,assinatura}){
     const k=chave(tipo,ref),versao=chave(POLITICA_DIRETOR.versao,k,assinatura);
@@ -54,6 +54,12 @@ export function coordenar({modo='leitura',memoria=null,observacoes=null,auditori
     if(c.anuncios>0)bloqueios.add('Precificação real não liberada por referência global de custo.');
   }
   if(industrial)for(const e of industrial.empresas??[])delegar('Compras / Engenharia',e.empresaId,null,'Validar origem industrial; candidato não é custo homologado',Math.max(1,e.folhasSemCandidato?.length??0));
+  // Alteração técnica gera tarefas de revisão; somente escalação explícita pede atenção executiva.
+  if(engenharia?.executavel===false&&engenharia.id&&engenharia.resumo){
+    for(const p of engenharia.pendencias??[])delegar(p.area,null,null,p.texto);
+    for(const b of engenharia.bloqueios??[])bloqueios.add(b);
+    if(engenharia.escalonar===true)abrir({tipo:'alteracao_tecnica',ref:engenharia.id,prioridade:2,titulo:'Priorizar revisão de alteração técnica',contexto:engenharia.resumo.fichas+' fichas e '+engenharia.resumo.anuncios+' linhas de anúncio potencialmente afetadas; custos e prazos não validados.',pergunta:'Priorizar a revisão multidisciplinar?',recomendacao:'Encaminhar às áreas para validar antes de promover a revisão.',alternativa:'Devolver para reavaliação. Nenhuma alteração será realizada.',assinatura:engenharia.assinatura});
+  }
   // Observador de leitura é sobreposto à auditoria: não somar nem duplicar a mesma tarefa.
   if(triagem&&!auditoria)for(const g of triagem)delegar('Cadastro / Marketplace',null,g.canal,'Triagem observador; revisar linhas sinalizadas',g.prioridades?.length??0);
   if(lab&&memoria){
