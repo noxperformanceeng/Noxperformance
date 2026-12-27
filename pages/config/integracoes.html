@@ -305,7 +305,8 @@ async function buscarInter() {
 
 /* ---------- BTG · extrato pela planilha do Google · SQL 262 ----------
    Sem a API do BTG (só no Plano Avançado): a tarefa automatizada do BTG escreve cada movimentação na planilha
-   "Extrato BTG 30" e um pequeno script colado nela manda as linhas para o sistema a cada 15 minutos. */
+   "Extrato BTG 30" (ou "Extrato BTG 37") e um pequeno script colado nela manda as linhas para o sistema a cada 15 minutos. */
+const planilhaBtg = id => `Extrato BTG ${(nomeEmp(id).match(/\d+/) || [''])[0]}`.trim();
 async function cartaoBtgPlanilha() {
   const [{ data: st, error }, { data: cb }] = await Promise.all([db.from('btg_planilha').select('*'),
     db.from('contas_bancarias').select('empresa_id').ilike('banco', '%btg%').eq('tipo', 'corrente').eq('situacao', 'ativo')]);
@@ -321,7 +322,7 @@ async function cartaoBtgPlanilha() {
       ${x?.ultimo_status ? `<tr><td colspan="2" style="${/^Erro/.test(x.ultimo_status) || parado ? 'color:var(--erro)' : ''}">${x.ultima_conexao ? dataHoraBR(x.ultima_conexao) + ' · ' : ''}${esc(x.ultimo_status)}</td></tr>` : ''}`;
   }).join('');
   return `<div class="cartao"><h3>BTG · extrato pela planilha <span class="selo">Google Planilhas</span></h3>
-    <p class="sub">O BTG escreve cada movimentação na planilha "Extrato BTG 30" (Tarefas automatizadas, plano Básico) e a planilha manda para a conciliação a cada 15 minutos. Não precisa baixar arquivo do BTG.</p>
+    <p class="sub">O BTG escreve cada movimentação na planilha da empresa (${ids.map(id => '"' + esc(planilhaBtg(id)) + '"').join(', ')}; Tarefas automatizadas, plano Básico) e a planilha manda para a conciliação a cada 15 minutos. Não precisa baixar arquivo do BTG.</p>
     <table>${linhas}</table>
     <div class="acoes-integ">${ctx.admin ? `<button class="btn fino${(st || []).length ? '' : ' primario'}" type="button" id="btgScript">Gerar script da planilha…</button>` : ''}
       <a class="btn fino" href="${RAIZ}pages/financeiro/conciliacao.html">Abrir conciliação</a></div></div>`;
@@ -332,7 +333,7 @@ async function scriptBtgPlanilha() {
   const ids = [...new Set((cb || []).map(x => x.empresa_id))];
   if (!ids.length) return aviso('Nenhuma conta corrente do BTG em Contas bancárias', true);
   const m = abrirModal(`<h2>BTG · script da planilha</h2>
-    <p class="sub" style="margin:0 0 8px">Gera uma chave nova e o script para colar na planilha <b>Extrato BTG 30</b> (Drive da noxpecas@).
+    <p class="sub" style="margin:0 0 8px">Gera uma chave nova e o script para colar na planilha da empresa escolhida (Drive da noxpecas@).
       Se já houver um script instalado, ele para de funcionar até você colar o novo.</p>
     <div class="grade-campos"><div class="campo l2"><label>Empresa</label><select id="pEmp">${ids.map(id => `<option value="${id}">${esc(nomeEmp(id))}</option>`).join('')}</select></div></div>
     <div id="pRes"></div>
@@ -346,7 +347,7 @@ async function scriptBtgPlanilha() {
     if (error || msg || !data?.script) return aviso(msg || error?.message || 'Não gerou', true);
     bt.style.display = 'none';
     m.querySelector('#pRes').innerHTML = `<ol style="margin:6px 0 8px 18px;padding:0;font-size:13px;line-height:1.6">
-        <li>Abra a planilha <b>Extrato BTG 30</b> › menu <b>Extensões › Apps Script</b>.</li>
+        <li>Abra a planilha <b>${esc(planilhaBtg(Number(m.querySelector('#pEmp').value)))}</b> › menu <b>Extensões › Apps Script</b>.</li>
         <li>Apague o que estiver lá, cole o script abaixo e clique em <b>Salvar</b> (ícone de disquete).</li>
         <li>No alto, escolha a função <b>instalar</b> e clique em <b>Executar</b>. O Google pede autorização: entre com a noxpecas@ e permita
           (se aparecer "app não verificado", clique em <b>Avançado › Acessar</b>).</li>
