@@ -6,7 +6,7 @@
 <title>Extratos e conciliação · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612270226">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612270200">
 <style>
   .map-grade { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 10px; margin: 10px 0; }
   .map-grade label { font-size: 11px; }
@@ -18,11 +18,11 @@
 <body data-modulo="conciliacao" data-titulo="Extratos e conciliação" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612270226"></script>
-<script src="../../assets/js/ui.js?v=202612270226"></script>
-<script src="../../assets/js/auth.js?v=202612270226"></script>
-<script src="../../assets/js/layout.js?v=202612270226"></script>
-<script src="../../assets/js/cadastro.js?v=202612270226"></script>
+<script src="../../assets/js/supabase.js?v=202612270200"></script>
+<script src="../../assets/js/ui.js?v=202612270200"></script>
+<script src="../../assets/js/auth.js?v=202612270200"></script>
+<script src="../../assets/js/layout.js?v=202612270200"></script>
+<script src="../../assets/js/cadastro.js?v=202612270200"></script>
 <script>
 /* =====================================================================
    Extratos e conciliação (Mercado Pago e bancos)
@@ -243,6 +243,41 @@ async function abrirImportacao() {
     if (!grade.ofx) { const sel = lerMapa(); db.rpc('salvar_layout_extrato', { p_conta: contaId, p_layout: { cab: assinatura(), mapa: Object.fromEntries(CAMPOS_EXT.map(c => [c.k, sel[c.k] == null ? null : norm(cab[sel[c.k]])])) } }).then(() => {}); }
     aviso(`${tot.novas} linha(s) nova(s) importada(s)` + (tot.repetidas ? ` · ${tot.repetidas} já existiam (ignoradas)` : ''));
     m.remove(); cfg.recarregar();
+  };
+}
+
+/* Baixas sugeridas (SQL 266): saída do banco × conta em aberto (mesma empresa, valor e fornecedor). Só baixa o que for confirmado aqui. */
+async function baixasSugeridas() {
+  const { data, error } = await db.rpc('baixas_sugeridas');
+  if (error) return aviso('Não carregou: ' + error.message, true);
+  const ls = (data || []).filter(x => !CTX.empresa || x.empresa_id === CTX.empresa);
+  if (!ls.length) return aviso('Nenhuma baixa sugerida agora');
+  const linha = (x, i) => `<tr><td><input type="checkbox" data-i="${i}" ${x.recebedor_novo ? '' : 'checked'}></td><td>${dataCurta(x.data)}<br><small class="sub">${esc(x.conta)}</small></td>
+    <td><b>${esc(x.recebedor)}</b>${x.recebedor_novo ? '<br><small class="tg alerta">recebedor novo: confira</small>' : ''}</td>
+    <td>${x.detalhe.map(t => `${esc(t.fornecedor || t.descricao || '')} <small class="sub">${esc(t.documento || '#' + t.id)} · vence ${dataCurta(t.vencimento)}${x.detalhe.length > 1 ? ' · ' + reais(t.valor) : ''}</small>`).join('<br>')}${x.tipo === 'giro' ? '<br><small class="sub">principal + juros da parcela do empréstimo</small>' : ''}</td>
+    <td style="text-align:right;white-space:nowrap">${reais(x.valor)}</td></tr>`;
+  const m = abrirModal(`<h2>Baixas sugeridas (${ls.length})</h2>
+    <p class="sub" style="margin:0 0 8px">O dinheiro já saiu do banco e o sistema achou a conta em aberto. Confira e confirme: a baixa entra com a data do banco, já conciliada e sem precisar de comprovante.
+      Recebedor novo é um nome que o sistema ainda não conhece para aquele fornecedor: a primeira vez só o Paulo ou a Leila confirmam; depois ele fica aprendido.</p>
+    <div style="max-height:55vh;overflow:auto"><table class="lista-mini" style="width:100%"><thead><tr><th><input type="checkbox" id="bsTodos" title="Marcar todos"></th><th>Saiu em</th><th>Quem recebeu (banco)</th><th>Conta a pagar</th><th style="text-align:right">Valor</th></tr></thead>
+      <tbody>${ls.map(linha).join('')}</tbody></table></div>
+    <div class="acoes" style="margin-top:12px"><button class="btn" id="bsFechar">Fechar</button><button class="btn primario" id="bsOk"></button></div>`);
+  Object.assign(m.querySelector('.modal').style, { width: 'min(980px, 96vw)', maxWidth: '96vw' });
+  const cx = [...m.querySelectorAll('[data-i]')], bt = m.querySelector('#bsOk');
+  const marcadas = () => cx.filter(c => c.checked).map(c => ls[c.dataset.i]);
+  const resumo = () => { const s = marcadas(); bt.disabled = !s.length; bt.textContent = `Dar baixa em ${s.length} · ${reais(s.reduce((t, x) => t + Number(x.valor), 0))}`; };
+  cx.forEach(c => c.onchange = resumo); resumo();
+  m.querySelector('#bsTodos').onchange = e => { cx.forEach(c => c.checked = e.target.checked); resumo(); };
+  m.querySelector('#bsFechar').onclick = () => m.remove();
+  bt.onclick = async () => {
+    const s = marcadas(), erros = []; let ok = 0; bt.disabled = true;
+    for (const x of s) {
+      bt.textContent = `Dando baixa… ${ok + erros.length + 1} de ${s.length}`;
+      const { error } = await db.rpc('baixa_sugerida_confirmar', { p_linha: x.linha_id, p_titulos: x.titulos });
+      if (error) erros.push(`${x.recebedor}: ${error.message}`); else ok++;
+    }
+    m.remove(); cfg.recarregar();
+    aviso(`${ok} baixa(s) feita(s) pelo extrato${erros.length ? ` · ${erros.length} não: ${erros.slice(0, 3).join(' | ')}` : ''}`, erros.length > 0);
   };
 }
 
@@ -522,10 +557,11 @@ const cfg = {
 montarCadastro(cfg).then(() => {
   const novo = document.getElementById('cNovo'); if (!novo) return;
   const caixa = document.createElement('div'); caixa.style.cssText = 'display:flex;gap:6px';
-  caixa.innerHTML = '<button class="btn fino" id="btnAuto">Conciliar automático</button><button class="btn primario" id="btnImportar">Importar extrato</button>';
+  caixa.innerHTML = '<button class="btn fino" id="btnSug">Baixas sugeridas</button><button class="btn fino" id="btnAuto">Conciliar automático</button><button class="btn primario" id="btnImportar">Importar extrato</button>';
   novo.replaceWith(caixa);
   document.getElementById('btnImportar').onclick = abrirImportacao;
   document.getElementById('btnAuto').onclick = conciliarAuto;
+  document.getElementById('btnSug').onclick = baixasSugeridas;
 });
 </script>
 </body>
