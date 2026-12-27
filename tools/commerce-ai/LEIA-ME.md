@@ -297,3 +297,6 @@ Veja [PLANO-CONTROLE-AUTONOMIA.md](./PLANO-CONTROLE-AUTONOMIA.md).
 - Consulta real (servidor GET em 8766): `/disponibilidade.html` inclui revisão de anúncio/variação e multiplicador, candidatos por SKU entre fichas ativas visíveis e alertas sobre dados incompletos; nenhuma associação automática.
 - Laboratório local (servidor SQLite em 8765): `/tools/commerce-ai/kits-demo.html` executa o ciclo rascunho → revisão Engenharia → vínculo Comercial → falta fictícia → recado simulado → previsão → reavaliação → reposição observada. Papéis fictícios, sem autenticação ERP, envio ou API de escrita. A memória persistente não recebe os dados da consulta real.
 - Consulte `PLANO-KITS-E-RECADOS.md` para condições de liberação.
+
+## PCP inteligente
+`http://127.0.0.1:8766/pcp.html` — simulador e consulta observadora dos últimos 56 dias completos, demanda bruta por CNPJ, estruturas, consumo registrado, saldo global, mínimo, lead time, compras e OP. Risco e prévia de pendência sem ação/recado real. Consulte `PLANO-PCP-INTELIGENTE.md` para limites e portões de homologação.
