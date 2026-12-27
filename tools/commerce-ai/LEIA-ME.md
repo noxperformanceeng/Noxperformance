@@ -316,3 +316,7 @@ Triagem das planilhas legadas, opcional e local: `python analisar-planilhas-kits
 
 ## Desenvolvimento e lançamentos
 `http://127.0.0.1:8766/lancamentos.html` — carteira local versionada, etapas e evidências, dependências, próximas pendências, custos e preços por empresa, anúncios por conta, encaminhamentos simulados e importação/exportação. Veja `PLANO-LANCAMENTOS.md` e `PLANO-IMPLANTACAO-PRIORIDADES.md` antes de promover qualquer parte para uso real.
+
+## Duas frentes de implantação
+- `http://127.0.0.1:8766/composicao-custos.html` — central de composição e custos unitários por empresa, referências privadas, recálculo direto, revisão de dependências e histórico local. Veja `PLANO-CENTRAL-COMPOSICAO-CUSTOS.md`.
+- `http://127.0.0.1:8766/cobertura-marketplaces.html` — matriz por conta, testes versus ocorrências, cobertura declarada e laboratório de lacunas com contas fictícias. Veja `PLANO-COBERTURA-OPERACIONAL.md`. Nenhuma API de escrita nova.
