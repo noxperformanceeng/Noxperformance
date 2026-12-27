@@ -3,6 +3,12 @@ import {semanasComerciais} from './comercial.mjs';
 const PROJETO = 'https://qijeqdfhwwruhoruvvgb.supabase.co';
 const FONTES = Object.freeze({
   canais: { tabela:'canais_venda', campos:'id,nome,plataforma,empresa_id,situacao', ordem:'id', filtros:{plataforma:'in.(mercado_livre,shopee)'} },
+  estruturaIndustrial:{tabela:'produto_estrutura',campos:'id,produto_id,componente_id,quantidade,opcional,ativo,compra_obrigatoria',ordem:'id'},
+  produtosIndustrial:{tabela:'produtos',campos:'id,codigo,unidade,situacao,tipo',ordem:'id'},
+  usinagemIndustrial:{tabela:'produto_usinagem',campos:'produto_id,comprimento_mm,perda_mm,preco_servico,material_produto_id',ordem:'produto_id'},
+  movimentosIndustrial:{tabela:'estoque_movimentos',campos:'id,produto_id,data,tipo,quantidade,unidade,custo_unitario,pedido_compra_id,nfe_entrada_id',ordem:'id'},
+  notasIndustrial:{tabela:'nfe_entrada',campos:'id,empresa_id,pedido_compra_id,situacao,situacao_sefaz',ordem:'id'},
+  pedidosIndustrial:{tabela:'pedidos_compra',campos:'id,empresa_id,situacao',ordem:'id'},
   empresasCustos: {tabela:'empresas',campos:'id,regime,ativa',ordem:'id'},
   produtosCustos: {tabela:'produtos',campos:'id,custo_referencia,custo_referencia_em',ordem:'id'},
   anuncios: { tabela:'anuncios', campos:'id,canal_id,anuncio_id,variacao_id,sku,titulo,produto_id,situacao,revisado_em,atualizado_em', ordem:'id' },
@@ -51,7 +57,7 @@ function validarToken(token, agora) {
 }
 // O JWT é validado de verdade pelo Supabase. O teste local só impede configuração indevida.
 // fetchFn existe para testes: nenhum endpoint pode ser fornecido pelo usuário.
-export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=fetch, tamanhoPagina=500, maxPaginas=24, sinal, historicoComercial=false,diagnosticoCustos=false}) {
+export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=fetch, tamanhoPagina=500, maxPaginas=24, sinal, historicoComercial=false,diagnosticoCustos=false,produtoIndustrial=null}) {
   validarToken(token,agora);
   if(typeof chavePublica!=='string'||!chavePublica.startsWith('sb_publishable_')) throw new Error('Chave pública do projeto inválida.');
   if(!Number.isInteger(tamanhoPagina)||tamanhoPagina<1||tamanhoPagina>500||!Number.isInteger(maxPaginas)||maxPaginas<1||maxPaginas>24)throw Error('Limite de paginação inválido.');
@@ -115,6 +121,48 @@ export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=
     custos={empresas:(dados.empresasCustos??[]).filter(x=>empresas.includes(id(x.id))),referencias:falha?[]:refs,fontes:{empresas:fontes.empresasCustos??{situacao:'vazia'},referencias:{situacao:falha?'incompleta':refs.length?'lida':'vazia'}}};
     delete dados.empresasCustos;delete fontes.empresasCustos;delete dados.produtosCustos;delete fontes.produtosCustos;
   }
+  let industrial=null;
+  if(produtoIndustrial!==null&&produtoIndustrial!==''){
+    const raiz=id(produtoIndustrial),vinculos=(dados.anuncios??[]).filter(x=>id(x.produto_id)===raiz);
+    const cs=new Set(vinculos.map(x=>id(x.canal_id))),empresas=[...new Set(canais.filter(c=>cs.has(id(c.id))).map(c=>id(c.empresa_id)).filter(x=>/^\d+$/.test(x)))];
+    const ids=new Set([raiz]),estrutura=[],ps=[],movimentos=[],notas=[],pedidos=[],usinagem=[];
+    let completo=/^\d+$/.test(raiz)&&vinculos.length>0&&empresas.length>0,frente=[raiz];
+    const good=nome=>['lida','vazia'].includes(fontes[nome]?.situacao);
+    const limparFontes=['estruturaIndustrial','produtosIndustrial','usinagemIndustrial','movimentosIndustrial','notasIndustrial','pedidosIndustrial'];
+    // Uma raiz vinculada, no máximo 100 produtos, 8 níveis, consulta somente GET.
+    for(let nivel=0;completo&&frente.length;nivel++){
+      if(nivel>=8){completo=false;break;}
+      await ler('estruturaIndustrial',{produto_id:'in.('+frente.join(',')+')',ativo:'eq.true'});
+      if(!good('estruturaIndustrial')||dados.estruturaIndustrial.some(x=>!frente.includes(id(x.produto_id))||!/^\d+$/.test(id(x.componente_id)))){completo=false;break;}
+      estrutura.push(...dados.estruturaIndustrial);const prox=[];
+      for(const x of dados.estruturaIndustrial){const k=id(x.componente_id);if(!ids.has(k)){ids.add(k);prox.push(k);}}
+      if(ids.size>100||estrutura.length>512){completo=false;break;}frente=prox;
+    }
+    let fonteMovimentos='indisponivel';
+    if(completo){
+      const all=[...ids],f={id:'in.('+all.join(',')+')'};
+      await ler('produtosIndustrial',f);
+      if(!good('produtosIndustrial')||dados.produtosIndustrial.length!==all.length||new Set(dados.produtosIndustrial.map(x=>id(x.id))).size!==all.length||dados.produtosIndustrial.some(x=>!ids.has(id(x.id))))completo=false;else ps.push(...dados.produtosIndustrial);
+      if(completo){
+        await ler('usinagemIndustrial',{produto_id:'in.('+all.join(',')+')'});
+        if(good('usinagemIndustrial')&&dados.usinagemIndustrial.every(x=>ids.has(id(x.produto_id))))usinagem.push(...dados.usinagemIndustrial);else completo=false;
+        await ler('movimentosIndustrial',{produto_id:'in.('+all.join(',')+')',tipo:'eq.entrada_compra',data:'gte.'+diasAntes(agora,180)});
+        fonteMovimentos=fontes.movimentosIndustrial.situacao;
+        if(good('movimentosIndustrial')&&dados.movimentosIndustrial.every(x=>ids.has(id(x.produto_id))&&x.tipo==='entrada_compra'))movimentos.push(...dados.movimentosIndustrial);else completo=false;
+        for(const [nome,field,destino] of [['notasIndustrial','nfe_entrada_id',notas],['pedidosIndustrial','pedido_compra_id',pedidos]]){
+          const docs=[...new Set(movimentos.map(x=>id(x[field])).filter(x=>/^\d+$/.test(x)))];
+          if(docs.length>500){completo=false;break;}
+          for(let i=0;i<docs.length;i+=100){const lote=docs.slice(i,i+100);
+            await ler(nome,{id:'in.('+lote.join(',')+')',empresa_id:'in.('+empresas.join(',')+')'});
+            if(!good(nome)||dados[nome].some(x=>!lote.includes(id(x.id))||!empresas.includes(id(x.empresa_id)))){completo=false;break;}
+            destino.push(...dados[nome]);
+          }
+        }
+      }
+    }
+    industrial={raiz,empresas,produtos:ps,estrutura,movimentos,notas,pedidos,usinagem,completo,fonteMovimentos};
+    for(const n of limparFontes){delete dados[n];delete fontes[n];}
+  }
   let comercial=null;
   if(historicoComercial===true){
     const semanas=semanasComerciais(agora),fontesHistorico={},fontesShopeeAds={},linhasHistorico=[],linhasShopeeAds=[];
@@ -140,7 +188,7 @@ export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=
     delete dados.mlHistorico;delete fontes.mlHistorico;delete dados.shopeeAdsHistorico;delete fontes.shopeeAdsHistorico;
     comercial={linhasHistorico,fontesHistorico,linhasShopeeAds,fontesShopeeAds};
   }
-  return {dados,fontes,comercial,custos,consultadoEm:new Date(agora).toISOString()};
+  return {dados,fontes,comercial,custos,industrial,consultadoEm:new Date(agora).toISOString()};
 }
 function maisRecente(l,campos,por){
   const m=new Map();

@@ -211,3 +211,24 @@ filtro explícito dos IDs existentes, sem guardar resultados no laboratório.
 As fontes reais foram conferidas em leitura de metadados; o adaptador foi
 testado com respostas fictícias, não com sessão autenticada de produção.
 Ver [PLANO-CUSTOS-E-PRECIFICACAO.md](./PLANO-CUSTOS-E-PRECIFICACAO.md).
+
+## Etapa 8 — formação automática de custos industriais
+
+Abra `custos-industriais-demo.html` no servidor local. Simula um intake com
+submontagem, tubo consumido em mm e comprado em m, perdas de rendimento,
+mão de obra, energia variável, serviço terceirizado e embalagem. Alterna entre
+duas empresas fictícias: fabricação e transferência documentada.
+`custos-industriais.mjs` calcula candidato por empresa e SKU com composição
+recursiva e fontes revisadas, valida duplicatas, ciclos, opcionais, unidade,
+perdas, conciliação e operações. Perfil candidato sempre fica não validado
+para preço; a aprovação exige futura integração de revisão no servidor.
+Não representa cálculo de estoque/CMV real nem custo de absorção.
+
+Na consulta local, informe opcionalmente ID interno de produto vinculado
+para diagnóstico de estrutura e recebimentos. O adaptador reúne candidatos
+com dupla evidência de empresa (NF de entrada + pedido), não presume que
+produto/estoque/ordem pertença a um CNPJ sem vínculo documentado. Escopo
+limitado e somente GET. A estrutura e vínculos foram investigados por leitura
+de metadados e consulta agregada; o fluxo autenticado foi testado apenas com
+dados fictícios. Não há leitura de folha de pagamento ou escrita em produção.
+Veja [PLANO-CUSTO-INDUSTRIAL.md](./PLANO-CUSTO-INDUSTRIAL.md).
