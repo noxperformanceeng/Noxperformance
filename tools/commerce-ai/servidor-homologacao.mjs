@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {dirname,join} from 'node:path';
 const raiz=dirname(fileURLToPath(import.meta.url));
-const arquivos=new Set(['central-real.html','central-real-interface.mjs','central-real.mjs','homologacao.html','homologacao-interface.mjs','homologacao.mjs','leitura.mjs','comercial.mjs','operacao.mjs','decisoes.mjs','auditoria.mjs','observador.mjs','rentabilidade.mjs','custos-industriais.mjs','diretor.mjs','diretor-interface.mjs']);
+const arquivos=new Set(['central-real.html','central-real-interface.mjs','central-real.mjs','contratos-operacionais.mjs','homologacao.html','homologacao-interface.mjs','homologacao.mjs','leitura.mjs','comercial.mjs','operacao.mjs','decisoes.mjs','auditoria.mjs','observador.mjs','rentabilidade.mjs','custos-industriais.mjs','diretor.mjs','diretor-interface.mjs']);
 const csp="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' https://qijeqdfhwwruhoruvvgb.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 export async function iniciarHomologacao({porta=8766,chavePublica=process.env.NOX_SUPABASE_PUBLISHABLE_KEY}={}){
   if(chavePublica!==undefined&&!/^sb_publishable_[A-Za-z0-9_-]+$/.test(chavePublica))throw Error('Apenas chave pública publishable é aceita; nunca secret/service_role.');

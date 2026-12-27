@@ -13,17 +13,17 @@ const numero=id=>el(id).value.trim()===''?null:Number(el(id).value);
 const botao=(nome,fn)=>{const b=node('button',nome);b.onclick=fn;return b;};
 function render(){if(!estado)return;
  const e=esc(),c=estado.catalogo.find(a=>a.canal===e.canal&&a.empresa===e.empresa);
- const card=node('article');card.className='card';card.append(node('h3',c.titulo),node('p',c.anuncio+' · '+c.sku+' · '+c.situacao),node('p','R$ '+c.preco+' · estoque '+c.estoque+' · prazo '+c.prazo+' dias'),node('small','Dados demonstrativos de referência; cenário e regras são revalidados na autonomia.'));
+ const card=node('article');card.className='card';card.append(node('h3',c.titulo),node('p',c.anuncio+' · '+c.sku+' · '+c.situacao),node('p','R$ '+c.preco+' · estoque '+c.estoque+' · prazo '+c.prazo+' dias'),node('small','Dados demonstrativos de referência; cenário vigente: '+(estado.autonomia.cenarios.find(x=>x.empresa===e.empresa&&x.canal===e.canal)?.caso??'normal')+'. A evidência efetiva está na solicitação e é revalidada antes do conector.'));
  el('catalogo').replaceChildren(card);
  const f=estado.autonomia.solicitacoes.filter(t=>t.empresa===e.empresa&&t.canal===e.canal&&Object.hasOwn(ACOES,t.acao)).reverse();
  el('fila').replaceChildren(...(f.length?f.map(t=>{
   const n=node('article');n.className='card';n.append(node('h3',ACOES[t.acao]+' · '+t.estado),node('p',t.motivo),node('p','Aprovações: '+(t.aprovacoes.map(a=>a.papel).join(', ')||'nenhuma')+' / '+(t.papeis.join(', ')||'não exigida')),node('small',t.razao??'Expira: '+new Date(t.expiraEm).toLocaleString('pt-BR')),node('pre',JSON.stringify(previa(t),null,2)));
   if(['aguarda_aprovacao','pronta_simulacao'].includes(t.estado)){const row=node('div');row.className='row';if(t.estado==='aguarda_aprovacao')row.append(botao('Aprovar',()=>autonomia(t.id,'aprovar',el('papel').value)));row.append(botao('Rejeitar',()=>autonomia(t.id,'rejeitar',el('papel').value)));if(t.estado==='pronta_simulacao')row.append(botao('Revalidar e simular',()=>autonomia(t.id,'simular','agente')));n.append(row);}
-  if(t.estado==='simulada_sem_execucao'&&['pausar','reativar'].includes(t.acao)){
+  if(t.estado==='simulada_sem_execucao'&&['pausar','reativar','estoque','prazo'].includes(t.acao)){
    const r=estado.conector.registros.find(x=>x.solicitacao===t.id);
-   if(r)n.append(node('p','Conector fictício: '+r.estado+' · '+r.tentativas+' tentativa(s) · nenhuma chamada externa'));
-   if(!r||['incerto','divergente'].includes(r.estado)){
-    const row=node('div');row.className='row';const select=node('select');const op=r?['confirmar','divergir','indisponivel']:['confirmar','rejeitar','timeout','divergir'];for(const x of op)select.append(new Option(x,x));
+   if(r){n.append(node('p','Conector fictício: '+r.estado+' · '+r.tentativas+' tentativa(s) · nenhuma chamada externa'));if(r.versaoConector===2)n.append(node('pre',JSON.stringify({antes:r.antes,esperado:r.esperado,observado:r.observado,contrato:r.contratoOficial},null,2)));else if(['incerto','divergente'].includes(r.estado))n.append(node('p','Registro legado: revisão manual necessária.'));}
+   if(!r||r.versaoConector===2&&['incerto','divergente'].includes(r.estado)){
+    const row=node('div');row.className='row';const select=node('select');const op=r?['confirmar','divergir','indisponivel','alvo_trocado','efeito_colateral']:['confirmar','rejeitar','timeout','divergir','ack_sem_releitura','alvo_trocado','efeito_colateral'];for(const x of op)select.append(new Option(x,x));
     row.append(select,botao(r?'Simular releitura':'Testar conector fictício',()=>enviar('/api/conector',{id:crypto.randomUUID(),solicitacao:t.id,tipo:r?'reconciliar':'testar',cenario:select.value},estado.conector.versao)));n.append(row);
    }
   }return n;

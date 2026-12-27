@@ -21,7 +21,7 @@ export const REGRAS=Object.freeze({
  ads:regra(3,3,['comercial'],['financeiro','diretor']),
  promocao:regra(3,3,['rentabilidade'],['financeiro','diretor'])
 });
-const cas=['normal','risco','sem_custo','desatualizado','ferias'];
+const cas=['normal','risco','sem_custo','desatualizado','ferias','homologacao_ativo','homologacao_pausado'];
 const chave=(...v)=>JSON.stringify(v);
 const escopo=(e,c)=>ESCOPO_DEMO.find(s=>s.empresa===e&&s.canal===c);
 const autorizacao=(s,a)=>s.permissoes.find(p=>p.empresa===a.empresa&&p.canal===a.canal&&p.agente===a.agente&&p.acao===a.acao);
@@ -43,6 +43,9 @@ function contexto(s,a,externo,agora){
  const base=cenarios(agora).find(x=>x.canal===a.canal);
  // Todos os fatos, inclusive os positivos, são artificialmente gerados no servidor.
  const anuncio={...base,empresa:esc.empresa,variacao:'',produtoId:'PROD-'+base.sku};
+ if(['homologacao_ativo','homologacao_pausado'].includes(caso)){
+  anuncio.situacao=caso==='homologacao_ativo'?'ativo':'pausado';anuncio.atualizadoEm=em(agora);anuncio.vinculoValidado=true;
+ }
  if(caso==='risco'){anuncio.estoqueFisico=1;anuncio.capacidadeConfirmada=true;anuncio.prazoSeguro=4;}
  if(caso==='sem_custo')anuncio.custosValidados=false;
  if(caso==='desatualizado')anuncio.atualizadoEm=em(agora-48*3600000);
@@ -145,9 +148,23 @@ export function evoluirAutonomia(estado,cmd,externo,agora=Date.now()){
    }else if(tipo==='simular'){
     if(papel!=='agente'||t.estado!=='pronta_simulacao'||!t.papeis.every(p=>t.aprovacoes.some(x=>x.papel===p)))return erro('Aprovações independentes ainda não concluídas.');
     t.estado='simulada_sem_execucao';t.encerradaEm=em(agora);t.executada=false;
+    const c=contexto(s,a,externo,agora);
+    if(c&&['pausar','reativar','estoque','prazo'].includes(t.acao)){
+     const ml=t.canal!=='SHOPEE-DEMO',an=c.anuncio;
+     // Valores abaixo são premissas explícitas de homologação, não informações do ERP/marketplace.
+     t.evidenciaConector={origem:'fixture_homologacao_v1',plataforma:ml?'mercado_livre':'shopee',situacao:an.situacao,estoque:an.estoque,prazo:an.prazo,variacao:'',temVariacoes:false,capacidadeConfirmada:an.capacidadeConfirmada,calendarioConfirmado:an.calendarioValidado,ferias:c.cal.vigentes.length>0,substatus:an.situacao==='pausado'?'pausa_manual':'nenhum',saldoLiquido:Math.max(0,an.estoqueFisico-1),reservaPromocao:0,prazoSeguro:2,logistica:'propria',modeloEstoque:ml?'legado_item':'seller_simples',prazoCategoriaConfirmado:true,minPrazoCategoria:ml?0:3,maxPrazoCategoria:ml?45:15,preVenda:!ml};
+    }
    }
   }
  }
  if(s.revisao!==estado.revisao)for(const t of s.solicitacoes.filter(x=>['aguarda_aprovacao','pronta_simulacao'].includes(x.estado))){t.estado='invalidada';t.encerradaEm=em(agora);t.razao='Política, cenário ou parada alterada; nova solicitação necessária.';}
  registrar(s,tipo,papel,cmd.motivo.trim(),agora,{id:cmd.id??null,empresa:cmd.empresa??null,canal:cmd.canal??null,acao:cmd.acao??null,nivel:cmd.nivel??null});s.versao++;return {ok:true,estado:s,executavel:false};
+}
+
+// Revalidação de política/contexto no momento do transporte fictício. Exclui somente a própria simulação concluída.
+export function revalidarConector(s,t,externo,agora=Date.now()){
+ if(!t?.evidenciaConector||!Number.isFinite(Date.parse(t.expiraEm))||Date.parse(t.expiraEm)<=agora)return false;
+ const a=Object.fromEntries(['empresa','canal','anuncio','variacao','agente','acao','valor','motivo'].map(k=>[k,t[k]]));
+ const g=avaliarAutonomia({...s,solicitacoes:s.solicitacoes.filter(x=>x.id!==t.id)},a,externo,agora);
+ return g.estado!=='bloqueada'&&g.assinatura===t.assinatura&&chave(g.papeis??[])===chave(t.papeis);
 }

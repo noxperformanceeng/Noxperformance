@@ -1,4 +1,5 @@
 // Catálogo real: leitura GET do ERP, nenhuma credencial persistida e nenhuma permissão de escrita.
+import {contratoML,candidatoShopee} from './contratos-operacionais.mjs';
 import {consultar,consolidar} from './leitura.mjs';
 export const ESCOPO_NOX=Object.freeze([
  Object.freeze({canal:'1',empresa:'1',plataforma:'mercado_livre'}),
@@ -51,7 +52,7 @@ export function preverOperacao(catalogo,alvo,acao,valor,agora=Date.now()){
  const r=catalogo?.ok&&catalogo.linhas.find(x=>x.chave===alvo);
  if(!r||!Object.hasOwn(OPERACOES,acao))return {ok:false,executavel:false,bloqueios:['Alvo ou operação inválida.']};
  const status=['pausar','reativar'].includes(acao);
- if(status?valor!==null:!Number.isFinite(valor)||valor<0||(['estoque','prazo'].includes(acao)&&!Number.isSafeInteger(valor))||(['preco','promocao','ads'].includes(acao)&&(valor<=0||Math.abs(valor*100-Math.round(valor*100))>1e-7)))return {ok:false,executavel:false,bloqueios:['Valor inválido.']};
+ if(status?valor!==null:!Number.isFinite(valor)||valor<0||(['estoque','prazo'].includes(acao)&&(!Number.isSafeInteger(valor)||valor>(acao==='prazo'?90:100000)))||(['preco','promocao','ads'].includes(acao)&&(valor<=0||Math.abs(valor*100-Math.round(valor*100))>1e-7)))return {ok:false,executavel:false,bloqueios:['Valor inválido.']};
  if(!fresca(catalogo.consultadoEm,agora,300000))bloqueios.push('Catálogo expirado; consulte novamente.');
  if(catalogo.parcial)bloqueios.push('Uma ou mais fontes estão incompletas.');
  if(!r.contaAtiva||!r.identidadeValida)bloqueios.push('Conta inativa ou identificador inválido.');
@@ -64,7 +65,9 @@ export function preverOperacao(catalogo,alvo,acao,valor,agora=Date.now()){
  if(r.plataforma==='shopee')bloqueios.push('Contrato oficial de escrita, modo férias, assinatura e permissões da loja não homologados.');
  if(acao==='prazo'&&r.plataforma==='mercado_livre')bloqueios.push('Categoria, limite e logística Flex/Full precisam ser verificados; não basta o prazo ERP.');
  if(acao==='estoque'&&r.plataforma==='mercado_livre')bloqueios.push('Modelo de estoque e logística não identificados; estoque Full não é saldo físico.');
- // Apenas o contrato de status do item simples ML foi confirmado documentalmente.
- const contrato=r.plataforma==='mercado_livre'&&status&&r.identidadeValida&&!r.variacao&&!r.possuiVariacoes?{metodo:'PUT',recurso:'/items/'+r.anuncio,corpo:{status:acao==='pausar'?'paused':'active'},documentacao:'https://developers.mercadolivre.com.br/pt_br/referencias-de-dominios-produtos-e-atributos-para-autopecas/servico-sincronizacao-de-publicacoes',enviado:false}:null;
- return {ok:true,executavel:false,alvo:{empresa:r.empresaId,canal:r.canal,plataforma:r.plataforma,anuncio:r.anuncio,variacao:r.variacao},acao,valor,observado:{situacao:r.situacao,preco:r.preco,estoqueAnuncio:r.estoqueAnuncio,atualizadoEm:r.situacaoEm},contrato,bloqueios};
+ // Contrato documental condicional, nunca uma autorização ou chamada de escrita.
+ if(acao==='prazo'&&r.plataforma==='mercado_livre'&&valor>45)bloqueios.push('Prazo maior que o limite documental de 45 dias.');
+ const contrato=r.plataforma==='mercado_livre'&&r.identidadeValida&&!r.variacao&&!r.possuiVariacoes?contratoML({anuncio:r.anuncio,acao,valor}):null;
+ const candidato=r.plataforma==='shopee'?candidatoShopee(acao):null;
+ return {ok:true,executavel:false,alvo:{empresa:r.empresaId,canal:r.canal,plataforma:r.plataforma,anuncio:r.anuncio,variacao:r.variacao},acao,valor,observado:{situacao:r.situacao,preco:r.preco,estoqueAnuncio:r.estoqueAnuncio,atualizadoEm:r.situacaoEm},contrato,candidato,bloqueios};
 }

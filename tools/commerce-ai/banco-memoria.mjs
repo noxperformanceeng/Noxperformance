@@ -131,7 +131,7 @@ export function abrirMemoria(caminho){
       const ant=typeof cmd?.id==='string'?db.prepare('SELECT entrada FROM conector_diario WHERE id=?').get(cmd.id):null;
       if(ant){db.exec('ROLLBACK');return ant.entrada===canon?{ok:true,estado:s,repetida:true,executada:false}:{ok:false,conflito:true,erros:['Identificador reutilizado.']};}
       if(versao!==s.versao){db.exec('ROLLBACK');return {ok:false,conflito:true,erros:['Histórico do conector mudou; recarregue.']};}
-      const r=evoluirConector(s,cmd,lerAutonomia(),agora);if(!r.ok){db.exec('ROLLBACK');return r;}
+      const r=evoluirConector(s,cmd,lerAutonomia(),agora,{eventos:ler().eventos,tarefas:lerAuditoria().tarefas});if(!r.ok){db.exec('ROLLBACK');return r;}
       db.prepare('INSERT INTO conector_diario(id,entrada,estado) VALUES(?,?,?)').run(cmd.id,canon,JSON.stringify(r.estado));db.exec('COMMIT');return r;
     }catch(e){db.exec('ROLLBACK');throw e;}
   }
