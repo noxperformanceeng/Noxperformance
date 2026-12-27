@@ -232,3 +232,14 @@ limitado e somente GET. A estrutura e vínculos foram investigados por leitura
 de metadados e consulta agregada; o fluxo autenticado foi testado apenas com
 dados fictícios. Não há leitura de folha de pagamento ou escrita em produção.
 Veja [PLANO-CUSTO-INDUSTRIAL.md](./PLANO-CUSTO-INDUSTRIAL.md).
+
+## Etapa 9 — auditoria e qualidade de dados
+
+`auditoria.mjs` identifica inconsistências e lacunas de evidência por escopo
+e agrupa falhas por área funcional. A consulta real pode incluir diagnóstico
+adicional de encargos, competências fiscais e eventos antigos do ML, somente
+GET e sem persistir resultados ou enviar tarefas. Em `auditoria-demo.html`,
+a fila fictícia persistente no laboratório encaminha por área, deduplica,
+acompanha prazos, registra tratamento, exige nova leitura para encerrar
+e reabre recorrências. Não há vinculação a funcionários, comunicação ou
+integração de escrita. Veja [PLANO-AUDITORIA-QUALIDADE.md](./PLANO-AUDITORIA-QUALIDADE.md).

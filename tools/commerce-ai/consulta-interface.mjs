@@ -1,3 +1,4 @@
+import {auditarERP,AREAS} from './auditoria.mjs';
 import {diagnosticarIndustrial} from './custos-industriais.mjs';
 import {diagnosticarCustos} from './rentabilidade.mjs';
 import {analisarComercial} from './comercial.mjs';
@@ -6,7 +7,7 @@ import {triagemLeitura} from './observador.mjs';
 import {consultar,consolidar} from './leitura.mjs';
 const el=id=>document.getElementById(id);
 const local=['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&['http:','https:'].includes(location.protocol);
-let leitura=null,comercial=null,custos=null,industrial=null,pagina=0,geracao=0,controle=null;
+let leitura=null,comercial=null,custos=null,industrial=null,auditoria=null,pagina=0,geracao=0,controle=null;
 const tamanho=40;
 const node=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text??'—';if(cls)n.className=cls;return n;};
 const fmt=v=>v===null||v===undefined?'—':Number(v).toLocaleString('pt-BR');
@@ -23,12 +24,12 @@ async function chaveLocal(){
   if(url?.[1]!=='https://qijeqdfhwwruhoruvvgb.supabase.co'||!chave?.[1]?.startsWith('sb_publishable_'))throw Error('Configuração pública inesperada.');
   return chave[1];
 }
-function limpar(){controle?.abort();controle=null;geracao++;leitura=null;comercial=null;custos=null;industrial=null;pagina=0;el('token').value='';el('resultado').hidden=true;el('linhas').replaceChildren();el('fontes').replaceChildren();el('indicadores').replaceChildren();el('triagem').replaceChildren();el('comercial').replaceChildren();el('custos').replaceChildren();el('industrial').replaceChildren();el('conta').replaceChildren(new Option('Todas',''));el('busca').value='';el('filtro').value='';el('total').textContent='';el('buscar').disabled=!local;status('Consulta removida da memória da interface.');}
+function limpar(){controle?.abort();controle=null;geracao++;leitura=null;comercial=null;custos=null;industrial=null;auditoria=null;pagina=0;el('token').value='';el('resultado').hidden=true;el('linhas').replaceChildren();el('fontes').replaceChildren();el('indicadores').replaceChildren();el('triagem').replaceChildren();el('comercial').replaceChildren();el('custos').replaceChildren();el('industrial').replaceChildren();el('auditoria').replaceChildren();el('conta').replaceChildren(new Option('Todas',''));el('busca').value='';el('filtro').value='';el('total').textContent='';el('buscar').disabled=!local;status('Consulta removida da memória da interface.');}
 el('limpar').onclick=limpar;
 el('conectar').onsubmit=async e=>{
   e.preventDefault();if(!local)return;
-  controle?.abort();const ctrl=new AbortController();controle=ctrl;const g=++geracao;let token=el('token').value.trim();el('token').value='';el('buscar').disabled=true;el('resultado').hidden=true;leitura=null;comercial=null;custos=null;industrial=null;el('comercial').replaceChildren();el('custos').replaceChildren();el('industrial').replaceChildren();el('linhas').replaceChildren();status('Consultando fontes em leitura…');
-  try{const chavePublica=await chaveLocal();const r=await consultar({token,chavePublica,sinal:ctrl.signal,historicoComercial:el('historico-comercial').checked,diagnosticoCustos:el('diagnostico-custos').checked,produtoIndustrial:el('produto-industrial').value.trim()});if(g!==geracao)return;leitura=consolidar(r);comercial=r.comercial?analisarComercial({leitura,...r.comercial,agora:Date.parse(r.consultadoEm)}):null;custos=r.custos?diagnosticarCustos({leitura,...r.custos}):null;industrial=r.industrial?diagnosticarIndustrial(r.industrial):null;mostrar();status('Consulta concluída em '+data(r.consultadoEm)+'. Nenhum registro alterado.');}
+  controle?.abort();const ctrl=new AbortController();controle=ctrl;const g=++geracao;let token=el('token').value.trim();el('token').value='';el('buscar').disabled=true;el('resultado').hidden=true;leitura=null;comercial=null;custos=null;industrial=null;auditoria=null;el('comercial').replaceChildren();el('custos').replaceChildren();el('industrial').replaceChildren();el('auditoria').replaceChildren();el('linhas').replaceChildren();status('Consultando fontes em leitura…');
+  try{const chavePublica=await chaveLocal();const r=await consultar({token,chavePublica,sinal:ctrl.signal,historicoComercial:el('historico-comercial').checked,diagnosticoCustos:el('diagnostico-custos').checked,produtoIndustrial:el('produto-industrial').value.trim(),auditoriaERP:el('auditoria-erp').checked});if(g!==geracao)return;leitura=consolidar(r);comercial=r.comercial?analisarComercial({leitura,...r.comercial,agora:Date.parse(r.consultadoEm)}):null;custos=r.custos?diagnosticarCustos({leitura,...r.custos}):null;industrial=r.industrial?diagnosticarIndustrial(r.industrial):null;auditoria=auditarERP({leitura,dados:r.dados,custos:r.custos,industrial,extra:r.auditoria,agora:Date.parse(r.consultadoEm)});mostrar();status('Consulta concluída em '+data(r.consultadoEm)+'. Nenhum registro alterado.');}
   catch(e){if(g===geracao)status(e instanceof Error?e.message:'Não foi possível consultar.',true);}
   finally{token='';if(g===geracao){controle=null;el('buscar').disabled=false;}}
 };
@@ -37,6 +38,13 @@ function mostrar(){
   el('fontes').replaceChildren(...Object.entries(leitura.fontes).map(([k,f])=>node('span',k+' · '+f.situacao+' ('+fmt(f.linhas)+')','pill source')));
   const a=leitura.linhas;
   renderComercial(el('comercial'),comercial);
+  if(auditoria){
+    const dest=el('auditoria');dest.replaceChildren(node('p',auditoria.pendencias.length+' sinais de pendência · '+auditoria.incertas.length+' verificações inconclusivas. Sem envio de tarefas. Áreas sugeridas, não pessoas validadas.'));
+    for(const g of auditoria.grupos.filter(x=>x.total)){
+      dest.append(node('strong',g.nome+' · '+g.total+' pendências ('+g.criticas+' prioritárias)'));
+      const l=node('ul','');for(const p of auditoria.pendencias.filter(x=>x.area===g.area).slice(0,5))l.append(node('li',p.titulo+' · '+(p.escopo.empresaId?'Empresa '+p.escopo.empresaId+' · ':'')+(p.escopo.canal?'Conta '+p.escopo.canal+' · ':'')+p.escopo.id+' — '+p.evidencia));dest.append(l);
+    }
+  }
   if(industrial){
     const d=node('div','');d.append(node('strong','Produto '+industrial.raiz+' · '+(industrial.completo?'leitura dentro dos limites (não comprova cobertura total)':'leitura parcial/indisponível')),node('p',industrial.produtosMapeados+' produtos mapeados · '+industrial.componentesAtivos+' componentes ativos · '+industrial.opcionais+' opcionais · '+industrial.servicosReferencia+' referências de usinagem'),node('p',industrial.movimentosIdentidadeIndefinida+' movimentos sem dupla evidência de CNPJ/unidade. '+industrial.nota));
     for(const e of industrial.empresas)d.append(node('p','Empresa ID '+e.empresaId+' · '+e.movimentosComDuplaEvidencia+' movimentos candidatos · '+e.folhasComCandidato+' componentes-folha com candidato · '+e.folhasSemCandidato.length+' sem candidato · 0 custos aprovados.'));

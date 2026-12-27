@@ -1,3 +1,4 @@
+import {estadoAuditoria,evoluirAuditoria} from './auditoria-fluxo.mjs';
 import { prepararObservacao } from './captura-observador.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { estadoVazio, prepararRegistro, reduzir } from './memoria.mjs';
@@ -9,6 +10,10 @@ export function abrirMemoria(caminho){
       dado TEXT NOT NULL CHECK(json_valid(dado)), criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS observacoes (
       id TEXT PRIMARY KEY, dado TEXT NOT NULL CHECK(json_valid(dado)), entrada TEXT NOT NULL CHECK(json_valid(entrada)));
+    CREATE TABLE IF NOT EXISTS auditoria_diario (
+      seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, entrada TEXT NOT NULL CHECK(json_valid(entrada)), estado TEXT NOT NULL CHECK(json_valid(estado)));
+    CREATE TRIGGER IF NOT EXISTS aud_sem_edicao BEFORE UPDATE ON auditoria_diario BEGIN SELECT RAISE(ABORT,'Auditoria somente append'); END;
+    CREATE TRIGGER IF NOT EXISTS aud_sem_exclusao BEFORE DELETE ON auditoria_diario BEGIN SELECT RAISE(ABORT,'Auditoria somente append'); END;
     CREATE TRIGGER IF NOT EXISTS obs_sem_edicao BEFORE UPDATE ON observacoes BEGIN SELECT RAISE(ABORT,'Observação somente append'); END;
     CREATE TRIGGER IF NOT EXISTS obs_sem_exclusao BEFORE DELETE ON observacoes BEGIN SELECT RAISE(ABORT,'Observação somente append'); END;
     CREATE TRIGGER IF NOT EXISTS diario_sem_edicao BEFORE UPDATE ON diario BEGIN SELECT RAISE(ABORT,'Histórico somente append'); END;
@@ -40,5 +45,19 @@ export function abrirMemoria(caminho){
       db.exec('COMMIT');return r;
     }catch(e){db.exec('ROLLBACK');throw e;}
   }
-  return {ler,registrar,observacoes,observar,fechar:()=>db.close()};
+  function lerAuditoria(){const r=db.prepare('SELECT estado FROM auditoria_diario ORDER BY seq DESC LIMIT 1').get();return r?JSON.parse(r.estado):estadoAuditoria();}
+  function registrarAuditoria(entrada,versao,agora=Date.now()){
+    if(!entrada||typeof entrada.id!=='string'||!/^[0-9a-f-]{36}$/i.test(entrada.id)||!entrada.comando)return {ok:false,erros:['Identificador de auditoria inválido.']};
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      const s=lerAuditoria(),anterior=db.prepare('SELECT entrada FROM auditoria_diario WHERE id=?').get(entrada.id),canon=JSON.stringify(entrada.comando);
+      if(anterior){db.exec('ROLLBACK');return anterior.entrada===canon?{ok:true,estado:s,repetida:true}:{ok:false,conflito:true,erros:['Identificador já utilizado.']};}
+      if(versao!==s.versao){db.exec('ROLLBACK');return {ok:false,conflito:true,erros:['Auditoria atualizada; recarregue antes de continuar.']};}
+      const r=evoluirAuditoria(s,entrada.comando,agora);
+      if(!r.ok){db.exec('ROLLBACK');return r;}
+      db.prepare('INSERT INTO auditoria_diario(id,entrada,estado) VALUES(?,?,?)').run(entrada.id,canon,JSON.stringify(r.estado));
+      db.exec('COMMIT');return r;
+    }catch(e){db.exec('ROLLBACK');throw e;}
+  }
+  return {ler,registrar,observacoes,observar,lerAuditoria,registrarAuditoria,fechar:()=>db.close()};
 }

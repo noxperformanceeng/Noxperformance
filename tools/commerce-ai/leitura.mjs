@@ -2,6 +2,10 @@ import {semanasComerciais} from './comercial.mjs';
 // Consulta de dados já sincronizados no ERP. Somente GET; sem RPC, Edge Functions, autenticação ou escrita.
 const PROJETO = 'https://qijeqdfhwwruhoruvvgb.supabase.co';
 const FONTES = Object.freeze({
+  auditEncargos:{tabela:'encargos_tipos',campos:'id,plataforma,codigo,categoria_financeira_id,revisado_em',ordem:'id'},
+  auditFiscal:{tabela:'impostos_mes',campos:'empresa_id,competencia,faltando',ordem:'empresa_id,competencia'},
+  auditMLContas:{tabela:'ml_contas',campos:'canal_id,ml_user_id',ordem:'canal_id'},
+  auditMLEventos:{tabela:'ml_eventos',campos:'id,ml_user_id,recebido_em,processado_em',ordem:'id'},
   canais: { tabela:'canais_venda', campos:'id,nome,plataforma,empresa_id,situacao', ordem:'id', filtros:{plataforma:'in.(mercado_livre,shopee)'} },
   estruturaIndustrial:{tabela:'produto_estrutura',campos:'id,produto_id,componente_id,quantidade,opcional,ativo,compra_obrigatoria',ordem:'id'},
   produtosIndustrial:{tabela:'produtos',campos:'id,codigo,unidade,situacao,tipo',ordem:'id'},
@@ -57,7 +61,7 @@ function validarToken(token, agora) {
 }
 // O JWT é validado de verdade pelo Supabase. O teste local só impede configuração indevida.
 // fetchFn existe para testes: nenhum endpoint pode ser fornecido pelo usuário.
-export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=fetch, tamanhoPagina=500, maxPaginas=24, sinal, historicoComercial=false,diagnosticoCustos=false,produtoIndustrial=null}) {
+export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=fetch, tamanhoPagina=500, maxPaginas=24, sinal, historicoComercial=false,diagnosticoCustos=false,produtoIndustrial=null,auditoriaERP=false}) {
   validarToken(token,agora);
   if(typeof chavePublica!=='string'||!chavePublica.startsWith('sb_publishable_')) throw new Error('Chave pública do projeto inválida.');
   if(!Number.isInteger(tamanhoPagina)||tamanhoPagina<1||tamanhoPagina>500||!Number.isInteger(maxPaginas)||maxPaginas<1||maxPaginas>24)throw Error('Limite de paginação inválido.');
@@ -120,6 +124,28 @@ export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=
     }
     custos={empresas:(dados.empresasCustos??[]).filter(x=>empresas.includes(id(x.id))),referencias:falha?[]:refs,fontes:{empresas:fontes.empresasCustos??{situacao:'vazia'},referencias:{situacao:falha?'incompleta':refs.length?'lida':'vazia'}}};
     delete dados.empresasCustos;delete fontes.empresasCustos;delete dados.produtosCustos;delete fontes.produtosCustos;
+  }
+  let auditoria=null;
+  if(auditoriaERP===true){
+    const fontesAudit={},encargos=[],fiscal=[],eventos=[];
+    const empresas=[...new Set(canais.map(c=>id(c.empresa_id)).filter(x=>/^\d+$/.test(x)))];
+    await ler('auditEncargos');fontesAudit.encargos=fontes.auditEncargos;if(fontes.auditEncargos.situacao==='lida')encargos.push(...dados.auditEncargos);
+    if(empresas.length){await ler('auditFiscal',{empresa_id:'in.('+empresas.join(',')+')',competencia:'gte.'+diasAntes(agora,180)});fontesAudit.fiscal=fontes.auditFiscal;if(fontes.auditFiscal.situacao==='lida'&&dados.auditFiscal.every(x=>empresas.includes(id(x.empresa_id))))fiscal.push(...dados.auditFiscal);else if(fontes.auditFiscal.situacao==='lida')fontesAudit.fiscal={situacao:'incompleta'};}
+    if(ml.length){
+      await ler('auditMLContas',filtros(ml));fontesAudit.mlContas=fontes.auditMLContas;
+      for(const c of ml){
+        const matches=(dados.auditMLContas??[]).filter(x=>id(x.canal_id)===id(c.id)),m=matches[0],uid=id(m?.ml_user_id);
+        if(fontes.auditMLContas.situacao!=='lida'||matches.length!==1||!/^\d+$/.test(uid)||(dados.auditMLContas??[]).filter(x=>id(x.ml_user_id)===uid).length!==1||!c.empresa_id){
+          eventos.push({canal:id(c.id),empresaId:c.empresa_id??null,situacao:'indisponivel'});continue;
+        }
+        await ler('auditMLEventos',{ml_user_id:'eq.'+uid,processado_em:'is.null',recebido_em:'lt.'+new Date(agora-7200000).toISOString()});
+        const f=fontes.auditMLEventos,rows=dados.auditMLEventos??[],ok=f.situacao==='lida'&&rows.every(x=>id(x.ml_user_id)===uid&&x.processado_em===null&&Number.isFinite(Date.parse(x.recebido_em))&&Date.parse(x.recebido_em)<agora-7200000)&&new Set(rows.map(x=>id(x.id))).size===rows.length;
+        fontesAudit['mlEventos:'+id(c.id)]=ok?f:{situacao:f.situacao==='lida'?'incompleta':f.situacao};
+        eventos.push({canal:id(c.id),empresaId:c.empresa_id,situacao:ok?'lida':fontesAudit['mlEventos:'+id(c.id)].situacao,antigos:ok?rows.length:null,verificacaoCompleta:false});
+      }
+    }
+    auditoria={fontes:fontesAudit,encargos,fiscal,eventos};
+    for(const n of ['auditEncargos','auditFiscal','auditMLContas','auditMLEventos']){delete dados[n];delete fontes[n];}
   }
   let industrial=null;
   if(produtoIndustrial!==null&&produtoIndustrial!==''){
@@ -188,7 +214,7 @@ export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=
     delete dados.mlHistorico;delete fontes.mlHistorico;delete dados.shopeeAdsHistorico;delete fontes.shopeeAdsHistorico;
     comercial={linhasHistorico,fontesHistorico,linhasShopeeAds,fontesShopeeAds};
   }
-  return {dados,fontes,comercial,custos,industrial,consultadoEm:new Date(agora).toISOString()};
+  return {dados,fontes,comercial,custos,industrial,auditoria,consultadoEm:new Date(agora).toISOString()};
 }
 function maisRecente(l,campos,por){
   const m=new Map();
