@@ -6,7 +6,7 @@ import {join,dirname} from 'node:path';
 import {homedir} from 'node:os';
 import {abrirMemoria} from './banco-memoria.mjs';
 const raiz=dirname(fileURLToPath(import.meta.url));
-const arquivos=new Set(['index.html','interface.mjs','decisoes.mjs','operacao.mjs','memoria.mjs','memoria-client.mjs','observador.mjs','cenarios-observador.mjs','consulta.html','consulta-interface.mjs','leitura.mjs','comercial.mjs','comercial-demo.mjs','comercial-interface.mjs','comercial-demo.html','rentabilidade.mjs','rentabilidade-demo.mjs','rentabilidade-demo.html','custos-industriais.mjs','custos-industriais-demo.mjs','custos-industriais-demo.html','auditoria.mjs','auditoria-fluxo.mjs','auditoria-demo.html','auditoria-demo.mjs']);
+const arquivos=new Set(['index.html','interface.mjs','decisoes.mjs','operacao.mjs','memoria.mjs','memoria-client.mjs','observador.mjs','cenarios-observador.mjs','consulta.html','consulta-interface.mjs','leitura.mjs','comercial.mjs','comercial-demo.mjs','comercial-interface.mjs','comercial-demo.html','rentabilidade.mjs','rentabilidade-demo.mjs','rentabilidade-demo.html','custos-industriais.mjs','custos-industriais-demo.mjs','custos-industriais-demo.html','auditoria.mjs','auditoria-fluxo.mjs','auditoria-demo.html','auditoria-demo.mjs','diretor.mjs','diretor-demo.html','diretor-demo.mjs','diretor-interface.mjs']);
 const json=(res,codigo,obj)=>{res.writeHead(codigo,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(obj));};
 export async function iniciarServidor({porta=8765,caminho=join(homedir(),'.nox-commerce-ai','laboratorio.sqlite')}={}){
   if(caminho!==':memory:'){await mkdir(dirname(caminho),{recursive:true,mode:0o700});}
@@ -16,15 +16,15 @@ export async function iniciarServidor({porta=8765,caminho=join(homedir(),'.nox-c
     try{
       if(req.headers.host!==host)return json(res,403,{ok:false,erros:['Host local inválido.']});
       const url=new URL(req.url,origem);
-      if(['/api/memoria','/api/observador','/api/auditoria'].includes(url.pathname)){
-        const observador=url.pathname==='/api/observador',auditoria=url.pathname==='/api/auditoria';
-        if(req.method==='GET')return json(res,200,{ok:true,estado:auditoria?banco.lerAuditoria():observador?banco.observacoes():banco.ler()});
+      if(['/api/memoria','/api/observador','/api/auditoria','/api/diretor'].includes(url.pathname)){
+        const observador=url.pathname==='/api/observador',auditoria=url.pathname==='/api/auditoria',diretor=url.pathname==='/api/diretor';
+        if(req.method==='GET')return json(res,200,{ok:true,estado:diretor?banco.lerDiretor():auditoria?banco.lerAuditoria():observador?banco.observacoes():banco.ler()});
         if(req.method!=='POST')return json(res,405,{ok:false,erros:['Método não permitido.']});
         if(req.headers.origin!==origem||!/^application\/json(?:;|$)/i.test(req.headers['content-type']??''))return json(res,403,{ok:false,erros:['Somente a interface local pode registrar memória.']});
         let tam=0;const chunks=[];
         for await(const chunk of req){tam+=chunk.length;if(tam>100000){json(res,413,{ok:false,erros:['Registro muito grande.']});return;}chunks.push(chunk);}
         let dado;try{dado=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return json(res,400,{ok:false,erros:['JSON inválido.']});}
-        const r=auditoria?banco.registrarAuditoria(dado.comando,dado.versao):observador?banco.observar(dado.comando,dado.versao):banco.registrar(dado.comando,dado.versao);
+        const r=diretor?banco.registrarDiretor(dado.comando):auditoria?banco.registrarAuditoria(dado.comando,dado.versao):observador?banco.observar(dado.comando,dado.versao):banco.registrar(dado.comando,dado.versao);
         return json(res,r.ok?200:r.conflito?409:400,r);
       }
       if(req.method!=='GET')return json(res,405,{ok:false,erros:['Método não permitido.']});
@@ -37,7 +37,7 @@ export async function iniciarServidor({porta=8765,caminho=join(homedir(),'.nox-c
       let body;try{body=await readFile(path);}catch{return json(res,404,{ok:false,erros:['Arquivo não encontrado.']});}
       const html=nome.endsWith('.html');
       const h={'Content-Type':html?'text/html; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
-      if(nome==='index.html'||nome==='comercial-demo.html'||nome==='rentabilidade-demo.html'||nome==='custos-industriais-demo.html'||nome==='auditoria-demo.html')h['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+      if(nome==='index.html'||nome==='comercial-demo.html'||nome==='rentabilidade-demo.html'||nome==='custos-industriais-demo.html'||nome==='auditoria-demo.html'||nome==='diretor-demo.html')h['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
       res.writeHead(200,h);res.end(body);
     }catch{return json(res,500,{ok:false,erros:['Falha da memória local; nenhum êxito confirmado.']});}
   });

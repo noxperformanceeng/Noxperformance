@@ -243,3 +243,16 @@ a fila fictícia persistente no laboratório encaminha por área, deduplica,
 acompanha prazos, registra tratamento, exige nova leitura para encerrar
 e reabre recorrências. Não há vinculação a funcionários, comunicação ou
 integração de escrita. Veja [PLANO-AUDITORIA-QUALIDADE.md](./PLANO-AUDITORIA-QUALIDADE.md).
+
+## Etapa 10 — diretor executivo
+
+`diretor.mjs` coordena os resultados de leitura dos agentes existentes:
+operação, observador, memória, inteligência comercial, rentabilidade,
+custos industriais e auditoria. A consulta real inclui uma síntese no
+navegador, sem persistência; a página `diretor-demo.html` agrupa impasses
+fictícios, mantém até três decisões visíveis e permite registrar orientação
+simulada de priorização/devolução no diário SQLite local. Contexto alterado
+invalida orientação anterior, de modo que uma resposta não encerra tarefas
+nem libera ações. Propostas financeiras voltam aos especialistas, e dados
+faltantes não são tratados como aprovação. Nenhuma notificação real.
+Veja [PLANO-DIRETOR-EXECUTIVO.md](./PLANO-DIRETOR-EXECUTIVO.md).

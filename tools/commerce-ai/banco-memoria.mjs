@@ -1,3 +1,4 @@
+import {coordenar,validarDiretriz} from './diretor.mjs';
 import {estadoAuditoria,evoluirAuditoria} from './auditoria-fluxo.mjs';
 import { prepararObservacao } from './captura-observador.mjs';
 import { DatabaseSync } from 'node:sqlite';
@@ -10,6 +11,9 @@ export function abrirMemoria(caminho){
       dado TEXT NOT NULL CHECK(json_valid(dado)), criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS observacoes (
       id TEXT PRIMARY KEY, dado TEXT NOT NULL CHECK(json_valid(dado)), entrada TEXT NOT NULL CHECK(json_valid(entrada)));
+    CREATE TABLE IF NOT EXISTS diretor_diario (id TEXT PRIMARY KEY, entrada TEXT NOT NULL CHECK(json_valid(entrada)), dado TEXT NOT NULL CHECK(json_valid(dado)));
+    CREATE TRIGGER IF NOT EXISTS diretor_sem_edicao BEFORE UPDATE ON diretor_diario BEGIN SELECT RAISE(ABORT,'Diretor somente append'); END;
+    CREATE TRIGGER IF NOT EXISTS diretor_sem_exclusao BEFORE DELETE ON diretor_diario BEGIN SELECT RAISE(ABORT,'Diretor somente append'); END;
     CREATE TABLE IF NOT EXISTS auditoria_diario (
       seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, entrada TEXT NOT NULL CHECK(json_valid(entrada)), estado TEXT NOT NULL CHECK(json_valid(estado)));
     CREATE TRIGGER IF NOT EXISTS aud_sem_edicao BEFORE UPDATE ON auditoria_diario BEGIN SELECT RAISE(ABORT,'Auditoria somente append'); END;
@@ -59,5 +63,20 @@ export function abrirMemoria(caminho){
       db.exec('COMMIT');return r;
     }catch(e){db.exec('ROLLBACK');throw e;}
   }
-  return {ler,registrar,observacoes,observar,lerAuditoria,registrarAuditoria,fechar:()=>db.close()};
+  function diretrizes(){return db.prepare('SELECT dado FROM diretor_diario ORDER BY rowid').all().map(r=>JSON.parse(r.dado));}
+  function lerDiretor(agora=Date.now()){const ds=diretrizes();return {relatorio:coordenar({modo:'laboratorio',memoria:ler(),observacoes:observacoes(),estadoAuditoria:lerAuditoria(),diretrizes:ds,agora}),historico:ds.slice(-30).reverse()};}
+  function registrarDiretor(entrada,agora=Date.now()){
+    if(!entrada||typeof entrada.id!=='string')return {ok:false,erros:['Identificador inválido.']};
+    const canon=JSON.stringify(entrada,Object.keys(entrada).sort());
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      const ant=db.prepare('SELECT entrada FROM diretor_diario WHERE id=?').get(entrada.id);
+      if(ant){db.exec('ROLLBACK');return ant.entrada===canon?{ok:true,repetida:true,estado:lerDiretor(agora)}:{ok:false,conflito:true,erros:['Identificador reutilizado.']};}
+      const r=validarDiretriz(lerDiretor(agora).relatorio,entrada,agora);
+      if(!r.ok){db.exec('ROLLBACK');return r;}
+      db.prepare('INSERT INTO diretor_diario(id,entrada,dado) VALUES(?,?,?)').run(entrada.id,canon,JSON.stringify(r.diretriz));
+      db.exec('COMMIT');return {ok:true,estado:lerDiretor(agora)};
+    }catch(e){db.exec('ROLLBACK');throw e;}
+  }
+  return {ler,registrar,observacoes,observar,lerAuditoria,registrarAuditoria,lerDiretor,registrarDiretor,fechar:()=>db.close()};
 }
