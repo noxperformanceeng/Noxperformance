@@ -280,3 +280,15 @@ retenção de 90 dias, resumo móvel de 28 dias e pareceres independentes.
 A identidade real, emissão/renovação do token e instalação do agendamento
 não foram realizadas. Não habilita escrita ou autonomia. Veja
 [PLANO-HOMOLOGACAO-CONTINUA.md](./PLANO-HOMOLOGACAO-CONTINUA.md).
+
+## Etapa 13 — controle de autonomia
+
+`autonomia.mjs` adiciona política por empresa/conta/agente/ação, cinco
+níveis, negação por padrão, aprovação fictícia por papel, proteção
+condicionada, limites iniciais, parada global/por conta e revalidação
+de toda solicitação. `autonomia-demo.html` no servidor de laboratório
+usa diário SQLite append-only, recusa repetição, invalida autorizações
+vencidas ou modificadas e simula sem executar. Nenhuma ação real, nenhum
+grant, nenhum executor ou autenticação de produção. Os módulos antigos
+permanecem simulações; a porta deverá ser obrigatória na futura execução.
+Veja [PLANO-CONTROLE-AUTONOMIA.md](./PLANO-CONTROLE-AUTONOMIA.md).

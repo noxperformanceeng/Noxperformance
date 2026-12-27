@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+import {estadoAutonomia,evoluirAutonomia} from './autonomia.mjs';
 import {coordenar,validarDiretriz} from './diretor.mjs';
 import {estadoAuditoria,evoluirAuditoria} from './auditoria-fluxo.mjs';
 import { prepararObservacao } from './captura-observador.mjs';
@@ -11,6 +13,12 @@ export function abrirMemoria(caminho){
       dado TEXT NOT NULL CHECK(json_valid(dado)), criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS observacoes (
       id TEXT PRIMARY KEY, dado TEXT NOT NULL CHECK(json_valid(dado)), entrada TEXT NOT NULL CHECK(json_valid(entrada)));
+    CREATE TABLE IF NOT EXISTS autonomia_diario (seq INTEGER PRIMARY KEY,id TEXT NOT NULL UNIQUE,entrada TEXT NOT NULL CHECK(json_valid(entrada)),estado TEXT NOT NULL CHECK(json_valid(estado)));
+    CREATE TABLE IF NOT EXISTS autonomia_recusas (id TEXT PRIMARY KEY,hash TEXT NOT NULL,erros TEXT NOT NULL CHECK(json_valid(erros)),em TEXT NOT NULL);
+    CREATE TRIGGER IF NOT EXISTS autonomia_recusa_sem_edicao BEFORE UPDATE ON autonomia_recusas BEGIN SELECT RAISE(ABORT,'Recusa somente append'); END;
+    CREATE TRIGGER IF NOT EXISTS autonomia_recusa_sem_exclusao BEFORE DELETE ON autonomia_recusas BEGIN SELECT RAISE(ABORT,'Recusa somente append'); END;
+    CREATE TRIGGER IF NOT EXISTS autonomia_sem_edicao BEFORE UPDATE ON autonomia_diario BEGIN SELECT RAISE(ABORT,'Autonomia somente append'); END;
+    CREATE TRIGGER IF NOT EXISTS autonomia_sem_exclusao BEFORE DELETE ON autonomia_diario BEGIN SELECT RAISE(ABORT,'Autonomia somente append'); END;
     CREATE TABLE IF NOT EXISTS diretor_diario (id TEXT PRIMARY KEY, entrada TEXT NOT NULL CHECK(json_valid(entrada)), dado TEXT NOT NULL CHECK(json_valid(dado)));
     CREATE TRIGGER IF NOT EXISTS diretor_sem_edicao BEFORE UPDATE ON diretor_diario BEGIN SELECT RAISE(ABORT,'Diretor somente append'); END;
     CREATE TRIGGER IF NOT EXISTS diretor_sem_exclusao BEFORE DELETE ON diretor_diario BEGIN SELECT RAISE(ABORT,'Diretor somente append'); END;
@@ -78,5 +86,22 @@ export function abrirMemoria(caminho){
       db.exec('COMMIT');return {ok:true,estado:lerDiretor(agora)};
     }catch(e){db.exec('ROLLBACK');throw e;}
   }
-  return {ler,registrar,observacoes,observar,lerAuditoria,registrarAuditoria,lerDiretor,registrarDiretor,fechar:()=>db.close()};
+  function lerAutonomia(){const r=db.prepare('SELECT estado FROM autonomia_diario ORDER BY seq DESC LIMIT 1').get();return r?JSON.parse(r.estado):estadoAutonomia();}
+  function recusasAutonomia(){return db.prepare('SELECT id,erros,em FROM autonomia_recusas ORDER BY rowid DESC LIMIT 30').all().map(r=>({...r,erros:JSON.parse(r.erros)}));}
+  function registrarAutonomia(entrada,versao,agora=Date.now()){
+    if(!entrada||Object.keys(entrada).some(k=>!['id','comando'].includes(k))||typeof entrada.id!=='string'||!/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(entrada.id)||!entrada.comando)return {ok:false,erros:['Identificador inválido.']};
+    const canon=JSON.stringify(entrada.comando,(_k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      const s=lerAutonomia(),ant=db.prepare('SELECT entrada FROM autonomia_diario WHERE id=?').get(entrada.id),hash=createHash('sha256').update(canon).digest('hex'),recusa=db.prepare('SELECT hash,erros FROM autonomia_recusas WHERE id=?').get(entrada.id);
+      if(recusa){db.exec('ROLLBACK');return recusa.hash===hash?{ok:false,erros:JSON.parse(recusa.erros),repetida:true}:{ok:false,conflito:true,erros:['Requisição de recusa já utilizada.']};}
+      if(ant){db.exec('ROLLBACK');return ant.entrada===canon?{ok:true,estado:s,repetida:true}:{ok:false,conflito:true,erros:['Requisição já utilizada.']};}
+      if(versao!==s.versao){db.exec('ROLLBACK');return {ok:false,conflito:true,erros:['Estado modificado; recarregue.']};}
+      const r=evoluirAutonomia(s,entrada.comando,{eventos:ler().eventos,tarefas:lerAuditoria().tarefas},agora);
+      if(!r.ok){db.prepare('INSERT INTO autonomia_recusas(id,hash,erros,em) VALUES(?,?,?,?)').run(entrada.id,hash,JSON.stringify(r.erros),new Date(agora).toISOString());db.exec('COMMIT');return r;}
+      db.prepare('INSERT INTO autonomia_diario(id,entrada,estado) VALUES(?,?,?)').run(entrada.id,canon,JSON.stringify(r.estado));
+      db.exec('COMMIT');return r;
+    }catch(e){db.exec('ROLLBACK');throw e;}
+  }
+  return {ler,registrar,observacoes,observar,lerAuditoria,registrarAuditoria,lerDiretor,registrarDiretor,lerAutonomia,registrarAutonomia,recusasAutonomia,fechar:()=>db.close()};
 }
