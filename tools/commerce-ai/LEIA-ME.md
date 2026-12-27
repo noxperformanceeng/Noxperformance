@@ -269,3 +269,14 @@ login ou coleta recorrente automática nem persistência de dados e avaliações
 reais. A leitura SQL de amostra real foi testada; o fluxo REST foi testado
 com mocks e requer sessão real na homologação. Veja
 [PLANO-HOMOLOGACAO-OBSERVADORA.md](./PLANO-HOMOLOGACAO-OBSERVADORA.md).
+
+## Etapa 12 — homologação contínua
+
+`rodar-homologacao-continua.mjs` oferece init/once/daemon/report/findings/
+review/purge locais com papel dedicado `nox_observer_readonly`, atestado
+vigente de escopo e privilégios, token de vida curta, coleta GET limitada
+uma vez ao dia (daemon após 8h São Paulo) e histórico SQLite cifrado,
+retenção de 90 dias, resumo móvel de 28 dias e pareceres independentes.
+A identidade real, emissão/renovação do token e instalação do agendamento
+não foram realizadas. Não habilita escrita ou autonomia. Veja
+[PLANO-HOMOLOGACAO-CONTINUA.md](./PLANO-HOMOLOGACAO-CONTINUA.md).

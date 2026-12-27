@@ -28,11 +28,11 @@ export function escopoConfirmado(canais,esperados){
   if(!Array.isArray(canais)||!Array.isArray(esperados)||esperados.length!==3||new Set(esperados.map(id)).size!==3||esperados.some(x=>!numerico(x)))return false;
   return canais.length===3&&new Set(canais.map(x=>id(x.id))).size===3&&canais.every(x=>esperados.map(id).includes(id(x.id))&&numerico(x.empresa_id))&&new Set(canais.map(x=>id(x.empresa_id))).size===2&&canais.filter(x=>x.plataforma==='mercado_livre').length===2&&canais.filter(x=>x.plataforma==='shopee').length===1;
 }
-export async function rodarHomologacao({token,chavePublica,contas,produtoIndustrial=null,fetchFn=fetch,sinal,agora=Date.now()}={}){
+export async function rodarHomologacao({token,chavePublica,contas,produtoIndustrial=null,fetchFn=fetch,sinal,agora=Date.now(),identidadeObservador=null}={}){
   if(!Array.isArray(contas)||contas.length!==3||new Set(contas.map(id)).size!==3||contas.some(x=>!numerico(x)))throw Error('Informe os três IDs de canal da homologação.');
   const transporte=transporteObservador({fetchFn});
   const limite=AbortSignal.timeout(POLITICA_HOMOLOGACAO.timeoutMs),signal=sinal?AbortSignal.any([sinal,limite]):limite;
-  const r=await consultar({token,chavePublica,agora,fetchFn:transporte.buscar,sinal:signal,contasPermitidas:contas.map(id),historicoComercial:true,diagnosticoCustos:true,auditoriaERP:true,produtoIndustrial});
+  const r=await consultar({token,chavePublica,agora,fetchFn:transporte.buscar,sinal:signal,contasPermitidas:contas.map(id),identidadeObservador,historicoComercial:true,diagnosticoCustos:true,auditoriaERP:true,produtoIndustrial});
   if(signal.aborted)throw Error('Coleta cancelada ou tempo limite excedido.');
   const relatorio=avaliarSnapshot(r,{contas,agora,origem:'rest_autenticada'});
   return {...relatorio,chamadasGET:transporte.contagem()};
