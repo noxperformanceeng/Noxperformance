@@ -80,3 +80,31 @@ contador de visitas geram pendência, sem transformar a diferença em visitas v�
 As fontes consultadas e suas políticas RLS foram conferidas por SQL de leitura; a
 sessão autenticada do frontend ainda precisa ser homologada. Não incluímos nenhum
 resultado comercial real no Git.
+
+## Etapa 3 — Exceções e calendário operacional
+No laboratório, o papel fictício **diretor** registra férias/modo férias, feriados,
+paralisações e atrasos de produção, com motivo e datas civis de São Paulo. A abrangência
+pode ser toda a operação, uma conta de venda ou um SKU. O término previsto não libera
+ações automaticamente: quando vencido, permanece em retomada pendente até confirmação.
+Uma programação futura pode ser cancelada com justificativa. Eventos encerrados ficam
+no histórico da sessão e no JSON de teste. Nenhum evento comercial real é cadastrado nesta branch.
+
+Durante uma exceção vigente, o simulador bloqueia alteração de preço, promoção,
+reativação, aumento de estoque ou ADS e redução de prazo. Apenas propostas protetivas
+(pausa, redução de estoque/ADS, extensão de prazo) podem passar à aprovação do diretor,
+desde que também respeitem as validações anteriores. Os limites são provisórios, não
+autorização para execução. Exceções sobrepostas são cumulativas; SKU desconhecido
+com exceção SKU vigente é tratado como contexto insuficiente. A aprovação reavalia
+o calendário: se tiver mudado, rejeite a proposta antiga e elabore outra.
+
+Caso uma proposta de preço/ADS/promoção informe uma janela de análise, o motor impede
+usar períodos afetados por exceções como base da otimização. A confirmação de retomada
+não apaga o histórico anterior, inclusive o dia civil do retorno. Decisões protetivas
+manuais sem janela continuam possíveis. O painel mostra se uma janela cruza exceções.
+A análise não presume que as métricas de uma conta normal sejam completas ou corretas.
+
+O calendário é somente memória local e não está ligado ao painel de dados reais nem
+às contas reais. A próxima integração deve persistir eventos e trilha com autorização
+do servidor, associar os escopos às chaves reais do ERP, exigir calendário confiável na
+validação antes de executar e avaliar a recuperação das métricas. Não há executor nem
+alterações no Supabase nesta etapa.

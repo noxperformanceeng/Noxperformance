@@ -10,15 +10,25 @@
 <header><div><h1>Gestão de anúncios</h1><p>NOX Commerce AI · Laboratório de decisões</p></div><span class="status">Sem conexão com produção</span></header>
 <p><a href="./consulta.html" style="color:#65d9ab">Abrir consulta real somente leitura (ambiente local)</a></p>
 <div class="warn"><strong>Simulação isolada:</strong> anúncios, contas, custos e limites são fictícios. Nenhuma operação é enviada ao Supabase, Mercado Livre ou Shopee. O histórico fica apenas na memória desta sessão.</div>
+<section class="card"><h2>Calendário operacional</h2><label class="small">Papel fictício <select id="papel"><option value="operador">Operador</option><option value="diretor">Diretor</option></select></label><p>Registre exceções em data de São Paulo. O fim previsto não encerra o bloqueio: a retomada exige confirmação. Papéis fictícios, sem comunicação com as lojas.</p>
+<form id="evento-form"><div class="grid">
+<div><label for="evento-tipo">Situação</label><select id="evento-tipo"></select></div><div><label for="evento-escopo">Abrangência</label><select id="evento-escopo"></select></div>
+<div id="evento-ref-bloco" hidden><label for="evento-ref">Conta ou SKU</label><select id="evento-ref"></select></div>
+<div><label for="evento-inicio">Início</label><input id="evento-inicio" type="date" required></div><div><label for="evento-fim">Fim previsto (opcional)</label><input id="evento-fim" type="date"></div>
+</div><label for="evento-motivo">Motivo</label><input id="evento-motivo" maxlength="1000" required placeholder="Ex.: suspensão de expedições programada"><button>Registrar exceção simulada</button><p id="evento-msg" role="status" aria-live="polite"></p></form>
+<label for="retomada-motivo">Justificativa de retomada / cancelamento</label><input id="retomada-motivo" maxlength="1000" placeholder="Confirmação de que a operação voltou ao normal"><label style="display:flex;align-items:center;gap:9px"><input id="retomada-confirmada" type="checkbox" style="width:auto;margin:0"> Confirmo a retomada e a revisão das condições de operação.</label>
+<ul class="queue" id="eventos"></ul></section>
 <div class="grid"><section class="card"><h2>Contexto comercial</h2>
 <label for="anuncio">Anúncio de teste</label><select id="anuncio"></select><div id="contexto" class="facts"></div>
 <label for="modo">Modo</label><select id="modo"><option value="supervisionado">Supervisionado (simulado)</option><option value="simulador">Simulador</option><option value="observador">Observador</option></select></section>
 <section class="card"><h2>Nova decisão</h2><form id="form">
 <label for="tipo">Ação proposta</label><select id="tipo"></select><div id="entrada"><label for="valor" id="rotulo-valor">Novo valor</label><input id="valor" type="number" step="any"></div>
+<div id="contexto-excecao" role="status" aria-live="polite"></div>
+<div class="grid"><div><label for="analise-de">Análise de (opcional)</label><input type="date" id="analise-de"></div><div><label for="analise-ate">Até (opcional)</label><input type="date" id="analise-ate"></div></div><p id="comparabilidade"></p>
 <label for="motivo">Motivo da decisão</label><textarea id="motivo" rows="3" maxlength="1000" placeholder="O que motivou a alteração?" required></textarea>
 <button type="submit">Validar e registrar</button><div id="mensagem" role="status" aria-live="polite"></div></form></section></div>
 <section class="card"><div class="row between"><h2>Fila de decisões</h2><button id="exportar" class="secondary" type="button">Exportar histórico de teste</button></div>
-<div class="row between"><span id="resumo" class="muted"></span><label class="small">Papel fictício <select id="papel"><option value="operador">Operador</option><option value="diretor">Diretor</option></select></label></div>
+<div class="row between"><span id="resumo" class="muted"></span></div>
 <label for="razao">Justificativa para rejeitar</label><input id="razao" maxlength="1000" placeholder="Ex.: prazo de produção confirmado"><div id="resultado-fila" role="status" aria-live="polite"></div>
 <ul id="fila" class="queue"></ul></section>
 <footer>Aprovações são somente registros de simulação. Não há executor, chamadas externas, login real ou persistência de dados.</footer>

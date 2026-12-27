@@ -1,4 +1,5 @@
 // NOX Commerce AI — núcleo de decisão determinístico, sem I/O.
+import { guardaOperacional, contextoOperacional, avaliarJanela } from './operacao.mjs';
 export const MODOS = Object.freeze(['observador', 'simulador', 'supervisionado']);
 export const TIPOS = Object.freeze({
   pausar: { rotulo: 'Pausar anúncio', campo: 'situacao', valor: 'pausado' },
@@ -13,10 +14,15 @@ export const POLITICA_DEMO = Object.freeze({ idadeMaximaHoras: 24, intervaloPrec
 const abertos = new Set(['aguardando_aprovacao', 'aprovada_simulacao']);
 const numerico = v => typeof v === 'number' && Number.isFinite(v);
 export const chaveAnuncio = a => JSON.stringify([a.canal, a.anuncio, a.variacao ?? '']);
-export function validar({ anuncio: a, tipo, valor, motivo, modo, fila = [], agora = Date.now(), politica = POLITICA_DEMO }) {
+export function validar({ anuncio: a, tipo, valor, motivo, modo, fila = [], eventos = [], janelaAnalise = null, agora = Date.now(), politica = POLITICA_DEMO }) {
   const erros = [];
   if (!a || !Object.hasOwn(TIPOS, tipo) || !MODOS.includes(modo)) return ['Dados ou modo de operação inválidos.'];
   if (modo === 'observador') erros.push('Observador não cria propostas.');
+  erros.push(...guardaOperacional({anuncio:a,tipo,valor,modo,eventos,agora}).erros);
+  if(janelaAnalise!==null&&['preco','ads','promocao'].includes(tipo)){
+    const janela=avaliarJanela(a,eventos,janelaAnalise.de,janelaAnalise.ate,agora);
+    if(!janela.comparavel)erros.push(janela.motivo);
+  }
   if (typeof a.canal !== 'string' || !a.canal.trim() || typeof a.anuncio !== 'string' || !a.anuncio.trim()) erros.push('Conta ou anúncio inválido.');
   if (!a.vinculoValidado || !a.produtoAtivo) erros.push('Vínculo SKU/produto não validado ou produto inativo.');
   const idade = agora - Date.parse(a.atualizadoEm);
@@ -51,20 +57,25 @@ export function validar({ anuncio: a, tipo, valor, motivo, modo, fila = [], agor
 export function propor(entrada) {
   const erros = validar(entrada);
   if (erros.length) return { ok: false, erros };
-  const { anuncio: a, tipo, valor, motivo, modo, agora = Date.now() } = entrada;
+  const { anuncio: a, tipo, valor, motivo, modo, eventos = [], janelaAnalise = null, agora = Date.now() } = entrada;
+  const operacao=guardaOperacional({anuncio:a,tipo,valor,modo,eventos,agora});
   const campo = TIPOS[tipo].campo;
   return { ok: true, decisao: {
     id: globalThis.crypto.randomUUID(), chave: chaveAnuncio(a), canal: a.canal, anuncio: a.anuncio, variacao: a.variacao ?? '',
     tipo, antes: a[campo] ?? null, depois: TIPOS[tipo].valor ?? valor, motivo: motivo.trim(), modo, origem: 'simulador',
-    criadoEm: new Date(agora).toISOString(), situacao: 'aguardando_aprovacao', exige: ['promocao', 'preco', 'ads'].includes(tipo) ? 'diretor' : 'operador',
-    evidencia: { atualizadoEm: a.atualizadoEm, vinculoValidado: a.vinculoValidado, produtoAtivo: a.produtoAtivo, custosValidados: a.custosValidados },
+    criadoEm: new Date(agora).toISOString(), situacao: 'aguardando_aprovacao', exige: operacao.exigeDiretor || ['promocao', 'preco', 'ads'].includes(tipo) ? 'diretor' : 'operador',
+    evidencia: { sku:a.sku??null, contextoOperacional:operacao.contexto, janelaAnalise, atualizadoEm: a.atualizadoEm, vinculoValidado: a.vinculoValidado, produtoAtivo: a.produtoAtivo, custosValidados: a.custosValidados },
     historico: [{ evento: 'proposta', em: new Date(agora).toISOString(), ator: 'simulador' }]
   } };
 }
 // A função NÃO executa ações; a identidade do ator é apenas um papel fictício.
-export function decidir(d, { acao, papel, justificativa, agora = Date.now() }) {
+export function decidir(d, { acao, papel, justificativa, eventos, agora = Date.now() }) {
   if (!d || d.situacao !== 'aguardando_aprovacao') return { ok: false, erros: ['Decisão já encerrada ou inválida.'] };
   if (!['aprovar','rejeitar'].includes(acao) || !['operador','diretor'].includes(papel)) return { ok: false, erros: ['Ação ou papel inválido.'] };
+  if(acao==='aprovar'){
+    const atual=contextoOperacional({canal:d.canal,sku:d.evidencia?.sku},eventos,agora);
+    if(atual.indeterminado||atual.assinatura!==d.evidencia?.contextoOperacional?.assinatura)return {ok:false,erros:['Contexto operacional mudou ou não foi informado. Rejeite a proposta antiga e reavalie antes de aprovar.']};
+  }
   if (d.exige === 'diretor' && papel !== 'diretor') return { ok: false, erros: ['Esta decisão exige aprovação do diretor.'] };
   if (acao === 'rejeitar' && (typeof justificativa !== 'string' || justificativa.trim().length < 5 || justificativa.length > 1000)) return { ok: false, erros: ['Informe a razão da rejeição (5 a 1.000 caracteres).'] };
   const situacao = acao === 'aprovar' ? 'aprovada_simulacao' : 'rejeitada';
