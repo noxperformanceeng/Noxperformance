@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const html=readFileSync(new URL('../../../pages/comercial/operacoes-ml2.html',import.meta.url),'utf8');
-const js=html.split('<script>').at(-1).split('</script>')[0].split('(async()=>{ctx=await iniciarTela()')[0];
+const js=html.split('<script>').at(-1).split('</script>')[0].split("if(qs.has('ocorrencia')){document.body.dataset.moduloAlt='estoque';}")[0];
 function harness({falha=false,conflito=false}={}){
  const els=new Map(),calls=[],confirmacoes=[],render=[],msgs=[];
  const elem=()=>({disabled:false,style:{},dataset:{},textContent:'',children:[],addEventListener(){},querySelectorAll(){return[]},replaceChildren(){this.children=[]},append(x){this.children.push(x)}});
@@ -12,6 +12,7 @@ function harness({falha=false,conflito=false}={}){
  const snapshot=structuredClone(base),ctx=vm.createContext({document,location:{search:''},URLSearchParams,confirm:s=>{confirmacoes.push(s);return true},snapshot,base,calls,render,msgs,falha,conflito,structuredClone});
  vm.runInContext(js.replace('const msg=','let msg='),ctx);
  vm.runInContext(`
+ el('motivoAlteracao').value='ajuste_disponibilidade';el('observacaoAlteracao').value='Conferência de disponibilidade';
  atual=snapshot;
  camposVariacoes=new Map(snapshot.item.detalhes_variacoes.map(v=>[v.id,{v,input:{value:'20',valueAsNumber:20}}]));
  msg=s=>msgs.push(s);
@@ -45,4 +46,15 @@ test('mudança de versão após primeira impede envio de outra quantidade',async
 test('botão individual preserva demais quantidades digitadas',async()=>{
  const h=harness();await vm.runInContext("salvarVariacoes('2')",h.ctx);
  assert.deepEqual(h.calls.filter(c=>c.acao!=='consultar').map(c=>c.variacao_id),['2']);assert.equal(h.render[0].length,2);
+});
+
+test('justificativa obrigatória bloqueia envio e confirmação',async()=>{
+ const h=harness();vm.runInContext("el('observacaoAlteracao').value=''",h.ctx);await vm.runInContext('salvarVariacoes()',h.ctx);
+ assert.equal(h.calls.length,0);assert.equal(h.confirmacoes.length,0);assert.match(h.msgs.at(-1),/observação/);
+});
+test('justificativa acompanha cada variação',async()=>{
+ const h=harness();await vm.runInContext('salvarVariacoes()',h.ctx);for(const c of h.calls.filter(c=>c.acao!=='consultar'))assert.equal(c.justificativa.observacao,'Conferência de disponibilidade');
+});
+test('falta de componente exige ID e contagem',async()=>{
+ const h=harness();vm.runInContext("el('motivoAlteracao').value='falta_componente';el('componente').value='';",h.ctx);await vm.runInContext('salvarVariacoes()',h.ctx);assert.equal(h.calls.length,0);assert.match(h.msgs.at(-1),/componente/);
 });

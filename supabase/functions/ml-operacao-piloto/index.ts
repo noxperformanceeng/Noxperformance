@@ -100,13 +100,62 @@ Deno.serve(async (req: Request) => {
       userDb.rpc('pode',{p_modulo:'marketplaces',p_nivel:'alterar'}),
       userDb.rpc('dois_fatores_status')
     ]);
-    if (eu || ep || ed || !usuario?.ativo || !['admin','comercial'].includes(usuario.perfil_id) || pode !== true || !df || (df.exigido && !df.liberado)) return resp({erro:'Acesso não autorizado ou verificação em duas etapas pendente'},403);
+    if (eu || ed || !usuario?.ativo || !['admin','comercial','estoque'].includes(usuario.perfil_id) || !df || (df.exigido && !df.liberado)) return resp({erro:'Acesso não autorizado ou verificação em duas etapas pendente'},403);
     const b = await req.json();
-    if (!b || typeof b!=='object' || !['consultar','alterar_status','alterar_estoque','alterar_estoque_variacao','alterar_prazo','situacao'].includes(b.acao) || ('seller_id' in b)) return resp({erro:'Operação inválida'},400);
+    if (!b || typeof b!=='object' || !['consultar','alterar_status','alterar_estoque','alterar_estoque_variacao','alterar_prazo','situacao','ocorrencias','apurar_ocorrencia','resolver_ocorrencia','decidir_excecao','buscar_componente'].includes(b.acao) || ('seller_id' in b)) return resp({erro:'Operação inválida'},400);
     // Compatibilidade com a tela ML2 anterior; nenhuma operação sem canal explícito pode ir à ML1.
     const CANAL=b.canal_id===undefined?2:b.canal_id;
     if(!Number.isInteger(CANAL)||![1,2].includes(CANAL)) return resp({erro:'Conta inválida'},400);
     const {seller:SELLER,nome}=CONTAS[CANAL];
+    const admin=usuario.perfil_id==='admin', almox=usuario.perfil_id==='estoque';
+    const texto=(v:any,min=3,max=2000)=>typeof v==='string'&&v.trim().length>=min&&v.trim().length<=max?v.trim():null;
+    if(['ocorrencias','apurar_ocorrencia','resolver_ocorrencia','decidir_excecao'].includes(b.acao)){
+      if(!admin&&!almox&&(ep||pode!==true))return resp({erro:'Acesso não autorizado'},403);
+      if(b.acao==='ocorrencias'){
+        let q=db.from('ml_ocorrencias_operacionais').select('*').eq('canal_id',CANAL);
+        if(Number.isSafeInteger(b.id)&&b.id>0)q=q.eq('id',b.id);else q=q.eq('estado','aberta');
+        const {data,error}=await q.order('id',{ascending:false}).limit(100);
+        if(error)return resp({erro:'Não foi possível consultar ocorrências'},503);
+        return resp({ocorrencias:data,admin,almox,usuario_id:user.id,agentes:false});
+      }
+      if(!Number.isSafeInteger(b.id)||b.id<1)return resp({erro:'ID inválido'},400);
+      const {data:o,error:eo}=await db.from('ml_ocorrencias_operacionais').select('*').eq('id',b.id).eq('canal_id',CANAL).maybeSingle();
+      if(eo||!o||o.estado!=='aberta')return resp({erro:'Ocorrência aberta não localizada'},409);
+      let alteracao:any={};
+      if(b.acao==='decidir_excecao'){
+        if(!admin||o.solicitante===user.id||o.excecao!=='pendente'||o.pedido.campo!=='MANUFACTURING_TIME'||!o.pedido.aumento||!['aprovada','negada'].includes(b.decisao)||!texto(b.motivo))return resp({erro:'Exceção exige decisão de outro administrador, motivo e aumento de prazo pendente.'},403);
+        alteracao={excecao:b.decisao,aprovado_por:user.id,aprovado_em:new Date().toISOString(),motivo_excecao:texto(b.motivo)};
+      }else if(b.acao==='apurar_ocorrencia'){
+        if(!almox||!texto(b.causa)||!texto(b.evidencia)||!texto(b.correcao)||!Number.isFinite(b.contagem)||b.contagem<0)return resp({erro:'Almoxarifado deve registrar contagem física, causa factual, evidência e tratamento.'},400);
+        const {data:saldo,error}=await db.rpc('ml_componente_saldo',{p_id:o.componente_id});
+        if(error||!saldo)return resp({erro:'Saldo indisponível'},503);
+        alteracao={apuracao:{contagem:b.contagem,causa:texto(b.causa),evidencia:texto(b.evidencia),correcao:texto(b.correcao),saldo},apurado_por:user.id,apurado_em:new Date().toISOString()};
+      }else{
+        if(!admin||!o.apuracao||!texto(b.conclusao)||!texto(b.prevencao)||!texto(b.responsavel))return resp({erro:'Encerramento exige apuração do almoxarifado e conclusão, responsável e prevenção pelo administrador.'},400);
+        const {data:saldo,error}=await db.rpc('ml_componente_saldo',{p_id:o.componente_id});
+        if(error||!saldo)return resp({erro:'Saldo indisponível'},503);
+        if(Number(saldo.almoxarifado)!==Number(o.apuracao.contagem))return resp({erro:'O saldo do almoxarifado ainda diverge da contagem registrada. Regularize no fluxo de estoque e faça nova apuração.'},409);
+        const {data:ctx,error:ecx}=await db.rpc('ml_componentes_operacao',{p_canal:CANAL,p_item:o.item_id,p_variacoes:o.pedido.variacoes});
+        if(ecx||!ctx||!o.pedido.variacoes.some((v:string)=>ctx.relacoes.some((r:any)=>r.variacao===v&&r.componente_id===o.componente_id)))return resp({erro:'Regularize o vínculo do anúncio e a estrutura do componente antes de encerrar.'},409);
+        alteracao={estado:'encerrada',conclusao:{fato:texto(b.conclusao),prevencao:texto(b.prevencao),responsavel:texto(b.responsavel),saldo},encerrado_por:user.id,encerrado_em:new Date().toISOString()};
+      }
+      let q=db.from('ml_ocorrencias_operacionais').update(alteracao).eq('id',o.id).eq('estado','aberta');
+      if(b.acao==='decidir_excecao')q=q.eq('excecao','pendente');
+      if(b.acao==='resolver_ocorrencia')q=q.eq('apurado_em',o.apurado_em);
+      const {data:salvo,error}=await q.select('id').maybeSingle();
+      if(error||!salvo)return resp({erro:'Não foi possível gravar; consulte novamente'},409);
+      return resp({id:salvo.id,agentes:false});
+    }
+    if(almox||ep||pode!==true)return resp({erro:'Acesso comercial necessário'},403);
+    if(b.acao==='buscar_componente'){
+      const termo=texto(b.busca,2,80);
+      if(!termo)return resp({erro:'Informe o código ou parte do nome'},400);
+      const limpo=termo.replace(/[^\p{L}\p{N} .\-]/gu,' ');
+      const {data,error}=await db.from('produtos').select('id,codigo,descricao,unidade').eq('controla_estoque',true).or('codigo.ilike.%'+limpo+'%,descricao.ilike.%'+limpo+'%').limit(30);
+      if(error)return resp({erro:'Busca indisponível'},503);
+      return resp({componentes:data});
+    }
+
     const {data:conta,error:ec}=await db.from('ml_contas').select('ml_user_id,situacao,escopos,access_token,expira_em').eq('canal_id',CANAL).maybeSingle();
     if (ec || !conta || String(conta.ml_user_id)!==SELLER || conta.situacao!=='ativo') return resp({erro:'Conta selecionada indisponível'},503);
     const escrita = String(conta.escopos??'').split(/\s+/).includes('urn:ml:mktp:publish-sync:/read-write');
@@ -173,7 +222,10 @@ Deno.serve(async (req: Request) => {
       (async()=>{if(!razaoPrazo){unidade=await verificarCategoria();if(!unidade)razaoPrazo='Categoria sem prazo em dias confirmado pelo Mercado Livre.';}})()
     ]);
     const estoque=!razaoEstoque, podeStatus=!razaoStatus;
-    if(b.acao==='consultar') return resp({canal_id:CANAL,canal:nome,item:{...antes,detalhes_variacoes:antes.detalhes_variacoes.map((v:any)=>({...v,operacao:planos.find(p=>p.id===v.id)??{pode:false,motivo:razaoVariacao}}))},escrita,pode_alterar:podeStatus,pode_estoque:estoque,pode_estoque_variacao:!razaoVariacao,pode_prazo:!!unidade,alvo,agentes:false,motivos:{status:razaoStatus,estoque:razaoEstoque,variacao:razaoVariacao,prazo:razaoPrazo},aviso_vinculo:i.catalog_listing===true||!!i.user_product_id||(Array.isArray(i.item_relations)&&i.item_relations.length>0)});
+    const variacoesAlvo=Array.isArray(i.variations)&&i.variations.length?i.variations.map((v:any)=>String(v.id)):[''];
+    const {data:contexto,error:erroContexto}=await db.rpc('ml_componentes_operacao',{p_canal:CANAL,p_item:b.item_id,p_variacoes:variacoesAlvo});
+    if(erroContexto||!contexto)return resp({erro:'Vínculos internos indisponíveis; nenhuma alteração enviada'},503);
+    if(b.acao==='consultar') return resp({canal_id:CANAL,canal:nome,item:{...antes,detalhes_variacoes:antes.detalhes_variacoes.map((v:any)=>({...v,operacao:planos.find(p=>p.id===v.id)??{pode:false,motivo:razaoVariacao}}))},escrita,pode_alterar:podeStatus,pode_estoque:estoque,pode_estoque_variacao:!razaoVariacao,pode_prazo:!!unidade,alvo,agentes:false,motivos:{status:razaoStatus,estoque:razaoEstoque,variacao:razaoVariacao,prazo:razaoPrazo},contexto, aviso_vinculo:i.catalog_listing===true||!!i.user_product_id||(Array.isArray(i.item_relations)&&i.item_relations.length>0)});
     if(!escrita) return resp({erro:'Publicação e sincronização ainda está em somente leitura'},403);
     if(b.confirmacao!=='CONFIRMAR' || (b.acao==='alterar_estoque_variacao' && typeof b.status_anterior==='string' ? b.status_anterior!==i.status : b.ultima_alteracao!==i.last_updated)) return resp({erro:'Anúncio mudou; consulte novamente'},409);
     let payload:Record<string,unknown>, campo:string, pedido:unknown, verificar:(x:any)=>boolean, plano:any=null, variacao:any=null;
@@ -201,8 +253,42 @@ Deno.serve(async (req: Request) => {
       payload={sale_terms:[b.dias===0?{id:'MANUFACTURING_TIME',value_id:null,value_name:null}:{id:'MANUFACTURING_TIME',value_name:b.dias+' '+unidade}]};
       campo='MANUFACTURING_TIME';pedido=b.dias;verificar=x=>prazoDias(x)===b.dias && x.status===i.status;
     }
+
+    const motivosPermitidos=['falta_componente','reposicao','capacidade_producao','ajuste_disponibilidade','planejamento_comercial','correcao_cadastro','outro'];
+    const j=b.justificativa;
+    if(!j||!motivosPermitidos.includes(j.motivo)||!texto(j.observacao,5,1000))return resp({erro:'Informe o motivo e a observação complementar da alteração.'},400);
+    const justificativa:any={motivo:j.motivo,observacao:texto(j.observacao,5,1000)};
+    let ocorrencia:number|null=null;
+    const aumento=campo==='MANUFACTURING_TIME'&&b.dias>prazoDias(i)!;
+    const pedidoInterno={campo,pedido,variacoes:campo==='variations'?[b.variacao_id]:variacoesAlvo,aumento,anterior:campo==='MANUFACTURING_TIME'?prazoDias(i):campo==='status'?i.status:campo==='available_quantity'?i.available_quantity:b.quantidade_anterior};
+    if(j.motivo==='falta_componente'||j.motivo==='reposicao'){
+      if(!Number.isSafeInteger(j.componente_id)||j.componente_id<1||!Number.isFinite(j.contagem)||j.contagem<0)return resp({erro:'Selecione o componente exato do almoxarifado e informe a quantidade física encontrada.'},400);
+      const {data:saldo,error:es}=await db.rpc('ml_componente_saldo',{p_id:j.componente_id});
+      if(es||!saldo)return resp({erro:'Componente sem estoque controlado ou saldo indisponível'},409);
+      const vinculado=pedidoInterno.variacoes.some((v:string)=>contexto.relacoes.some((r:any)=>r.variacao===v&&r.componente_id===j.componente_id));
+      const divergencia=!vinculado||Number(saldo.movimentos)===0||Number(saldo.almoxarifado)!==j.contagem||(j.motivo==='falta_componente'&&Number(saldo.disponivel)>0&&j.contagem===0);
+      Object.assign(justificativa,{componente_id:j.componente_id,contagem:j.contagem,vinculado,saldo,divergencia});
+      if(Number.isSafeInteger(j.ocorrencia_id)&&j.ocorrencia_id>0){
+        const {data:o,error}=await db.from('ml_ocorrencias_operacionais').select('*').eq('id',j.ocorrencia_id).eq('canal_id',CANAL).eq('item_id',b.item_id).eq('solicitante',user.id).maybeSingle();
+        if(error||!o||o.usado_em||o.componente_id!==j.componente_id||o.justificativa.motivo!==j.motivo||o.justificativa.observacao!==justificativa.observacao||o.justificativa.contagem!==j.contagem)return resp({erro:'Ocorrência não corresponde à solicitação original; consulte suas pendências.'},409);
+        if(o.estado==='encerrada'&&divergencia)return resp({erro:'A divergência persiste; registre nova ocorrência ou atualize a contagem.'},409);
+        if(o.estado!=='encerrada'&&(o.divergencia||divergencia)&&!(aumento&&o.excecao==='aprovada'&&Date.parse(o.aprovado_em)>Date.now()-86400000))return resp({erro:'Ocorrência #'+o.id+' permanece aberta. Aguarde apuração ou autorização excepcional de prazo.',ocorrencia:o.id},409);
+        ocorrencia=o.id;
+      }else{
+        const {data:id,error}=await db.rpc('ml_abrir_ocorrencia',{p_canal:CANAL,p_item:b.item_id,p_usuario:user.id,p_pedido:pedidoInterno,p_justificativa:justificativa,p_componente:j.componente_id,p_diagnostico:saldo,p_divergencia:divergencia,p_excecao:aumento&&divergencia});
+        if(error||!id)return resp({erro:'Não foi possível abrir a ocorrência e notificar responsáveis; nada enviado.'},503);
+        ocorrencia=id;
+        if(divergencia)return resp({erro:'Ocorrência #'+id+' aberta. '+(!vinculado?'Vínculo do componente não confirmado. ':'Divergência de estoque. ')+(aumento?'Solicite decisão excepcional na lista de ocorrências.':'Aguarde apuração do almoxarifado.'),ocorrencia:id},409);
+      }
+    }
+    // Não permite contornar uma divergência aberta mudando apenas o motivo de um aumento de prazo.
+    if(aumento){
+      const {data:pendentes,error}=await db.from('ml_ocorrencias_operacionais').select('id').eq('canal_id',CANAL).eq('item_id',b.item_id).eq('estado','aberta').eq('divergencia',true);
+      if(error)return resp({erro:'Não foi possível verificar pendências'},503);
+      if(pendentes.some((o:any)=>o.id!==ocorrencia))return resp({erro:'Existe divergência aberta para este anúncio. Resolva a ocorrência antes de aumentar o prazo.'},409);
+    }
     // Registra primeiro a tentativa, incluindo conta e campo, sem armazenar credenciais.
-    const {data:aud,error:ea}=await db.from('auditoria').insert({usuario_id:user.id,usuario_nome:usuario.nome,tela:'marketplaces',tabela:'ml_itens',acao:'alterou',registro:b.item_id,antes:{...antes,canal_id:CANAL},depois:{canal_id:CANAL,campo,pedido,resultado:'pendente'},campos:[campo]}).select('id').single();
+    const {data:aud,error:ea}=await db.from('auditoria').insert({usuario_id:user.id,usuario_nome:usuario.nome,tela:'marketplaces',tabela:'ml_itens',acao:'alterou',registro:b.item_id,antes:{...antes,canal_id:CANAL},depois:{canal_id:CANAL,campo,pedido,justificativa,ocorrencia,resultado:'pendente'},campos:[campo]}).select('id').single();
     if(ea || !aud) return resp({erro:'Auditoria indisponível; nada enviado'},503);
     let resultado='incerto', depois:unknown=null, motivo:string|null=null, httpML:number|null=null;
     let enviado=false;
@@ -221,6 +307,12 @@ Deno.serve(async (req: Request) => {
         (campo==='MANUFACTURING_TIME' && (motivoPrazo(recente)||unidadeAtual!==unidade))) {
         resultado='cancelado';depois=estado(recente);motivo=campo==='variations'?(motivoEstoqueVariacao(recente)||planoRecente?.motivo||'O estoque, versão do depósito ou situação mudou antes do envio. Nenhuma alteração enviada.'):'Anúncio mudou antes do envio.';
       } else {
+        if(ocorrencia!==null){
+          const {data:sAtual,error:eSaldo}=await db.rpc('ml_componente_saldo',{p_id:justificativa.componente_id});
+          if(eSaldo||!sAtual||['fisico','reservado','fora_local','disponivel','almoxarifado','movimentos'].some(k=>sAtual[k]!==justificativa.saldo[k]))throw new Error('Saldo interno mudou antes do envio');
+          const {data:liberado,error}=await db.rpc('ml_consumir_ocorrencia',{p_id:ocorrencia,p_usuario:user.id,p_canal:CANAL,p_item:b.item_id,p_pedido:pedidoInterno,p_componente:justificativa.componente_id});
+          if(error||liberado!==true)throw new Error('Ocorrência não autorizada ou já utilizada');
+        }
         const armazem=campo==='variations'&&plano.modo==='armazem';
         const destino=armazem?'https://api.mercadolibre.com/user-products/'+variacao.user_product_id+'/stock/type/seller_warehouse':api+b.item_id;
         enviado=true;
@@ -243,7 +335,7 @@ Deno.serve(async (req: Request) => {
         }
       }
     } catch { motivo=enviado?'Resposta não confirmada. Consulte o saldo antes de repetir.':'Não foi possível revalidar antes do envio; nenhuma alteração enviada.';if(!enviado)resultado='cancelado'; }
-    const {error:ef}=await db.from('auditoria').update({depois:{canal_id:CANAL,campo,pedido,resultado,item:depois,motivo,http_ml:httpML,enviado}}).eq('id',aud.id);
+    const {error:ef}=await db.from('auditoria').update({depois:{canal_id:CANAL,campo,pedido,justificativa,ocorrencia,resultado,item:depois,motivo,http_ml:httpML,enviado}}).eq('id',aud.id);
     return resp({resultado,item:depois,registro:aud.id,motivo,http_ml:httpML,enviado,avisos:ef?'Auditoria final não registrada; consulte novamente':campo==='MANUFACTURING_TIME'?'Confira novamente o prazo após processamento do ML.':null},['confirmado','verificado_inicialmente'].includes(resultado)&&!ef?200:409);
   } catch { return resp({erro:'Não foi possível completar a operação. Consulte novamente antes de tentar alterar.'},503); }
 });
