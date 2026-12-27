@@ -313,3 +313,6 @@ Triagem das planilhas legadas, opcional e local: `python analisar-planilhas-kits
 
 ## Engenharia de produto
 `http://127.0.0.1:8766/engenharia.html` — revisão técnica observadora, rastreamento reverso de componentes e fichas, impactos por evidência e propostas de encaminhamento aos especialistas, pareceres locais exportáveis. Consulte `PLANO-ENGENHARIA-PRODUTO.md`. Sem edição da estrutura ou recados reais.
+
+## Desenvolvimento e lançamentos
+`http://127.0.0.1:8766/lancamentos.html` — carteira local versionada, etapas e evidências, dependências, próximas pendências, custos e preços por empresa, anúncios por conta, encaminhamentos simulados e importação/exportação. Veja `PLANO-LANCAMENTOS.md` e `PLANO-IMPLANTACAO-PRIORIDADES.md` antes de promover qualquer parte para uso real.

@@ -10,12 +10,12 @@ const recente=(v,agora)=>Number.isFinite(Date.parse(v))&&Date.parse(v)<=agora&&a
 const escopo=(empresa,canal)=>[empresa??null,canal??null];
 const ordem=(a,b)=>a.prioridade-b.prioridade||a.chave.localeCompare(b.chave);
 const financeiro=new Set(['preco','ads','promocao']);
-const carteira=['operacao','observador','memoria','comercial','rentabilidade','industrial','auditoria','engenharia'];
-export function coordenar({modo='leitura',memoria=null,observacoes=null,auditoria=null,estadoAuditoria=null,comercial=null,custos=null,industrial=null,triagem=null,engenharia=null,diretrizes=[],agora=Date.now()}={}){
+const carteira=['operacao','observador','memoria','comercial','rentabilidade','industrial','auditoria','engenharia','lancamentos'];
+export function coordenar({modo='leitura',memoria=null,observacoes=null,auditoria=null,estadoAuditoria=null,comercial=null,custos=null,industrial=null,triagem=null,engenharia=null,lancamentos=null,diretrizes=[],agora=Date.now()}={}){
   if(!['leitura','laboratorio'].includes(modo)||!Number.isFinite(agora))throw Error('Contexto inválido.');
   const lab=modo==='laboratorio',candidatas=[],delegadas=new Map(),bloqueios=new Set(),cobertura={};
   const marcar=(k,x)=>{cobertura[k]=x?'recebido (cobertura não integral)':'não consultado';};
-  for(const [k,v] of Object.entries({operacao:lab&&memoria,observador:lab?observacoes:triagem,memoria:lab&&memoria,comercial,rentabilidade:custos,industrial,engenharia,auditoria:lab?estadoAuditoria:auditoria}))marcar(k,v);
+  for(const [k,v] of Object.entries({operacao:lab&&memoria,observador:lab?observacoes:triagem,memoria:lab&&memoria,comercial,rentabilidade:custos,industrial,engenharia,lancamentos,auditoria:lab?estadoAuditoria:auditoria}))marcar(k,v);
   function delegar(area,empresa,canal,motivo,n=1){if(!Number.isInteger(n)||n<=0)return;const k=chave(area,...escopo(empresa,canal),motivo);const anterior=delegadas.get(k);delegadas.set(k,{area,empresaId:empresa??null,canal:canal??null,motivo,total:(anterior?.total??0)+n});}
   function abrir({tipo,ref,prioridade,titulo,contexto,pergunta,recomendacao,alternativa,assinatura}){
     const k=chave(tipo,ref),versao=chave(POLITICA_DIRETOR.versao,k,assinatura);
@@ -59,6 +59,13 @@ export function coordenar({modo='leitura',memoria=null,observacoes=null,auditori
     for(const p of engenharia.pendencias??[])delegar(p.area,null,null,p.texto);
     for(const b of engenharia.bloqueios??[])bloqueios.add(b);
     if(engenharia.escalonar===true)abrir({tipo:'alteracao_tecnica',ref:engenharia.id,prioridade:2,titulo:'Priorizar revisão de alteração técnica',contexto:engenharia.resumo.fichas+' fichas e '+engenharia.resumo.anuncios+' linhas de anúncio potencialmente afetadas; custos e prazos não validados.',pergunta:'Priorizar a revisão multidisciplinar?',recomendacao:'Encaminhar às áreas para validar antes de promover a revisão.',alternativa:'Devolver para reavaliação. Nenhuma alteração será realizada.',assinatura:engenharia.assinatura});
+  }
+  // Lançamentos: delega somente as próximas etapas, sem confundir evidência local com aprovação.
+  for(const l of (Array.isArray(lancamentos)?lancamentos:[])){
+    if(l?.executavel!==false||!l.id)continue;
+    for(const p of l.pendencias??[])delegar(p.area,p.empresa,p.canal,p.texto);
+    for(const b of l.bloqueios??[])bloqueios.add(b);
+    if(l.escalonar===true||l.atrasado===true)abrir({tipo:'lancamento',ref:l.id,prioridade:l.atrasado?1:2,titulo:'Priorizar revisão de lançamento · '+l.nome,contexto:l.informadas+' de '+l.total+' etapas com evidência local; lançamento não liberado.',pergunta:'Priorizar recursos para remover impedimentos?',recomendacao:'Encaminhar próximas etapas às áreas e confirmar evidências.',alternativa:'Replanejar o projeto, sem publicar.',assinatura:[l.assinatura,l.atrasado,l.etapas.map(e=>[e.id,e.estado,e.ultimo])]});
   }
   // Observador de leitura é sobreposto à auditoria: não somar nem duplicar a mesma tarefa.
   if(triagem&&!auditoria)for(const g of triagem)delegar('Cadastro / Marketplace',null,g.canal,'Triagem observador; revisar linhas sinalizadas',g.prioridades?.length??0);
