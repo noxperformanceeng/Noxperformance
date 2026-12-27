@@ -1,3 +1,4 @@
+import {semanasComerciais} from './comercial.mjs';
 // Consulta de dados já sincronizados no ERP. Somente GET; sem RPC, Edge Functions, autenticação ou escrita.
 const PROJETO = 'https://qijeqdfhwwruhoruvvgb.supabase.co';
 const FONTES = Object.freeze({
@@ -5,7 +6,9 @@ const FONTES = Object.freeze({
   anuncios: { tabela:'anuncios', campos:'id,canal_id,anuncio_id,variacao_id,sku,titulo,produto_id,situacao,revisado_em,atualizado_em', ordem:'id' },
   produtos: { tabela:'produtos', campos:'id,codigo,descricao,situacao', ordem:'id' },
   ml: { tabela:'ml_itens', campos:'canal_id,item_id,titulo,situacao,atualizado_em', ordem:'item_id' },
-  mlSemana: { tabela:'ml_anuncio_semana', campos:'canal_id,item_id,semana,preco,situacao,visitas,vendas_qtd,vendas_valor,ads_custo,ads_receita,atualizado_em', ordem:'semana,item_id', data:'semana' },
+  mlSemana: { tabela:'ml_anuncio_semana', campos:'canal_id,item_id,semana,preco,situacao,visitas,vendas_qtd,vendas_valor,ads_custo,ads_receita,atualizado_em', ordem:'canal_id,item_id,semana', data:'semana' },
+  mlHistorico: {tabela:'ml_anuncio_semana',campos:'canal_id,item_id,semana,situacao,visitas,vendas_qtd,vendas_valor,ads_custo,ads_receita,atualizado_em',ordem:'canal_id,item_id,semana'},
+  shopeeAdsHistorico: {tabela:'shopee_ads_dia',campos:'canal_id,dia,gasto,vendas,atualizado_em',ordem:'canal_id,dia'},
   full: { tabela:'ml_full_estoque', campos:'canal_id,item_id,variacao_id,preco,situacao,disponivel,estoque_anuncio,ativo,atualizado_em', ordem:'canal_id,item_id,variacao_id' },
   shopee: { tabela:'shopee_item_dia', campos:'canal_id,item_id,dia,titulo,preco,situacao,visitas_total,vendas_total,atualizado_em', ordem:'dia,item_id', data:'dia' }
 });
@@ -46,7 +49,7 @@ function validarToken(token, agora) {
 }
 // O JWT é validado de verdade pelo Supabase. O teste local só impede configuração indevida.
 // fetchFn existe para testes: nenhum endpoint pode ser fornecido pelo usuário.
-export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=fetch, tamanhoPagina=500, maxPaginas=24, sinal}) {
+export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=fetch, tamanhoPagina=500, maxPaginas=24, sinal, historicoComercial=false}) {
   validarToken(token,agora);
   if(typeof chavePublica!=='string'||!chavePublica.startsWith('sb_publishable_')) throw new Error('Chave pública do projeto inválida.');
   if(!Number.isInteger(tamanhoPagina)||tamanhoPagina<1||tamanhoPagina>500||!Number.isInteger(maxPaginas)||maxPaginas<1||maxPaginas>24)throw Error('Limite de paginação inválido.');
@@ -96,7 +99,32 @@ export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=
   }
   for(const nome of ['ml','mlSemana','full'])if(ml.length)await ler(nome,filtros(ml));
   if(shopee.length)await ler('shopee',filtros(shopee));
-  return {dados,fontes,consultadoEm:new Date(agora).toISOString()};
+  let comercial=null;
+  if(historicoComercial===true){
+    const semanas=semanasComerciais(agora),fontesHistorico={},fontesShopeeAds={},linhasHistorico=[],linhasShopeeAds=[];
+    // Dois blocos de quatro semanas por conta, cap de paginação mantido; falha não vira zero.
+    for(const c of ml){
+      const lote=[];let status='lida';
+      for(const ss of [semanas.slice(0,4),semanas.slice(4)]){
+        await ler('mlHistorico',{canal_id:'eq.'+id(c.id),semana:'in.('+ss.join(',')+')'});
+        if(fontes.mlHistorico.situacao!=='lida'){status=fontes.mlHistorico.situacao;break;}
+        if(dados.mlHistorico.some(x=>id(x.canal_id)!==id(c.id)||!ss.includes(x.semana))){status='incompleta';break;}
+        lote.push(...dados.mlHistorico);
+      }
+      fontesHistorico[id(c.id)]={situacao:status,linhas:status==='lida'?lote.length:0};
+      if(status==='lida')linhasHistorico.push(...lote);
+    }
+    const dias=Array.from({length:56},(_,i)=>new Date(Date.parse(semanas[0]+'T12:00:00Z')+i*86400000).toISOString().slice(0,10));
+    for(const c of shopee){
+      await ler('shopeeAdsHistorico',{canal_id:'eq.'+id(c.id),dia:'in.('+dias.join(',')+')'});
+      const ok=fontes.shopeeAdsHistorico.situacao==='lida'&&dados.shopeeAdsHistorico.every(x=>id(x.canal_id)===id(c.id)&&dias.includes(x.dia));
+      fontesShopeeAds[id(c.id)]={situacao:ok?'lida':fontes.shopeeAdsHistorico.situacao==='lida'?'incompleta':fontes.shopeeAdsHistorico.situacao};
+      if(ok)linhasShopeeAds.push(...dados.shopeeAdsHistorico);
+    }
+    delete dados.mlHistorico;delete fontes.mlHistorico;delete dados.shopeeAdsHistorico;delete fontes.shopeeAdsHistorico;
+    comercial={linhasHistorico,fontesHistorico,linhasShopeeAds,fontesShopeeAds};
+  }
+  return {dados,fontes,comercial,consultadoEm:new Date(agora).toISOString()};
 }
 function maisRecente(l,campos,por){
   const m=new Map();

@@ -145,3 +145,48 @@ envia dados para o diário. O histórico curto atual não habilita recomendaçõ
 financeiras. Nenhum endpoint novo é exposto fora do loopback.
 Veja [PLANO-CAPTURA-E-VALIDACAO.md](./PLANO-CAPTURA-E-VALIDACAO.md) para contrato
 da futura captura autenticada e critérios objetivos de avaliação (margem e risco).
+
+## Etapa 6 — inteligência comercial em modo observador
+
+Abra `comercial-demo.html` a partir do laboratório para ver seis cenários fictícios.
+Na consulta local real, a opção adicional (desmarcada por padrão) "Incluir inteligência
+comercial" lê oito semanas **fechadas** do Mercado Livre, em dois blocos de quatro por
+conta, e 56 dias fechados de ADS por conta Shopee. Mantém o limite de páginas, filtros
+explícitos, GET e token autenticado temporário, sem serviço privilegiado. Falhas ou
+truncamento bloqueiam a análise daquela conta; ausência de linhas não vira zero.
+A estrutura de `ml_anuncio_semana` e `shopee_ads_dia` foi conferida por consulta
+somente de metadados no Supabase; RLS habilitada e SELECT do papel authenticated
+constatados, mas escopo efetivo e métricas ainda precisam de homologação com sessões
+autorizadas. Não foram lidos dados comerciais reais para esta etapa.
+
+- Crescimento: queda de tráfego com queda de unidades e taxa relativamente estável;
+  demanda em evolução sem aumento equivalente de visitas. Investigar visibilidade,
+  disponibilidade e capacidade, sem presumir causa.
+- Conversão: comparar unidades vendidas por visita (não conversão única de comprador).
+  Detectar taxa em queda ou ausência de unidades em amostra suficiente. O cenário
+  aritmético de unidades à taxa anterior é hipotético; não é previsão ou faturamento.
+- ADS: identificar gasto sem receita atribuída, ACOS acima da referência, eficiência que
+  justifica investigar expansão. Diferença para ACOS de referência não é economia;
+  atribuição não implica incrementalidade. Sem custo/margem homologados, nenhum
+  orçamento, alteração de preço, promoção ou ganho de lucro recomendado.
+- A Shopee tem ADS diário em nível de conta. Exigir 56 dias únicos, atualizados após
+  fechamento e válidos; não repartir gasto/receita por item. O significado de receita
+  atribuída precisa ser confirmado. Não calcular conversão nem crescimento de itens
+  a partir de contadores acumulados (férias/reset/anomalia). Confirmar calendário
+  da Shopee, inclusive o modo férias relatado por Paulo.
+- O histórico ML é por anúncio; agrupa variações uma única vez, bloqueia vínculo,
+  estado, semana ausente/duplicada/negativa/parcial ou histórico não ativo. A data de
+  atualização posterior ao fechamento é um critério conservador a homologar com a
+  sincronização real: pode bloquear dados válidos se a coleta não funcionar assim.
+  Exceção conhecida na janela ou presente bloqueia o grupo. Calendário não validado
+  deixa sinais exclusivamente provisórios, não recomendações operacionais.
+- Até três prioridades por frente e por conta, ordenadas por severidade e magnitude
+  descritiva dentro da frente. Não somar sinais como potencial financeiro ou consolidar
+  CNPJs. Sem sinal não significa desempenho ótimo.
+
+Limites ilustrativos e versionados em `POLITICA_COMERCIAL`: 500 visitas por janela,
+10 unidades de referência, variação relativa de 20%, 0,5 unidade por 100 visitas
+de diferença mínima na taxa, R$50 de gasto ADS, referência interna ACOS 2% / tolerância
+2,5% e ROAS 30. Não são políticas de execução aprovadas; não há integração de escrita,
+LLM, treinamento ou promessa de aumento de faturamento. A consulta real permanece
+somente na aba local, sem enviar ou persistir resultados no laboratório.
