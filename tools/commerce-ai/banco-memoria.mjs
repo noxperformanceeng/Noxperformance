@@ -1,3 +1,4 @@
+import {estadoKits,evoluirKits} from './kits-fluxo.mjs';
 import {estadoConector,evoluirConector} from './conector-seguro.mjs';
 import {estadoCentral,evoluirCentral} from './central-marketplaces.mjs';
 import {createHash} from 'node:crypto';
@@ -10,6 +11,9 @@ import { estadoVazio, prepararRegistro, reduzir } from './memoria.mjs';
 export function abrirMemoria(caminho){
   const db=new DatabaseSync(caminho);
   db.exec(`PRAGMA busy_timeout=3000;
+    CREATE TABLE IF NOT EXISTS kits_diario (seq INTEGER PRIMARY KEY,id TEXT NOT NULL UNIQUE,entrada TEXT NOT NULL CHECK(json_valid(entrada)),estado TEXT NOT NULL CHECK(json_valid(estado)));
+    CREATE TRIGGER IF NOT EXISTS kits_sem_edicao BEFORE UPDATE ON kits_diario BEGIN SELECT RAISE(ABORT,'Kits somente append'); END;
+    CREATE TRIGGER IF NOT EXISTS kits_sem_exclusao BEFORE DELETE ON kits_diario BEGIN SELECT RAISE(ABORT,'Kits somente append'); END;
     CREATE TABLE IF NOT EXISTS diario (
       seq INTEGER PRIMARY KEY, tipo TEXT NOT NULL CHECK(tipo IN ('decisao','evento','revisao','resultado')),
       dado TEXT NOT NULL CHECK(json_valid(dado)), criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
@@ -123,6 +127,18 @@ export function abrirMemoria(caminho){
       db.prepare('INSERT INTO central_diario(id,entrada,estado) VALUES(?,?,?)').run(cmd.id,canon,JSON.stringify(r.estado));db.exec('COMMIT');return r;
     }catch(e){db.exec('ROLLBACK');throw e;}
   }
+  function lerKits(){const r=db.prepare('SELECT estado FROM kits_diario ORDER BY seq DESC LIMIT 1').get();return r?JSON.parse(r.estado):estadoKits();}
+  function registrarKits(cmd,versao,agora=Date.now()){
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      const s=lerKits(),canon=JSON.stringify(cmd,(_k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+      const ant=typeof cmd?.id==='string'?db.prepare('SELECT entrada FROM kits_diario WHERE id=?').get(cmd.id):null;
+      if(ant){db.exec('ROLLBACK');return ant.entrada===canon?{ok:true,estado:s,repetida:true,executada:false}:{ok:false,conflito:true,erros:['Identificador reutilizado.']};}
+      if(versao!==s.versao){db.exec('ROLLBACK');return {ok:false,conflito:true,erros:['Kits atualizada; recarregue.']};}
+      const r=evoluirKits(s,cmd,agora);if(!r.ok){db.exec('ROLLBACK');return r;}
+      db.prepare('INSERT INTO kits_diario(id,entrada,estado) VALUES(?,?,?)').run(cmd.id,canon,JSON.stringify(r.estado));db.exec('COMMIT');return r;
+    }catch(e){db.exec('ROLLBACK');throw e;}
+  }
   function lerConector(){const r=db.prepare('SELECT estado FROM conector_diario ORDER BY seq DESC LIMIT 1').get();return r?JSON.parse(r.estado):estadoConector();}
   function registrarConector(cmd,versao,agora=Date.now()){
     db.exec('BEGIN IMMEDIATE');
@@ -135,5 +151,5 @@ export function abrirMemoria(caminho){
       db.prepare('INSERT INTO conector_diario(id,entrada,estado) VALUES(?,?,?)').run(cmd.id,canon,JSON.stringify(r.estado));db.exec('COMMIT');return r;
     }catch(e){db.exec('ROLLBACK');throw e;}
   }
-  return {lerConector,registrarConector,lerCentral,registrarCentral,ler,registrar,observacoes,observar,lerAuditoria,registrarAuditoria,lerDiretor,registrarDiretor,lerAutonomia,registrarAutonomia,recusasAutonomia,fechar:()=>db.close()};
+  return {lerKits,registrarKits,lerConector,registrarConector,lerCentral,registrarCentral,ler,registrar,observacoes,observar,lerAuditoria,registrarAuditoria,lerDiretor,registrarDiretor,lerAutonomia,registrarAutonomia,recusasAutonomia,fechar:()=>db.close()};
 }

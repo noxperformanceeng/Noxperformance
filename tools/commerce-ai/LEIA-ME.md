@@ -292,3 +292,8 @@ vencidas ou modificadas e simula sem executar. Nenhuma ação real, nenhum
 grant, nenhum executor ou autenticação de produção. Os módulos antigos
 permanecem simulações; a porta deverá ser obrigatória na futura execução.
 Veja [PLANO-CONTROLE-AUTONOMIA.md](./PLANO-CONTROLE-AUTONOMIA.md).
+
+## Gestão de composição, vínculos e recados (homologação)
+- Consulta real (servidor GET em 8766): `/disponibilidade.html` inclui revisão de anúncio/variação e multiplicador, candidatos por SKU entre fichas ativas visíveis e alertas sobre dados incompletos; nenhuma associação automática.
+- Laboratório local (servidor SQLite em 8765): `/tools/commerce-ai/kits-demo.html` executa o ciclo rascunho → revisão Engenharia → vínculo Comercial → falta fictícia → recado simulado → previsão → reavaliação → reposição observada. Papéis fictícios, sem autenticação ERP, envio ou API de escrita. A memória persistente não recebe os dados da consulta real.
+- Consulte `PLANO-KITS-E-RECADOS.md` para condições de liberação.

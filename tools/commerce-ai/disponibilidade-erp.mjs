@@ -1,11 +1,12 @@
 // Origem de observação isolada. GET apenas: tabelas específicas e uma função ERP STABLE de consulta,
 // inspecionada no banco. Nenhum RPC genérico, credencial persistida ou escrita.
+import {diagnosticarVinculos,prepararRecadosObservados} from './kits-diagnostico.mjs';
 import {validarToken} from './leitura.mjs';
 import {ESCOPO_NOX} from './central-real.mjs';
 const projeto='https://qijeqdfhwwruhoruvvgb.supabase.co';
 const fontes=Object.freeze({
  canais:{t:'canais_venda',c:'id,nome,plataforma,empresa_id,situacao',o:'id'},
- anuncios:{t:'anuncios',c:'id,canal_id,anuncio_id,variacao_id,sku,produto_id,quantidade,situacao,revisado_em,atualizado_em',o:'id'},
+ anuncios:{t:'anuncios',c:'id,canal_id,anuncio_id,variacao_id,sku,titulo,produto_id,quantidade,situacao,revisado_em,atualizado_em',o:'id'},
  estrutura:{t:'produto_estrutura',c:'id,produto_id,componente_id,quantidade,opcional,ativo,compra_obrigatoria,atualizado_em',o:'id'},
  produtos:{t:'produtos',c:'id,codigo,descricao,tipo,unidade,situacao,controla_estoque,lead_time_dias,revisado_em,atualizado_em',o:'id'},
  falta:{t:'almox_sem_estoque',c:'id,produto_id,marcado_em,liberado_em',o:'id'},
@@ -61,6 +62,7 @@ export async function consultarDisponibilidadeERP({token,chavePublica,produto=nu
  const adsPorRaiz=new Map();for(const x of a.rows){const k=id(x.produto_id),l=adsPorRaiz.get(k)??[];l.push(x);adsPorRaiz.set(k,l);}
  rel.indicadores={linhasAtivas:a.rows.length,semVinculo:a.rows.filter(x=>!ident(x.produto_id)).length,comEstrutura:a.rows.filter(x=>roots.has(id(x.produto_id))).length,semEstrutura:a.rows.filter(x=>ident(x.produto_id)&&!roots.has(id(x.produto_id))).length,produtosComEstrutura:roots.size,relacoes:e.rows.length,produtosAnunciados:vinc.length,produtosNaoVisiveis:ids.filter(x=>!mapa.has(x)).length};
  rel.produtos=[...new Set([...roots,...vinc])].map(k=>({id:k,codigo:mapa.get(k)?.codigo??null,descricao:mapa.get(k)?.descricao??null,tipo:mapa.get(k)?.tipo??null,componentes:(porRaiz.get(k)??[]).length,anuncios:(adsPorRaiz.get(k)??[]).length})).sort((a,b)=>b.componentes-a.componentes||b.anuncios-a.anuncios);
+ rel.revisaoKits=diagnosticarVinculos({anuncios:a.rows,produtos:ps.rows,estrutura:e.rows,contas:c.rows});
  rel.ok=true;rel.bloqueios=['Estrutura ativa não comprova composição integral/revisada do kit.','Saldo ERP tem escopo global por produto, sem propriedade por CNPJ ou alocação entre kits.','Reservas ERP não comprovam reserva recursiva de componentes nem capacidade de montagem.','Não liberar prazo, pausa ou estoque com dados incompletos.'];
  if(produto===null)return {...rel,chamadasGET:chamadas};
  const raiz=id(produto);
@@ -104,5 +106,6 @@ export async function consultarDisponibilidadeERP({token,chavePublica,produto=nu
   const candidatas=(itens.ok?itens.rows:[]).filter(i=>id(i.produto_id)===k).map(i=>{const h=heads.get(id(i.pedido_id));return {empresa:id(h.empresa_id),pedido:id(h.id),situacao:h.situacao,data:i.data_entrega_prevista??h.data_entrega_prevista??null,quantidade:numero(i.quantidade),recebida:numero(i.quantidade_recebida),cancelada:numero(i.quantidade_cancelada),unidade:i.unidade};});
   return {id:k,codigo:p?.codigo??null,descricao:p?.descricao??null,unidade:p?.unidade??null,leadTimeReferencia:p?.lead_time_dias??null,saldoERP:s?{fisico:numero(s.fisico),reservado:numero(s.reservado),disponivel:numero(s.disponivel),pedidos:numero(s.pedidos)}:null,marcadoSemEstoque:falta.ok?falta.rows.some(x=>id(x.produto_id)===k&&x.liberado_em===null):null,compras:candidatas,producao:(prod.ok?prod.rows:[]).filter(x=>id(x.produto_id)===k).map(x=>({id:id(x.id),situacao:x.situacao,prazo:x.prazo,quantidade:x.quantidade,produzido:x.produzido,encerrada:x.encerrada_manual})),pendencia:s&&numero(s.disponivel)<=0?'Confirmar reposição com PCP/Compras (saldo global ERP não positivo).':!s?'Confirmar saldo físico e reservas; ausência não equivale a zero.':null};
  }),executavel:false,motivo:'Dados reais observados, sem validar disponibilidade por CNPJ ou autorizar prazo.'};
+ rel.detalhe.recadosObservados=prepararRecadosObservados(rel.detalhe);
  return {...rel,chamadasGET:chamadas};
 }
