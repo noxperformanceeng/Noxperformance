@@ -190,3 +190,24 @@ de diferença mínima na taxa, R$50 de gasto ADS, referência interna ACOS 2% / 
 2,5% e ROAS 30. Não são políticas de execução aprovadas; não há integração de escrita,
 LLM, treinamento ou promessa de aumento de faturamento. A consulta real permanece
 somente na aba local, sem enviar ou persistir resultados no laboratório.
+
+## Etapa 7 — agente de rentabilidade e precificação
+
+Em `rentabilidade-demo.html`, calcule o mesmo SKU em duas empresas fictícias
+com custos e despesas distintos, normal ou promoção, preço e margem-alvo
+editáveis. O núcleo `rentabilidade.mjs` calcula contribuição projetada,
+equilíbrio, preço para a meta e limite de ADS por unidade, exclusivamente
+com componentes, identidade e vigência validados. Faixas de tarifa são
+tratadas separadamente; ausência de custo, imposto ou taxa não vira zero.
+O contrato separado de realizado recebe linhas conciliadas e não agrega
+CNPJs ou duplicatas. Tudo é não executável. Os valores da demonstração e
+limites são artificiais, não taxas reais, cálculos fiscais nem políticas aprovadas.
+
+Na consulta real local, marque a opção adicional de cobertura de custos. O
+sistema identifica empresa e regime cadastrado, referências positivas datadas,
+ausências e indisponibilidade por linha de anúncio. Nenhum preço é liberado
+com base no custo global de referência. As consultas usam GET autenticado,
+filtro explícito dos IDs existentes, sem guardar resultados no laboratório.
+As fontes reais foram conferidas em leitura de metadados; o adaptador foi
+testado com respostas fictícias, não com sessão autenticada de produção.
+Ver [PLANO-CUSTOS-E-PRECIFICACAO.md](./PLANO-CUSTOS-E-PRECIFICACAO.md).

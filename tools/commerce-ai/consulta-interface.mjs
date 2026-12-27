@@ -1,10 +1,11 @@
+import {diagnosticarCustos} from './rentabilidade.mjs';
 import {analisarComercial} from './comercial.mjs';
 import {renderComercial} from './comercial-interface.mjs';
 import {triagemLeitura} from './observador.mjs';
 import {consultar,consolidar} from './leitura.mjs';
 const el=id=>document.getElementById(id);
 const local=['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&['http:','https:'].includes(location.protocol);
-let leitura=null,comercial=null,pagina=0,geracao=0,controle=null;
+let leitura=null,comercial=null,custos=null,pagina=0,geracao=0,controle=null;
 const tamanho=40;
 const node=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text??'—';if(cls)n.className=cls;return n;};
 const fmt=v=>v===null||v===undefined?'—':Number(v).toLocaleString('pt-BR');
@@ -21,12 +22,12 @@ async function chaveLocal(){
   if(url?.[1]!=='https://qijeqdfhwwruhoruvvgb.supabase.co'||!chave?.[1]?.startsWith('sb_publishable_'))throw Error('Configuração pública inesperada.');
   return chave[1];
 }
-function limpar(){controle?.abort();controle=null;geracao++;leitura=null;comercial=null;pagina=0;el('token').value='';el('resultado').hidden=true;el('linhas').replaceChildren();el('fontes').replaceChildren();el('indicadores').replaceChildren();el('triagem').replaceChildren();el('comercial').replaceChildren();el('conta').replaceChildren(new Option('Todas',''));el('busca').value='';el('filtro').value='';el('total').textContent='';el('buscar').disabled=!local;status('Consulta removida da memória da interface.');}
+function limpar(){controle?.abort();controle=null;geracao++;leitura=null;comercial=null;custos=null;pagina=0;el('token').value='';el('resultado').hidden=true;el('linhas').replaceChildren();el('fontes').replaceChildren();el('indicadores').replaceChildren();el('triagem').replaceChildren();el('comercial').replaceChildren();el('custos').replaceChildren();el('conta').replaceChildren(new Option('Todas',''));el('busca').value='';el('filtro').value='';el('total').textContent='';el('buscar').disabled=!local;status('Consulta removida da memória da interface.');}
 el('limpar').onclick=limpar;
 el('conectar').onsubmit=async e=>{
   e.preventDefault();if(!local)return;
-  controle?.abort();const ctrl=new AbortController();controle=ctrl;const g=++geracao;let token=el('token').value.trim();el('token').value='';el('buscar').disabled=true;el('resultado').hidden=true;leitura=null;comercial=null;el('comercial').replaceChildren();el('linhas').replaceChildren();status('Consultando fontes em leitura…');
-  try{const chavePublica=await chaveLocal();const r=await consultar({token,chavePublica,sinal:ctrl.signal,historicoComercial:el('historico-comercial').checked});if(g!==geracao)return;leitura=consolidar(r);comercial=r.comercial?analisarComercial({leitura,...r.comercial,agora:Date.parse(r.consultadoEm)}):null;mostrar();status('Consulta concluída em '+data(r.consultadoEm)+'. Nenhum registro alterado.');}
+  controle?.abort();const ctrl=new AbortController();controle=ctrl;const g=++geracao;let token=el('token').value.trim();el('token').value='';el('buscar').disabled=true;el('resultado').hidden=true;leitura=null;comercial=null;custos=null;el('comercial').replaceChildren();el('custos').replaceChildren();el('linhas').replaceChildren();status('Consultando fontes em leitura…');
+  try{const chavePublica=await chaveLocal();const r=await consultar({token,chavePublica,sinal:ctrl.signal,historicoComercial:el('historico-comercial').checked,diagnosticoCustos:el('diagnostico-custos').checked});if(g!==geracao)return;leitura=consolidar(r);comercial=r.comercial?analisarComercial({leitura,...r.comercial,agora:Date.parse(r.consultadoEm)}):null;custos=r.custos?diagnosticarCustos({leitura,...r.custos}):null;mostrar();status('Consulta concluída em '+data(r.consultadoEm)+'. Nenhum registro alterado.');}
   catch(e){if(g===geracao)status(e instanceof Error?e.message:'Não foi possível consultar.',true);}
   finally{token='';if(g===geracao){controle=null;el('buscar').disabled=false;}}
 };
@@ -35,6 +36,11 @@ function mostrar(){
   el('fontes').replaceChildren(...Object.entries(leitura.fontes).map(([k,f])=>node('span',k+' · '+f.situacao+' ('+fmt(f.linhas)+')','pill source')));
   const a=leitura.linhas;
   renderComercial(el('comercial'),comercial);
+  el('custos').replaceChildren(...(custos?custos.map(c=>{
+    const d=node('div','');d.append(node('strong',c.conta+' · empresa ID '+(c.empresaId??'indisponível')+' · regime '+(c.regime??'não confirmado')),node('p',c.comReferencia+' linhas com custo de referência · '+c.semReferencia+' sem referência datada positiva · '+c.indisponiveis+' indisponíveis · '+c.precosLiberados+' preços liberados'),node('p',c.motivo));
+    for(const p of c.pendencias)d.append(node('p','Revisar: '+(p.sku??'sem SKU')+' · '+p.anuncio+(p.variacao?' / '+p.variacao:'')));
+    return d;
+  }):[node('p','Marque a consulta adicional de cobertura de custos.')]));
   el('triagem').replaceChildren(...triagemLeitura(leitura).map(g=>{
     const d=node('div','');d.append(node('strong',g.conta+' · '+g.total+' linhas consultadas'),node('p','Cadastro: '+g.cadastro+' · Sincronização: '+g.sincronizacao+' · Métricas: '+g.metricas+' (podem sobrepor)'));
     const ul=node('ul','');for(const p of g.prioridades)ul.append(node('li',p.acao+' · '+p.anuncio+(p.variacao?' / '+p.variacao:'')+' · '+(p.sku??'SKU indisponível')));d.append(ul);return d;

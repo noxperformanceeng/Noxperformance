@@ -6,7 +6,7 @@ import {join,dirname} from 'node:path';
 import {homedir} from 'node:os';
 import {abrirMemoria} from './banco-memoria.mjs';
 const raiz=dirname(fileURLToPath(import.meta.url));
-const arquivos=new Set(['index.html','interface.mjs','decisoes.mjs','operacao.mjs','memoria.mjs','memoria-client.mjs','observador.mjs','cenarios-observador.mjs','consulta.html','consulta-interface.mjs','leitura.mjs','comercial.mjs','comercial-demo.mjs','comercial-interface.mjs','comercial-demo.html']);
+const arquivos=new Set(['index.html','interface.mjs','decisoes.mjs','operacao.mjs','memoria.mjs','memoria-client.mjs','observador.mjs','cenarios-observador.mjs','consulta.html','consulta-interface.mjs','leitura.mjs','comercial.mjs','comercial-demo.mjs','comercial-interface.mjs','comercial-demo.html','rentabilidade.mjs','rentabilidade-demo.mjs','rentabilidade-demo.html']);
 const json=(res,codigo,obj)=>{res.writeHead(codigo,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(obj));};
 export async function iniciarServidor({porta=8765,caminho=join(homedir(),'.nox-commerce-ai','laboratorio.sqlite')}={}){
   if(caminho!==':memory:'){await mkdir(dirname(caminho),{recursive:true,mode:0o700});}
@@ -37,7 +37,7 @@ export async function iniciarServidor({porta=8765,caminho=join(homedir(),'.nox-c
       let body;try{body=await readFile(path);}catch{return json(res,404,{ok:false,erros:['Arquivo não encontrado.']});}
       const html=nome.endsWith('.html');
       const h={'Content-Type':html?'text/html; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
-      if(nome==='index.html'||nome==='comercial-demo.html')h['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+      if(nome==='index.html'||nome==='comercial-demo.html'||nome==='rentabilidade-demo.html')h['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
       res.writeHead(200,h);res.end(body);
     }catch{return json(res,500,{ok:false,erros:['Falha da memória local; nenhum êxito confirmado.']});}
   });

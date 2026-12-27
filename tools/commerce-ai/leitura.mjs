@@ -3,6 +3,8 @@ import {semanasComerciais} from './comercial.mjs';
 const PROJETO = 'https://qijeqdfhwwruhoruvvgb.supabase.co';
 const FONTES = Object.freeze({
   canais: { tabela:'canais_venda', campos:'id,nome,plataforma,empresa_id,situacao', ordem:'id', filtros:{plataforma:'in.(mercado_livre,shopee)'} },
+  empresasCustos: {tabela:'empresas',campos:'id,regime,ativa',ordem:'id'},
+  produtosCustos: {tabela:'produtos',campos:'id,custo_referencia,custo_referencia_em',ordem:'id'},
   anuncios: { tabela:'anuncios', campos:'id,canal_id,anuncio_id,variacao_id,sku,titulo,produto_id,situacao,revisado_em,atualizado_em', ordem:'id' },
   produtos: { tabela:'produtos', campos:'id,codigo,descricao,situacao', ordem:'id' },
   ml: { tabela:'ml_itens', campos:'canal_id,item_id,titulo,situacao,atualizado_em', ordem:'item_id' },
@@ -49,7 +51,7 @@ function validarToken(token, agora) {
 }
 // O JWT é validado de verdade pelo Supabase. O teste local só impede configuração indevida.
 // fetchFn existe para testes: nenhum endpoint pode ser fornecido pelo usuário.
-export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=fetch, tamanhoPagina=500, maxPaginas=24, sinal, historicoComercial=false}) {
+export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=fetch, tamanhoPagina=500, maxPaginas=24, sinal, historicoComercial=false,diagnosticoCustos=false}) {
   validarToken(token,agora);
   if(typeof chavePublica!=='string'||!chavePublica.startsWith('sb_publishable_')) throw new Error('Chave pública do projeto inválida.');
   if(!Number.isInteger(tamanhoPagina)||tamanhoPagina<1||tamanhoPagina>500||!Number.isInteger(maxPaginas)||maxPaginas<1||maxPaginas>24)throw Error('Limite de paginação inválido.');
@@ -99,6 +101,20 @@ export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=
   }
   for(const nome of ['ml','mlSemana','full'])if(ml.length)await ler(nome,filtros(ml));
   if(shopee.length)await ler('shopee',filtros(shopee));
+  let custos=null;
+  if(diagnosticoCustos===true){
+    const empresas=[...new Set(canais.map(c=>id(c.empresa_id)).filter(x=>/^\d+$/.test(x)))];
+    if(empresas.length)await ler('empresasCustos',{id:'in.('+empresas.join(',')+')'});
+    const refs=[];let falha=produtos.length>4000;
+    if(!falha)for(let i=0;i<produtos.length;i+=100){
+      const lote=produtos.slice(i,i+100);
+      await ler('produtosCustos',{id:'in.('+lote.join(',')+')'});
+      if(!['lida','vazia'].includes(fontes.produtosCustos.situacao)||dados.produtosCustos.some(x=>!lote.includes(id(x.id)))){falha=true;break;}
+      refs.push(...dados.produtosCustos);
+    }
+    custos={empresas:(dados.empresasCustos??[]).filter(x=>empresas.includes(id(x.id))),referencias:falha?[]:refs,fontes:{empresas:fontes.empresasCustos??{situacao:'vazia'},referencias:{situacao:falha?'incompleta':refs.length?'lida':'vazia'}}};
+    delete dados.empresasCustos;delete fontes.empresasCustos;delete dados.produtosCustos;delete fontes.produtosCustos;
+  }
   let comercial=null;
   if(historicoComercial===true){
     const semanas=semanasComerciais(agora),fontesHistorico={},fontesShopeeAds={},linhasHistorico=[],linhasShopeeAds=[];
@@ -124,7 +140,7 @@ export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=
     delete dados.mlHistorico;delete fontes.mlHistorico;delete dados.shopeeAdsHistorico;delete fontes.shopeeAdsHistorico;
     comercial={linhasHistorico,fontesHistorico,linhasShopeeAds,fontesShopeeAds};
   }
-  return {dados,fontes,comercial,consultadoEm:new Date(agora).toISOString()};
+  return {dados,fontes,comercial,custos,consultadoEm:new Date(agora).toISOString()};
 }
 function maisRecente(l,campos,por){
   const m=new Map();
@@ -180,7 +196,7 @@ export function consolidar({dados={},fontes={},consultadoEm}, agora=Date.parse(c
     if(num(pr?.preco)===null)pendencias.push('preço sem leitura específica');
     else if(agora-dataMs(pr.atualizado_em)>86400000)pendencias.push('preço sem leitura recente');
     saida.push({chave:v,canal:id(c.id),conta:c.nome,plataforma:c.plataforma,empresaId:c.empresa_id??null,anuncio:id(a.anuncio_id),variacao:id(a.variacao_id),titulo:a.titulo??e?.titulo??s?.titulo??m?.titulo??id(a.anuncio_id),
-      sku:a.sku??null,produto:p?.descricao??null,situacaoCadastro:a.situacao??null,situacao:c.plataforma==='shopee'&&!fotoAtual?null:estado(c.plataforma,e?.situacao),situacaoEm:e?.atualizado_em??null,
+      sku:a.sku??null,produtoId:p?id(p.id):null,produto:p?.descricao??null,situacaoCadastro:a.situacao??null,situacao:c.plataforma==='shopee'&&!fotoAtual?null:estado(c.plataforma,e?.situacao),situacaoEm:e?.atualizado_em??null,
       preco:num(pr?.preco),precoEm:pr?.atualizado_em??null,precoFonte:pr?(pr===f?'Full':pr===w?'Painel ML semanal':'Foto diária Shopee'):null,
       estoqueFull:f?.ativo===true?num(f.disponivel):null,estoqueAnuncio:f?.ativo===true?num(f.estoque_anuncio):null,estoqueEm:f?.ativo===true?f.atualizado_em:null,
       semana:w?.semana??null,semanaEm:w?.atualizado_em??null,semanaValida,fotoAtual,vendasSemana:num(w?.vendas_qtd),visitasSemana:num(w?.visitas)>=0?num(w?.visitas):null,adsGastoSemana:num(w?.ads_custo),adsReceitaSemana:num(w?.ads_receita),
