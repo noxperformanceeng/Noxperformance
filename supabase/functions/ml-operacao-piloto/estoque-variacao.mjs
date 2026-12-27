@@ -1,0 +1,46 @@
+// Estoque por variação: decisões puras; nenhum acesso externo ou agendamento.
+export function modeloConta(u, seller) {
+  if(String(u?.id)!==String(seller)||!Array.isArray(u?.tags)) return null;
+  return u.tags.some(t=>['warehouse_management','multiwarehouse'].includes(t))?'armazem':'direto';
+}
+const valido=n=>Number.isSafeInteger(n)&&n>=0;
+const upValido=id=>typeof id==='string'&&/^MLBU\d+$/.test(id);
+const vinculado=v=>!!(v.user_product_id||v.inventory_id||v.stock_locations&&Object.keys(v.stock_locations).length);
+const chave=(v,plano)=>JSON.stringify([String(v.id),v.user_product_id??null,v.inventory_id??null,v.available_quantity,plano.modo,plano.quantidade,plano.local??null,plano.versao??null,plano.locais??null]);
+export async function planoVariacao(i,v,modelo,consultar) {
+  const bloquear=motivo=>({id:String(v.id),pode:false,motivo});
+  if(!modelo)return bloquear('Modelo de estoque da conta não confirmado.');
+  const up=v.user_product_id;
+  if(v.inventory_id||v.item_relations?.length)return bloquear('Estoque Full/inventário ou relação explícita: edição indisponível.');
+  if(up && (!upValido(up)||i.variations.some(x=>x.id!==v.id&&x.user_product_id===up)))return bloquear('Produto vinculado não identificado de forma única nesta publicação.');
+  if(!up && vinculado(v))return bloquear('Estoque vinculado sem identificador de produto válido.');
+  let p;
+  if(modelo==='direto'){
+    if(v.stock_locations&&Object.keys(v.stock_locations).length)return bloquear('Estoque por local sem modelo de depósito confirmado.');
+    if(up){
+      const s=await consultar(up);
+      if(!s||s.erro)return bloquear('Não foi possível confirmar o estoque do produto vinculado.');
+      // Sem multiorigem, o endpoint oficial é /items. O recurso de locais pode não existir nesse modelo.
+      if(!s.ausente){
+        if(!Array.isArray(s.locais)||s.locais.length!==1||s.locais[0].type!=='selling_address'||!valido(s.locais[0].quantity)||s.locais[0].quantity!==v.available_quantity)return bloquear('Estoque distribuído ou divergente: alteração direta bloqueada.');
+      }
+    }
+    p={modo:'direto',quantidade:v.available_quantity,vinculado:!!up};
+  }else{
+    if(!up)return bloquear('Variação sem User Product para localizar o depósito.');
+    const s=await consultar(up);
+    if(!s||s.erro||s.ausente||!Array.isArray(s.locais)||!/^\d+$/.test(s.versao??''))return bloquear('Depósito ou versão do estoque não confirmados.');
+    const locais=s.locais.filter(x=>x.type==='seller_warehouse');
+    if(locais.length!==1||s.locais.length!==1)return bloquear('Estoque em múltiplos locais ou Full: exige seleção específica de depósito.');
+    const l=locais[0];
+    if(typeof l.store_id!=='string'||!l.store_id||typeof l.network_node_id!=='string'||!l.network_node_id||!valido(l.quantity)||l.quantity!==v.available_quantity)return bloquear('Depósito inválido ou estoque divergente da variação.');
+    p={modo:'armazem',quantidade:l.quantity,vinculado:true,local:{store_id:l.store_id,network_node_id:l.network_node_id},versao:s.versao,locais:s.locais};
+  }
+  return {...p,id:String(v.id),pode:true,chave:chave(v,p)};
+}
+export function pedidoVariacao(i,v,p,n) {
+  if(!p?.pode||!valido(n)||n>9999||n===p.quantidade)return null;
+  const esperado=i.variations.map(x=>({id:String(x.id),quantidade:x.id===v.id?n:x.available_quantity}));
+  if(!esperado.some(x=>x.quantidade>0))return null;
+  return {esperado,body:p.modo==='armazem'?{locations:[{...p.local,quantity:n}]}:{variations:i.variations.map(x=>x.id===v.id?{id:x.id,available_quantity:n}:{id:x.id})}};
+}
