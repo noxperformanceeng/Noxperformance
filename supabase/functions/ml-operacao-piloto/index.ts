@@ -1,20 +1,31 @@
-// Operação manual piloto: exclusivamente canal ML2, sem agentes, sem jobs e sem refresh de token.
+// Operações manuais NOX 30 e 37: sem agentes, sem jobs e sem refresh de token.
 import { createClient } from 'npm:@supabase/supabase-js@2.89.0';
 import { chaveServidor, chavePublica } from '../_shared/chaves.ts';
 
-const CANAL = 2;
-const SELLER = '392799893';
+const CONTAS: Record<number,{seller:string,nome:string}> = {1:{seller:'94932308',nome:'NOX 30'},2:{seller:'392799893',nome:'NOX 37'}};
 const ORIGEM = 'https://erp.noxperfeng.com.br';
 const CORS = { 'Access-Control-Allow-Origin': ORIGEM, 'Access-Control-Allow-Headers': 'authorization,apikey,x-client-info,content-type', 'Access-Control-Allow-Methods': 'POST,OPTIONS', 'Cache-Control': 'no-store' };
 const resp = (data: unknown, status = 200) => new Response(JSON.stringify(data), {status, headers: {...CORS, 'Content-Type':'application/json'}});
 const url = Deno.env.get('SUPABASE_URL')!;
 const api = 'https://api.mercadolibre.com/items/';
+function prazoDias(i: any) {
+  const t=(i.sale_terms??[]).find((x:any)=>x.id==='MANUFACTURING_TIME');
+  if(!t || (t.value_name==null && t.value_struct==null)) return 0;
+  const n=String(t.value_name??'').match(/^(\d+)\s+(dias|días|days|dia|day)$/i);
+  return n?Number(n[1]):null;
+}
 function estado(i: any) {
-  return { id: i.id, titulo: i.title, status: i.status, substatus: i.sub_status ?? [], quantidade: i.available_quantity ?? null, prazo: (i.sale_terms ?? []).find((t: any) => t.id === 'MANUFACTURING_TIME')?.value_name ?? null, ultima_alteracao: i.last_updated ?? null, logistica: i.shipping?.logistic_type ?? null, variacoes: (i.variations ?? []).length };
+  return { id: i.id, titulo: i.title, status: i.status, substatus: i.sub_status ?? [], quantidade: i.available_quantity ?? null, prazo_dias:prazoDias(i), prazo: (i.sale_terms ?? []).find((t: any) => t.id === 'MANUFACTURING_TIME')?.value_name ?? null, ultima_alteracao: i.last_updated ?? null, logistica: i.shipping?.logistic_type ?? null, variacoes: (i.variations ?? []).length };
+}
+function simples(i:any) {
+  return !!i.last_updated && Array.isArray(i.sub_status) && Array.isArray(i.variations) &&
+    Array.isArray(i.tags) && !!i.shipping?.logistic_type && i.shipping.logistic_type!=='fulfillment' &&
+    i.catalog_listing===false && !i.user_product_id &&
+    !i.inventory_id && !i.variations.length && !i.sub_status.length &&
+    !i.tags.some((t:string)=>['moderation_penalty','fbm_in_process'].includes(t));
 }
 function elegivel(i: any, alvo: string) {
-  if (!i.last_updated || !Array.isArray(i.sub_status) || !i.shipping?.logistic_type) return false;
-  if (i.shipping.logistic_type === 'fulfillment' || i.catalog_listing === true || i.user_product_id || (i.variations ?? []).length || i.sub_status.length) return false;
+  if (!simples(i)) return false;
   return alvo === 'paused' ? i.status === 'active' : alvo === 'active' && i.status === 'paused' && Number.isInteger(i.available_quantity) && i.available_quantity > 0;
 }
 Deno.serve(async (req: Request) => {
@@ -34,15 +45,19 @@ Deno.serve(async (req: Request) => {
     ]);
     if (eu || ep || ed || !usuario?.ativo || !['admin','comercial'].includes(usuario.perfil_id) || pode !== true || !df || (df.exigido && !df.liberado)) return resp({erro:'Acesso não autorizado ou verificação em duas etapas pendente'},403);
     const b = await req.json();
-    if (!b || !['consultar','alterar_status','situacao'].includes(b.acao) || ('canal_id' in b) || ('seller_id' in b)) return resp({erro:'Operação inválida'},400);
+    if (!b || typeof b!=='object' || !['consultar','alterar_status','alterar_estoque','alterar_prazo','situacao'].includes(b.acao) || ('seller_id' in b)) return resp({erro:'Operação inválida'},400);
+    // Compatibilidade com a tela ML2 anterior; nenhuma operação sem canal explícito pode ir à ML1.
+    const CANAL=b.canal_id===undefined?2:b.canal_id;
+    if(!Number.isInteger(CANAL)||![1,2].includes(CANAL)) return resp({erro:'Conta inválida'},400);
+    const {seller:SELLER,nome}=CONTAS[CANAL];
     const {data:conta,error:ec}=await db.from('ml_contas').select('ml_user_id,situacao,escopos,access_token,expira_em').eq('canal_id',CANAL).maybeSingle();
-    if (ec || !conta || String(conta.ml_user_id)!==SELLER || conta.situacao!=='ativo') return resp({erro:'Conta piloto indisponível'},503);
+    if (ec || !conta || String(conta.ml_user_id)!==SELLER || conta.situacao!=='ativo') return resp({erro:'Conta selecionada indisponível'},503);
     const escrita = String(conta.escopos??'').split(/\s+/).includes('urn:ml:mktp:publish-sync:/read-write');
-    if(b.acao==='situacao') return resp({canal:'NOX ML2',escrita,agentes:false});
+    if(b.acao==='situacao') return resp({canal:nome,canal_id:CANAL,escrita,agentes:false});
     if(typeof b.item_id!=='string' || !/^MLB\d{6,15}$/.test(b.item_id)) return resp({erro:'Código MLB inválido'},400);
     const {data:local,error:el}=await db.from('ml_itens').select('item_id').eq('canal_id',CANAL).eq('item_id',b.item_id).maybeSingle();
-    if(el || !local) return resp({erro:'Anúncio não localizado na conta piloto'},404);
-    if(Date.parse(conta.expira_em)<Date.now()+60000 || !conta.access_token) return resp({erro:'Aguarde a renovação normal da integração do ERP'},503);
+    if(el || !local) return resp({erro:'Anúncio não localizado na conta selecionada'},404);
+    if(!Number.isFinite(Date.parse(conta.expira_em)) || Date.parse(conta.expira_em)<Date.now()+60000 || !conta.access_token) return resp({erro:'Aguarde a renovação normal da integração do ERP'},503);
     const headers = {Authorization:'Bearer '+conta.access_token,Accept:'application/json','Content-Type':'application/json'};
     const ler = async () => {
       const r = await fetch(api+b.item_id,{headers,signal:AbortSignal.timeout(12000)});
@@ -53,20 +68,65 @@ Deno.serve(async (req: Request) => {
     };
     const i = await ler(), antes = estado(i);
     const alvo = i.status==='active'?'paused':'active';
-    if(b.acao==='consultar') return resp({item:antes,escrita,pode_alterar:escrita && elegivel(i,alvo),alvo,agentes:false});
+    // Estoque multiorigem é da conta, não apenas do item. Falha de consulta bloqueia a edição.
+    let estoque=false, unidade:string|null=null;
+    if(escrita && simples(i) && i.status==='active' && ['cross_docking','drop_off','xd_drop_off'].includes(i.shipping.logistic_type)) {
+      try {
+        const u=await fetch('https://api.mercadolibre.com/users/me',{headers,signal:AbortSignal.timeout(10000)});
+        const eu=u.ok?await u.json():null;
+        estoque=String(eu?.id)===SELLER && Array.isArray(eu?.tags) &&
+          !eu.tags.some((t:string)=>['warehouse_management','multiwarehouse'].includes(t)) &&
+          Number.isSafeInteger(i.available_quantity) && i.available_quantity>0;
+      } catch { /* não inferir estoque */ }
+      if(estoque && prazoDias(i)!==null && Array.isArray(i.sale_terms) &&
+        Array.isArray(i.shipping.tags) && ![...i.tags,...i.shipping.tags].includes('self_service_in') &&
+        /^MLB\d+$/.test(i.category_id??'')) {
+        try {
+          const r=await fetch('https://api.mercadolibre.com/categories/'+i.category_id+'/sale_terms',{headers,signal:AbortSignal.timeout(10000)});
+          const termos=r.ok?await r.json():null;
+          const t=Array.isArray(termos)?termos.find((x:any)=>x.id==='MANUFACTURING_TIME'):null;
+          const dias=t?.allowed_units?.find((u:any)=>typeof u.id==='string' && /^(dias|días|days|dia|day)$/i.test(u.id));
+          if(dias && !t?.tags?.read_only) unidade=dias.id;
+        } catch { /* categoria desconhecida: não editar prazo */ }
+      }
+    }
+    const podeStatus=escrita && elegivel(i,alvo);
+    if(b.acao==='consultar') return resp({canal_id:CANAL,canal:nome,item:antes,escrita,pode_alterar:podeStatus,pode_estoque:estoque,pode_prazo:!!unidade,alvo,agentes:false});
     if(!escrita) return resp({erro:'Publicação e sincronização ainda está em somente leitura'},403);
-    if(b.confirmacao!=='CONFIRMAR' || b.alvo!==alvo || b.ultima_alteracao!==i.last_updated || !elegivel(i,alvo)) return resp({erro:'Anúncio mudou ou não é elegível; consulte novamente'},409);
-    // Não prosseguir sem registrar tentativa. A auditoria já existente restringe acesso pela RLS.
-    const {data:aud,error:ea}=await db.from('auditoria').insert({usuario_id:user.id,usuario_nome:usuario.nome,tela:'marketplaces',tabela:'ml_itens',acao:'alterou',registro:b.item_id,antes,depois:{pedido:alvo,resultado:'pendente'},campos:['status']}).select('id').single();
+    if(b.confirmacao!=='CONFIRMAR' || b.ultima_alteracao!==i.last_updated) return resp({erro:'Anúncio mudou; consulte novamente'},409);
+    let payload:Record<string,unknown>, campo:string, pedido:unknown, verificar:(x:any)=>boolean;
+    if(b.acao==='alterar_status') {
+      if(b.alvo!==alvo || !podeStatus) return resp({erro:'Situação não elegível; consulte novamente'},409);
+      payload={status:alvo};campo='status';pedido=alvo;verificar=x=>x.status===alvo;
+    } else if(b.acao==='alterar_estoque') {
+      if(!estoque || b.quantidade_anterior!==i.available_quantity || !Number.isSafeInteger(b.quantidade) || b.quantidade<1 || b.quantidade>9999 || b.quantidade===i.available_quantity)
+        return resp({erro:'Estoque inválido ou alterado; use 1 a 9999 unidades. Para zero, pause separadamente.'},409);
+      payload={available_quantity:b.quantidade};campo='available_quantity';pedido=b.quantidade;verificar=x=>x.available_quantity===b.quantidade && x.status===i.status;
+    } else {
+      if(!unidade || b.prazo_anterior!==prazoDias(i) || !Number.isInteger(b.dias) || b.dias<0 || b.dias>45 || b.dias===prazoDias(i))
+        return resp({erro:'Prazo inválido ou alterado; use 0 a 45 dias em anúncio elegível.'},409);
+      payload={sale_terms:[b.dias===0?{id:'MANUFACTURING_TIME',value_id:null,value_name:null}:{id:'MANUFACTURING_TIME',value_name:b.dias+' '+unidade}]};
+      campo='MANUFACTURING_TIME';pedido=b.dias;verificar=x=>prazoDias(x)===b.dias && x.status===i.status;
+    }
+    // Registra primeiro a tentativa, incluindo conta e campo, sem armazenar credenciais.
+    const {data:aud,error:ea}=await db.from('auditoria').insert({usuario_id:user.id,usuario_nome:usuario.nome,tela:'marketplaces',tabela:'ml_itens',acao:'alterou',registro:b.item_id,antes:{...antes,canal_id:CANAL},depois:{canal_id:CANAL,campo,pedido,resultado:'pendente'},campos:[campo]}).select('id').single();
     if(ea || !aud) return resp({erro:'Auditoria indisponível; nada enviado'},503);
-    // PUT absoluto, uma única tentativa; nunca reenviar automaticamente.
-    let resultado='incerto', depois: unknown=null;
+    let resultado='incerto', depois:unknown=null;
     try {
-      const r=await fetch(api+b.item_id,{method:'PUT',headers,body:JSON.stringify({status:alvo}),signal:AbortSignal.timeout(12000)});
-      const atualizado=await ler(); depois=estado(atualizado);
-      resultado=r.ok && atualizado.status===alvo?'confirmado':r.status>=400 && r.status<500 && atualizado.status===i.status?'recusado':'incerto';
-    } catch { /* reconciliar manualmente pelo GET, sem repetir */ }
-    const {error:ef}=await db.from('auditoria').update({depois:{pedido:alvo,resultado,item:depois}}).eq('id',aud.id);
-    return resp({resultado,item:depois,registro:aud.id,avisos:ef?'Auditoria final não registrada; consulte novamente':null},resultado==='confirmado'&&!ef?200:409);
+      // Segunda leitura imediatamente antes da escrita. Não há compare-and-swap na API;
+      // não reenviar e reconciliar mesmo em caso de timeout.
+      const recente=await ler();
+      if(!simples(recente) || JSON.stringify(estado(recente))!==JSON.stringify(antes) || JSON.stringify(recente.tags)!==JSON.stringify(i.tags) || JSON.stringify(recente.shipping)!==JSON.stringify(i.shipping) || recente.category_id!==i.category_id) {
+        resultado='cancelado';depois=estado(recente);
+      } else {
+        const r=await fetch(api+b.item_id,{method:'PUT',headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(12000)});
+        const retorno=await r.json().catch(()=>null);
+        const atualizado=await ler(); depois=estado(atualizado);
+        const alerta=Array.isArray(retorno?.warnings)&&retorno.warnings.length>0 || Array.isArray(retorno?.cause)&&retorno.cause.length>0;
+        resultado=r.ok && verificar(atualizado) && !alerta?(campo==='MANUFACTURING_TIME'?'verificado_inicialmente':'confirmado'):r.status>=400 && r.status<500 && !verificar(atualizado)?'recusado':'incerto';
+      }
+    } catch { /* só nova consulta; nunca repetir PUT automaticamente */ }
+    const {error:ef}=await db.from('auditoria').update({depois:{canal_id:CANAL,campo,pedido,resultado,item:depois}}).eq('id',aud.id);
+    return resp({resultado,item:depois,registro:aud.id,avisos:ef?'Auditoria final não registrada; consulte novamente':campo==='MANUFACTURING_TIME'?'Confira novamente o prazo após processamento do ML.':null},['confirmado','verificado_inicialmente'].includes(resultado)&&!ef?200:409);
   } catch { return resp({erro:'Não foi possível completar a operação. Consulte novamente antes de tentar alterar.'},503); }
 });
