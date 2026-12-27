@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operações ML2 · NOX ERP</title><link rel="stylesheet" href="../../assets/css/style.css?v=202612270235">
+<style>
+.piloto{padding:24px;max-width:1000px;margin:auto}.piloto .cartao{padding:20px;margin:16px 0}.linha{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.linha input{flex:1;min-width:160px;padding:9px}.piloto button{cursor:pointer}.piloto button:disabled{opacity:.55;cursor:not-allowed}.piloto table{width:100%;border-collapse:collapse}.piloto th,.piloto td{text-align:left;padding:10px;border-bottom:1px solid #9993}.piloto small{display:block}.piloto .aviso{padding:12px;border-left:4px solid #d69820;background:#d6982015}.piloto h2{margin:0}.piloto .resultado{white-space:pre-wrap}.piloto .dados{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
+</style></head><body data-modulo="marketplaces" data-titulo="Operações ML2">
+<main id="conteudo"><section class="piloto">
+<h2>Operações do Mercado Livre · NOX ML2</h2><p>Operação manual da conta piloto. Agentes autônomos desativados.</p>
+<div class="aviso" id="permissao" role="status">Verificando autorização da integração…</div>
+<div class="cartao"><div class="linha"><input id="busca" placeholder="Título ou código MLB" aria-label="Buscar anúncio"><button id="buscar" class="btn">Buscar</button></div>
+<p id="contagem"></p><div style="overflow:auto"><table><thead><tr><th>Anúncio</th><th>Situação no ERP</th><th></th></tr></thead><tbody id="itens"></tbody></table></div>
+<div class="linha"><button id="anterior" class="btn">Anterior</button><button id="proxima" class="btn">Próxima</button></div></div>
+<div class="cartao" id="detalhe" hidden><h3 id="tituloItem"></h3><div class="dados" id="dados"></div><p id="restricao"></p><button id="alterar" class="btn" disabled>Alterar situação</button> <button id="atualizar" class="btn">Consultar novamente</button></div>
+<p id="resultado" role="status" class="resultado"></p>
+<p><small>Estoque e prazo: consulta em tempo real; a edição será liberada depois da validação por tipo de anúncio. Full, catálogo, variações e User Products não são alterados por este piloto.</small></p>
+</section></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../../assets/js/supabase.js?v=202612270235"></script><script src="../../assets/js/ui.js?v=202612270235"></script><script src="../../assets/js/auth.js?v=202612270235"></script><script src="../../assets/js/layout.js?v=202612270235"></script>
+<script>
+const el=id=>document.getElementById(id), st=s=>({active:'Ativo',paused:'Pausado',closed:'Encerrado'}[s]||s||'—');
+let pagina=0, selecionado=null, atual=null, ocupado=false, ctx;
+const msg=s=>el('resultado').textContent=s;
+async function executar(body){
+ const {data:{session}}=await db.auth.getSession(); if(!session) throw Error('Sessão expirada');
+ const r=await fetch(SUPABASE_URL+'/functions/v1/ml-operacao-piloto',{method:'POST',headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const j=await r.json(); if(!r.ok) throw Error(j.erro||('Resultado: '+(j.resultado||'não confirmado')+'. Consulte novamente.'));return j;
+}
+async function carregar(){
+ const busca=el('busca').value.trim().replace(/[%_]/g,'');
+ let q=db.from('ml_itens').select('item_id,titulo,situacao',{count:'exact'}).eq('canal_id',2);
+ if(busca) q=/^MLB\d+$/i.test(busca)?q.eq('item_id',busca.toUpperCase()):q.ilike('titulo','%'+busca+'%');
+ const {data,error,count}=await q.order('item_id').range(pagina*30,pagina*30+29); if(error){msg('Não foi possível carregar os anúncios.');return;}
+ const tbody=el('itens');tbody.replaceChildren();
+ for(const item of data||[]){const tr=document.createElement('tr'); const c=document.createElement('td');c.textContent=item.titulo||item.item_id;const small=document.createElement('small');small.textContent=item.item_id;c.append(small);tr.append(c);const s=document.createElement('td');s.textContent=st(item.situacao);tr.append(s);const a=document.createElement('td'),b=document.createElement('button');b.className='btn';b.textContent='Consultar';b.onclick=()=>consultar(item.item_id);a.append(b);tr.append(a);tbody.append(tr);}
+ el('contagem').textContent=(count||0)+' anúncios encontrados';el('anterior').disabled=pagina===0;el('proxima').disabled=(pagina+1)*30>=(count||0);
+}
+async function consultar(id){if(ocupado)return;ocupado=true;selecionado=id;atual=null;el('alterar').disabled=true;el('atualizar').disabled=true;msg('Consultando diretamente no Mercado Livre…');try{
+ const j=await executar({acao:'consultar',item_id:id});atual=j;let i=j.item;el('detalhe').hidden=false;el('tituloItem').textContent=i.titulo+' · '+i.id;
+ el('dados').replaceChildren();for(const [k,v] of [['Situação',st(i.status)],['Estoque',i.quantidade??'—'],['Prazo',i.prazo??'Não informado'],['Logística',i.logistica??'—']]){const d=document.createElement('div'),l=document.createElement('small');l.textContent=k;d.append(l,document.createTextNode(String(v)));el('dados').append(d);}
+ el('restricao').textContent=j.pode_alterar?'A alteração exige confirmação manual.':!j.escrita?'O Mercado Livre ainda não autorizou a escrita.':'Tipo/situação não elegível para alteração pelo piloto.';
+ el('alterar').textContent=j.alvo==='paused'?'Pausar anúncio':'Reativar anúncio';el('alterar').disabled=!j.pode_alterar;msg('Consulta concluída.');
+ }catch(e){el('detalhe').hidden=true;msg(e.message);}finally{ocupado=false;el('atualizar').disabled=false;}}
+async function alterar(){if(ocupado||!atual?.pode_alterar)return;const a=atual;if(!confirm('Confirmar '+(a.alvo==='paused'?'pausa':'reativação')+' real de '+a.item.id+' na NOX ML2?'))return;ocupado=true;el('alterar').disabled=true;el('atualizar').disabled=true;atual=null;msg('Enviando alteração manual…');try{const j=await executar({acao:'alterar_status',item_id:a.item.id,alvo:a.alvo,ultima_alteracao:a.item.ultima_alteracao,confirmacao:'CONFIRMAR'});msg('Alteração confirmada. Registro de auditoria '+j.registro+'.');}catch(e){msg(e.message+' Não repita sem consultar.');}finally{ocupado=false;el('atualizar').disabled=false;el('restricao').textContent='Consulte novamente antes de outra alteração.';}}
+el('buscar').onclick=()=>{pagina=0;carregar()};el('busca').onkeydown=e=>{if(e.key==='Enter')el('buscar').click()};el('anterior').onclick=()=>{if(pagina>0){pagina--;carregar()}};el('proxima').onclick=()=>{pagina++;carregar()};el('alterar').onclick=alterar;el('atualizar').onclick=()=>consultar(selecionado);
+(async()=>{ctx=await iniciarTela();if(!ctx)return;if(!ctx.pode('marketplaces','alterar')){el('conteudo').textContent='Acesso reservado à operação comercial.';return;}try{const s=await executar({acao:'situacao'});el('permissao').textContent=s.escrita?'Escrita autorizada · somente operações manuais elegíveis.':'Somente leitura · aguardando autorização de Publicação e sincronização no Mercado Livre.';}catch(e){el('permissao').textContent=e.message;}const inicial=new URLSearchParams(location.search).get('item');if(inicial&&/^MLB\d{6,15}$/.test(inicial))el('busca').value=inicial;await carregar();if(inicial&&/^MLB\d{6,15}$/.test(inicial))await consultar(inicial);ouvirMudancas(['ml_itens'],()=>carregar());})();
+</script></body></html>

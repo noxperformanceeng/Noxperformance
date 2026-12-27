@@ -57,6 +57,7 @@ montarCadastro({
     { label: 'Produto', texto: r => prod(r.produto_id) ? `${prod(r.produto_id).codigo || ''} ${prod(r.produto_id).descricao}` : '',
       html: r => prod(r.produto_id) ? `${esc(prod(r.produto_id).codigo || '')} <small class="sub2" style="display:inline">${esc(prod(r.produto_id).descricao)}</small>${Number(r.quantidade) !== 1 ? ` <b>×${Number(r.quantidade).toLocaleString('pt-BR')}</b>` : ''}` : '' },
     { label: 'Vendido (un.)', texto: r => VENDAS[r.id] ? VENDAS[r.id].toLocaleString('pt-BR') : '' },
+    { label: 'Operar ML2', texto: r => r.canal_id === 2 ? 'Operar' : '', html: r => r.canal_id === 2 && /^MLB\d+$/.test(r.anuncio_id) ? `<a class="ext" href="operacoes-ml2.html?item=${encodeURIComponent(r.anuncio_id)}" onclick="event.stopPropagation()">Operar</a>` : '' },
     { label: 'Abrir', texto: r => linkAnuncio(r) || '', html: r => linkAnuncio(r) ? `<a class="ext" href="${esc(linkAnuncio(r))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">anúncio</a>` : '' }
   ],
   textoBuscaExtra: r => `${prod(r.produto_id)?.codigo || ''} ${prod(r.produto_id)?.descricao || ''}`,
