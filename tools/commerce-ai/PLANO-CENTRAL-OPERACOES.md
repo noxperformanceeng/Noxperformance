@@ -23,3 +23,6 @@ Objetivo: Caio operar as duas contas Mercado Livre e a conta Shopee exclusivamen
 
 ## Critério para retirada do acesso
 Todas as tarefas ordinárias verificadas no ERP, exceções raras e identificadas, permissões reais e contas verificadas, reconciliação de cada comando, alertas e auditoria, aprovação e reversão/compensação quando suportada, piloto e plano de contingência. A primeira entrega não satisfaz esse critério.
+
+## Meta operacional revisada
+99,9% das ocorrências da rotina de Caio concluídas e reconciliadas integralmente pelo ERP, além de cobertura de todos os fluxos críticos. O percentual deve ser medido por ocorrência e conta, não presumido pela existência de interfaces ou mocks. Matriz inicial, lacunas e critério de aceite: `PLANO-COBERTURA-OPERACIONAL.md`.
