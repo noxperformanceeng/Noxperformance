@@ -48,3 +48,26 @@ test('bloqueia produto duplicado e quantidade inválida ou zerar tudo',async()=>
   assert.equal(pedidoVariacao({variations:[v]},v,p,0),null);
   assert.ok(pedidoVariacao(item,v,p,0));
 });
+
+import { assinaturaEstoqueVariacoes, conferirVariacao } from './estoque-variacao.mjs';
+test('assinatura de estoque ignora atualização de título, preço, ordem e timestamp, não quantidade/identidade',()=>{
+ const i={...item,id:'MLB123456',seller_id:392799893,status:'active',sub_status:[],shipping:{logistic_type:'xd_drop_off'},catalog_listing:false,last_updated:'antes',title:'original'};
+ assert.equal(assinaturaEstoqueVariacoes(i),assinaturaEstoqueVariacoes({...i,last_updated:'depois',title:'novo',price:3,variations:[...i.variations].reverse()}));
+ for(const alterado of [{...i,status:'paused'},{...i,seller_id:94932308},{...i,variations:[{...v,available_quantity:5},...i.variations.slice(1)]}])assert.notEqual(assinaturaEstoqueVariacoes(i),assinaturaEstoqueVariacoes(alterado));
+});
+test('reconcilia propagação atrasada em depósito e anúncio, sem reenviar escrita',async()=>{
+ let leituras=0,saldos=0;const atrasos=[];
+ const p=await planoVariacao(item,v,'armazem',armazem);
+ const r=await conferirVariacao({ler:async()=>({saldo:++leituras>=3?20:1212}),consultarSaldo:async()=>({locais:[{...deposito,quantity:++saldos>=2?20:1212}]}),plano:p,quantidade:20,verificar:i=>i.saldo===20,aceito:true,esperar:async ms=>atrasos.push(ms)});
+ assert.equal(r.confirmado,true);assert.equal(leituras,3);assert.equal(saldos,3);assert.deepEqual(atrasos,[750,1500]);
+});
+test('recusa ou timeout não produz confirmação fictícia; leitura limitada',async()=>{
+ let leituras=0;
+ const r=await conferirVariacao({ler:async()=>{leituras++;throw Error('timeout');},consultarSaldo:null,plano:{},quantidade:20,verificar:()=>true,aceito:false,esperar:async()=>{}});
+ assert.equal(r.confirmado,false);assert.equal(leituras,1);
+});
+test('saldo no depósito confirmado mas anúncio atrasado não declara confirmação completa',async()=>{
+ let leituras=0;const p=await planoVariacao(item,v,'armazem',armazem);
+ const r=await conferirVariacao({ler:async()=>{leituras++;return {saldo:1212}},consultarSaldo:async()=>({locais:[{...deposito,quantity:20}]}),plano:p,quantidade:20,verificar:i=>i.saldo===20,aceito:true,esperar:async()=>{}});
+ assert.equal(r.localOk,true);assert.equal(r.confirmado,false);assert.equal(leituras,5);
+});
