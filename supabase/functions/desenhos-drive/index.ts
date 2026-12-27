@@ -30,6 +30,7 @@ export function codigoDoArquivo(nome: string) {
   let m = n.match(/^(\d)(\d{2})\.(\d{4})(?!\d)/); if (m) return m[1] + m[2] + m[3];
   m = n.match(/^(\d{7})(?!\d)/); if (m) return m[1];
   m = n.match(/^(DF-\d{3}(?:\.\d+)?)(?!\d)/); if (m) return m[1];
+  m = n.match(/^(NX\d{1,3})(?:_(\d{1,3}))?(?!\d)/); if (m) return m[2] ? `${m[1]}/${m[2]}` : m[1];   // usinagem: "NX39=…", "NX7_8=…" → NX7/8
   return null;
 }
 export const finalidadeArq = (nome: string) => /\.(dxf|igs|iges|stp|step)$/i.test(nome) ? (/dobra/i.test(nome) ? 'dobra_dxf' : 'corte_dxf')
