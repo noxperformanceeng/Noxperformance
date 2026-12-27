@@ -9,24 +9,55 @@ const resp = (data: unknown, status = 200) => new Response(JSON.stringify(data),
 const url = Deno.env.get('SUPABASE_URL')!;
 const api = 'https://api.mercadolibre.com/items/';
 function prazoDias(i: any) {
-  const t=(i.sale_terms??[]).find((x:any)=>x.id==='MANUFACTURING_TIME');
+  if(!Array.isArray(i.sale_terms))return null;
+  const t=i.sale_terms.find((x:any)=>x.id==='MANUFACTURING_TIME');
   if(!t || (t.value_name==null && t.value_struct==null)) return 0;
   const n=String(t.value_name??'').match(/^(\d+)\s+(dias|días|days|dia|day)$/i);
   return n?Number(n[1]):null;
 }
 function estado(i: any) {
-  return { id: i.id, titulo: i.title, status: i.status, substatus: i.sub_status ?? [], quantidade: i.available_quantity ?? null, prazo_dias:prazoDias(i), prazo: (i.sale_terms ?? []).find((t: any) => t.id === 'MANUFACTURING_TIME')?.value_name ?? null, ultima_alteracao: i.last_updated ?? null, logistica: i.shipping?.logistic_type ?? null, variacoes: (i.variations ?? []).length };
+  return { id: i.id, titulo: i.title, status: i.status, substatus: i.sub_status ?? [], quantidade: i.available_quantity ?? null, prazo_dias:prazoDias(i), prazo: (Array.isArray(i.sale_terms)?i.sale_terms:[]).find((t: any) => t.id === 'MANUFACTURING_TIME')?.value_name ?? null, ultima_alteracao: i.last_updated ?? null, logistica: i.shipping?.logistic_type ?? null, variacoes: (i.variations ?? []).length };
 }
-function simples(i:any) {
-  return !!i.last_updated && Array.isArray(i.sub_status) && Array.isArray(i.variations) &&
-    Array.isArray(i.tags) && !!i.shipping?.logistic_type && i.shipping.logistic_type!=='fulfillment' &&
-    i.catalog_listing===false && !i.user_product_id &&
-    !i.inventory_id && !i.variations.length && !i.sub_status.length &&
-    !i.tags.some((t:string)=>['moderation_penalty','fbm_in_process'].includes(t));
+// Situação, estoque e prazo têm critérios independentes.
+function base(i:any):string|null {
+  if(!i.last_updated || !Array.isArray(i.sub_status) || !Array.isArray(i.tags)) return 'Dados de segurança incompletos no Mercado Livre.';
+  if(i.sub_status.some((x:string)=>!(i.status==='paused'&&x==='paused_by_seller'))) return 'Restrição do Mercado Livre: '+i.sub_status.join(', ')+'.';
+  if(i.tags.some((t:string)=>['moderation_penalty','fbm_in_process'].includes(t))) return 'Anúncio em moderação ou processamento logístico.';
+  return null;
 }
-function elegivel(i: any, alvo: string) {
-  if (!simples(i)) return false;
-  return alvo === 'paused' ? i.status === 'active' : alvo === 'active' && i.status === 'paused' && Number.isInteger(i.available_quantity) && i.available_quantity > 0;
+function motivoStatus(i:any, alvo:string):string|null {
+  const motivo=base(i);if(motivo)return motivo;
+  if(alvo==='paused' && i.status==='active')return null;
+  if(alvo==='active' && i.status==='paused')return Number.isSafeInteger(i.available_quantity)&&i.available_quantity>0?null:'Reativação exige estoque positivo.';
+  return 'Situação '+i.status+' não permite pausa ou reativação.';
+}
+function motivoEstoque(i:any):string|null {
+  const motivo=base(i);if(motivo)return motivo;
+  if(i.shipping?.logistic_type==='fulfillment'||i.inventory_id)return 'Estoque Full: gerenciado pelo Mercado Livre.';
+  if(i.user_product_id || (Array.isArray(i.stock_locations)&&i.stock_locations.length))return 'User Product ou estoque por local: exige edição do estoque compartilhado.';
+  if(typeof i.catalog_listing!=='boolean')return 'Mercado Livre não informou se a publicação é de catálogo.';
+  if(i.catalog_listing || (Array.isArray(i.item_relations)&&i.item_relations.length))return 'Catálogo ou anúncio relacionado: estoque pode ser compartilhado.';
+  if(!Array.isArray(i.variations))return 'Variações não identificadas.';
+  if(i.variations.length)return 'Anúncio com variações: estoque deve ser editado por variação.';
+  if(i.status!=='active' && !(i.status==='paused'&&i.sub_status.includes('paused_by_seller')))return 'Estoque disponível para anúncios ativos ou pausados pelo vendedor.';
+  if(!['cross_docking','drop_off','xd_drop_off'].includes(i.shipping?.logistic_type))return 'Modalidade logística não suportada para edição direta.';
+  if(!Number.isSafeInteger(i.available_quantity)||i.available_quantity<=0)return 'Estoque atual inválido ou zerado.';
+  return null;
+}
+function motivoPrazo(i:any):string|null {
+  const motivo=base(i);if(motivo)return motivo;
+  if(i.status!=='active')return 'Prazo disponível apenas para anúncio ativo nesta etapa.';
+  if(i.shipping?.logistic_type==='fulfillment'||i.inventory_id)return 'Full não aceita prazo de fabricação.';
+  if(!['cross_docking','drop_off','xd_drop_off'].includes(i.shipping?.logistic_type))return 'Modalidade logística não suportada para prazo.';
+  if(!Array.isArray(i.shipping?.tags)||!Array.isArray(i.sale_terms)||prazoDias(i)===null)return 'Dados de logística ou prazo incompletos.';
+  if([...i.tags,...i.shipping.tags].includes('self_service_in'))return 'Flex não aceita prazo de fabricação.';
+  if(!/^MLB\d+$/.test(i.category_id??''))return 'Categoria não identificada.';
+  if(typeof i.catalog_listing!=='boolean')return 'Mercado Livre não informou se a publicação é de catálogo.';
+  if(i.catalog_listing||(Array.isArray(i.item_relations)&&i.item_relations.length))return 'Catálogo ou anúncio relacionado: prazo pode afetar publicações vinculadas.';
+  return null;
+}
+function assinatura(i:any){
+  return JSON.stringify([estado(i),i.tags,i.shipping,i.category_id,i.catalog_listing,i.user_product_id,i.inventory_id,i.item_relations,i.stock_locations,i.variations,i.sale_terms]);
 }
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
@@ -68,43 +99,49 @@ Deno.serve(async (req: Request) => {
     };
     const i = await ler(), antes = estado(i);
     const alvo = i.status==='active'?'paused':'active';
-    // Estoque multiorigem é da conta, não apenas do item. Falha de consulta bloqueia a edição.
-    let estoque=false, unidade:string|null=null;
-    if(escrita && simples(i) && i.status==='active' && ['cross_docking','drop_off','xd_drop_off'].includes(i.shipping.logistic_type)) {
+    const semEscrita='Autorização de escrita pendente.';
+    const razaoStatus=escrita?motivoStatus(i,alvo):semEscrita;
+    let razaoEstoque=escrita?motivoEstoque(i):semEscrita;
+    let razaoPrazo=escrita?motivoPrazo(i):semEscrita;
+    let unidade:string|null=null;
+    // Estoque multiorigem é da conta, não apenas do item.
+    const verificarContaEstoque=async()=>{
       try {
         const u=await fetch('https://api.mercadolibre.com/users/me',{headers,signal:AbortSignal.timeout(10000)});
         const eu=u.ok?await u.json():null;
-        estoque=String(eu?.id)===SELLER && Array.isArray(eu?.tags) &&
-          !eu.tags.some((t:string)=>['warehouse_management','multiwarehouse'].includes(t)) &&
-          Number.isSafeInteger(i.available_quantity) && i.available_quantity>0;
-      } catch { /* não inferir estoque */ }
-      if(estoque && prazoDias(i)!==null && Array.isArray(i.sale_terms) &&
-        Array.isArray(i.shipping.tags) && ![...i.tags,...i.shipping.tags].includes('self_service_in') &&
-        /^MLB\d+$/.test(i.category_id??'')) {
-        try {
-          const r=await fetch('https://api.mercadolibre.com/categories/'+i.category_id+'/sale_terms',{headers,signal:AbortSignal.timeout(10000)});
-          const termos=r.ok?await r.json():null;
-          const t=Array.isArray(termos)?termos.find((x:any)=>x.id==='MANUFACTURING_TIME'):null;
-          const dias=t?.allowed_units?.find((u:any)=>typeof u.id==='string' && /^(dias|días|days|dia|day)$/i.test(u.id));
-          if(dias && !t?.tags?.read_only) unidade=dias.id;
-        } catch { /* categoria desconhecida: não editar prazo */ }
-      }
-    }
-    const podeStatus=escrita && elegivel(i,alvo);
-    if(b.acao==='consultar') return resp({canal_id:CANAL,canal:nome,item:antes,escrita,pode_alterar:podeStatus,pode_estoque:estoque,pode_prazo:!!unidade,alvo,agentes:false});
+        if(String(eu?.id)!==SELLER||!Array.isArray(eu?.tags))return 'Não foi possível confirmar o modelo de estoque da conta.';
+        if(eu.tags.some((t:string)=>['warehouse_management','multiwarehouse'].includes(t)))return 'Conta com estoque por armazém: exige seleção de local.';
+        return null;
+      }catch{return 'Não foi possível consultar o modelo de estoque da conta.';}
+    };
+    const verificarCategoria=async()=>{
+      try {
+        const r=await fetch('https://api.mercadolibre.com/categories/'+i.category_id+'/sale_terms',{headers,signal:AbortSignal.timeout(10000)});
+        const termos=r.ok?await r.json():null;
+        const t=Array.isArray(termos)?termos.find((x:any)=>x.id==='MANUFACTURING_TIME'):null;
+        const dias=t?.allowed_units?.find((u:any)=>typeof u.id==='string' && /^(dias|días|days|dia|day)$/i.test(u.id));
+        return dias&&!t?.tags?.read_only?dias.id:null;
+      }catch{return null;}
+    };
+    await Promise.all([
+      (async()=>{if(!razaoEstoque)razaoEstoque=await verificarContaEstoque();})(),
+      (async()=>{if(!razaoPrazo){unidade=await verificarCategoria();if(!unidade)razaoPrazo='Categoria sem prazo em dias confirmado pelo Mercado Livre.';}})()
+    ]);
+    const estoque=!razaoEstoque, podeStatus=!razaoStatus;
+    if(b.acao==='consultar') return resp({canal_id:CANAL,canal:nome,item:antes,escrita,pode_alterar:podeStatus,pode_estoque:estoque,pode_prazo:!!unidade,alvo,agentes:false,motivos:{status:razaoStatus,estoque:razaoEstoque,prazo:razaoPrazo},aviso_vinculo:i.catalog_listing===true||!!i.user_product_id||(Array.isArray(i.item_relations)&&i.item_relations.length>0)});
     if(!escrita) return resp({erro:'Publicação e sincronização ainda está em somente leitura'},403);
     if(b.confirmacao!=='CONFIRMAR' || b.ultima_alteracao!==i.last_updated) return resp({erro:'Anúncio mudou; consulte novamente'},409);
     let payload:Record<string,unknown>, campo:string, pedido:unknown, verificar:(x:any)=>boolean;
     if(b.acao==='alterar_status') {
-      if(b.alvo!==alvo || !podeStatus) return resp({erro:'Situação não elegível; consulte novamente'},409);
+      if(b.alvo!==alvo || !podeStatus) return resp({erro:razaoStatus||'Situação mudou; consulte novamente'},409);
       payload={status:alvo};campo='status';pedido=alvo;verificar=x=>x.status===alvo;
     } else if(b.acao==='alterar_estoque') {
       if(!estoque || b.quantidade_anterior!==i.available_quantity || !Number.isSafeInteger(b.quantidade) || b.quantidade<1 || b.quantidade>9999 || b.quantidade===i.available_quantity)
-        return resp({erro:'Estoque inválido ou alterado; use 1 a 9999 unidades. Para zero, pause separadamente.'},409);
+        return resp({erro:razaoEstoque||'Estoque inválido ou alterado; use 1 a 9999 unidades. Para zero, pause separadamente.'},409);
       payload={available_quantity:b.quantidade};campo='available_quantity';pedido=b.quantidade;verificar=x=>x.available_quantity===b.quantidade && x.status===i.status;
     } else {
       if(!unidade || b.prazo_anterior!==prazoDias(i) || !Number.isInteger(b.dias) || b.dias<0 || b.dias>45 || b.dias===prazoDias(i))
-        return resp({erro:'Prazo inválido ou alterado; use 0 a 45 dias em anúncio elegível.'},409);
+        return resp({erro:razaoPrazo||'Prazo inválido ou alterado; use 0 a 45 dias em anúncio elegível.'},409);
       payload={sale_terms:[b.dias===0?{id:'MANUFACTURING_TIME',value_id:null,value_name:null}:{id:'MANUFACTURING_TIME',value_name:b.dias+' '+unidade}]};
       campo='MANUFACTURING_TIME';pedido=b.dias;verificar=x=>prazoDias(x)===b.dias && x.status===i.status;
     }
@@ -116,7 +153,10 @@ Deno.serve(async (req: Request) => {
       // Segunda leitura imediatamente antes da escrita. Não há compare-and-swap na API;
       // não reenviar e reconciliar mesmo em caso de timeout.
       const recente=await ler();
-      if(!simples(recente) || JSON.stringify(estado(recente))!==JSON.stringify(antes) || JSON.stringify(recente.tags)!==JSON.stringify(i.tags) || JSON.stringify(recente.shipping)!==JSON.stringify(i.shipping) || recente.category_id!==i.category_id) {
+      if(assinatura(recente)!==assinatura(i) ||
+        (campo==='status' && motivoStatus(recente,alvo)) ||
+        (campo==='available_quantity' && (motivoEstoque(recente)||await verificarContaEstoque())) ||
+        (campo==='MANUFACTURING_TIME' && (motivoPrazo(recente)||await verificarCategoria()!==unidade))) {
         resultado='cancelado';depois=estado(recente);
       } else {
         const r=await fetch(api+b.item_id,{method:'PUT',headers,body:JSON.stringify(payload),signal:AbortSignal.timeout(12000)});

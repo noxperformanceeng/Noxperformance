@@ -2,28 +2,31 @@
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Operações Mercado Livre · NOX ERP</title><link rel="stylesheet" href="../../assets/css/style.css?v=202612270235">
 <style>
-.piloto{padding:24px;max-width:1000px;margin:auto}.piloto .cartao{padding:20px;margin:16px 0}.linha{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.linha input{flex:1;min-width:160px;padding:9px}.piloto button{cursor:pointer}.piloto button:disabled{opacity:.55;cursor:not-allowed}.piloto table{width:100%;border-collapse:collapse}.piloto th,.piloto td{text-align:left;padding:10px;border-bottom:1px solid #9993}.piloto small{display:block}.piloto .aviso{padding:12px;border-left:4px solid #d69820;background:#d6982015}.piloto h2{margin:0}.piloto .resultado{white-space:pre-wrap}.piloto .dados{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
+.piloto{padding:24px;max-width:1000px;margin:auto}.piloto .cartao{padding:20px;margin:16px 0}.linha{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.linha input{flex:1;min-width:160px;padding:9px}.piloto button{cursor:pointer}.piloto button:disabled{opacity:.55;cursor:not-allowed}.piloto table{width:100%;border-collapse:collapse}.piloto th,.piloto td{text-align:left;padding:10px;border-bottom:1px solid #9993}.piloto small{display:block}.piloto .autorizacao-ml{margin:16px 0;padding:12px 16px;border:1px solid #d0d5dd;border-left:4px solid #b7791f;background:#fff7e6;color:#684400;border-radius:6px;font-weight:600}.piloto .autorizacao-ml[data-ok="true"]{background:#e9f7ef;color:#175b38;border-color:#a6d9b6;border-left-color:#248653}.piloto dialog{box-sizing:border-box;width:min(760px,calc(100% - 28px));max-height:90vh;overflow:auto;border:1px solid #b9bec6;border-radius:12px;padding:24px;background:#fff;color:#20252a;box-shadow:0 20px 70px #0005}.piloto dialog::backdrop{background:#11182788}.piloto .cabecalho-detalhe{display:flex;align-items:flex-start;gap:16px;justify-content:space-between}.piloto .cabecalho-detalhe h3{margin:0}.piloto .motivos{font-size:13px;color:#5d4824;line-height:1.5}.piloto dialog .resultado{margin-top:16px;padding:10px;background:#f1f4f6;border-radius:6px}.piloto dialog .btn:not(:disabled){color:#20252a}.piloto dialog .btn.acao:not(:disabled){background:#be263a;color:white}.piloto h2{margin:0}.piloto .resultado{white-space:pre-wrap}.piloto .dados{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
 </style></head><body data-modulo="marketplaces" data-titulo="Operações Mercado Livre">
 <main id="conteudo"><section class="piloto">
 <h2>Operações do Mercado Livre</h2><p>Operação manual das contas NOX 30 e NOX 37. Agentes autônomos desativados.</p>
 <div class="linha"><label for="canal">Conta</label><select id="canal"><option value="1">NOX 30 · ML1</option><option value="2">NOX 37 · ML2</option></select></div>
-<div class="aviso" id="permissao" role="status">Verificando autorização da integração…</div>
+<div class="autorizacao-ml" id="permissao" role="status">Verificando autorização da integração…</div>
 <div class="cartao"><div class="linha"><input id="busca" placeholder="Título ou código MLB" aria-label="Buscar anúncio"><button id="buscar" class="btn">Buscar</button></div>
 <p id="contagem"></p><div style="overflow:auto"><table><thead><tr><th>Anúncio</th><th>Situação no ERP</th><th></th></tr></thead><tbody id="itens"></tbody></table></div>
 <div class="linha"><button id="anterior" class="btn">Anterior</button><button id="proxima" class="btn">Próxima</button></div></div>
-<div class="cartao" id="detalhe" hidden><h3 id="tituloItem"></h3><div class="dados" id="dados"></div><p id="restricao"></p><button id="alterar" class="btn" disabled>Alterar situação</button> <button id="atualizar" class="btn">Consultar novamente</button>
-<div class="linha" style="margin-top:16px"><label for="estoque">Novo estoque disponível (un.)</label><input type="number" id="estoque" min="1" max="9999" step="1" disabled><button id="alterarEstoque" class="btn" disabled>Alterar estoque</button></div>
-<div class="linha" style="margin-top:12px"><label for="prazo">Novo prazo de fabricação (dias)</label><input type="number" id="prazo" min="0" max="45" step="1" disabled><button id="alterarPrazo" class="btn" disabled>Alterar prazo</button></div>
-<p><small>Estoque: informe a quantidade física disponível para venda, descontando reservas. Para zerar, pause o anúncio. Prazo 0 remove o prazo de fabricação; confirme a disponibilidade antes de reduzir.</small></p><p id="restricoesExtras"></p></div>
 <p id="resultado" role="status" class="resultado"></p>
-<p><small>Full, catálogo, variações, User Products e estoque multiorigem têm tratamento próprio. Operações indisponíveis aparecem bloqueadas. Prazo é bloqueado para Flex e categoria sem unidade de dias.</small></p>
+<dialog id="detalhe" aria-labelledby="tituloItem"><div class="cabecalho-detalhe"><h3 id="tituloItem">Consultando anúncio…</h3><button class="btn" id="fecharDetalhe" aria-label="Fechar detalhes">Fechar</button></div><div class="dados" id="dados"></div><p id="restricao" class="motivos"></p><p id="vinculo" class="motivos"></p><button id="alterar" class="btn acao" disabled>Alterar situação</button> <button id="atualizar" class="btn">Consultar novamente</button>
+<div class="linha" style="margin-top:16px"><label for="estoque">Novo estoque disponível (un.)</label><input type="number" id="estoque" min="1" max="9999" step="1" disabled><button id="alterarEstoque" class="btn acao" disabled>Alterar estoque</button></div>
+<div class="linha" style="margin-top:12px"><label for="prazo">Novo prazo de fabricação (dias)</label><input type="number" id="prazo" min="0" max="45" step="1" disabled><button id="alterarPrazo" class="btn acao" disabled>Alterar prazo</button></div>
+<p><small>Estoque: informe a quantidade física disponível para venda, descontando reservas. Para zerar, pause o anúncio. Prazo 0 remove o prazo de fabricação; confirme a disponibilidade antes de reduzir.</small></p><p id="restricoesExtras" class="motivos"></p><p id="resultadoDetalhe" role="status" class="resultado"></p></dialog>
+<p><small>Operações incompatíveis com o anúncio serão bloqueadas com o motivo. Nenhuma alteração é executada sem confirmação.</small></p>
 </section></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../../assets/js/supabase.js?v=202612270235"></script><script src="../../assets/js/ui.js?v=202612270235"></script><script src="../../assets/js/auth.js?v=202612270235"></script><script src="../../assets/js/layout.js?v=202612270235"></script>
 <script>
 const el=id=>document.getElementById(id), st=s=>({active:'Ativo',paused:'Pausado',closed:'Encerrado'}[s]||s||'—');
 const qs=new URLSearchParams(location.search);
 let canalId=qs.get('canal')==='1'?1:2,pagina=0,selecionado=null,atual=null,ocupado=false,ctx,sequencia=0;
-const msg=s=>el('resultado').textContent=s;
+const msg=s=>{el('resultado').textContent=s;el('resultadoDetalhe').textContent=s;};
+function fecharDetalhe(){if(!ocupado){el('detalhe').close();atual=null;selecionado=null;trava();}}
+el('fecharDetalhe').onclick=fecharDetalhe;
+el('detalhe').addEventListener('cancel',e=>{e.preventDefault();fecharDetalhe();});
 const nome=()=>canalId===1?'NOX 30 · ML1':'NOX 37 · ML2';
 function trava(){ for(const id of ['alterar','alterarEstoque','alterarPrazo','estoque','prazo'])el(id).disabled=true; }
 async function executar(body,canal=canalId){
@@ -32,7 +35,7 @@ async function executar(body,canal=canalId){
  const j=await r.json(); if(!r.ok) throw Error(j.erro||('Resultado: '+(j.resultado||'não confirmado')+'. '+(j.avisos||'Consulte novamente.')+(j.registro?' Auditoria '+j.registro+'.':'')));return j;
 }
 async function permissao(){
- const c=canalId;try{const s=await executar({acao:'situacao'},c);if(c!==canalId)return;el('permissao').textContent=nome()+' · '+(s.escrita?'Escrita autorizada · somente operações manuais elegíveis.':'Somente leitura · autorização pendente.');}catch(e){if(c===canalId)el('permissao').textContent=e.message;}
+ const c=canalId;el('permissao').dataset.ok='false';el('permissao').textContent='Verificando autorização…';try{const s=await executar({acao:'situacao'},c);if(c!==canalId)return;el('permissao').dataset.ok=String(s.escrita);el('permissao').textContent=nome()+' · '+(s.escrita?'Escrita autorizada · somente operações manuais elegíveis.':'Somente leitura · autorização pendente.');}catch(e){if(c===canalId){el('permissao').dataset.ok='false';el('permissao').textContent=e.message;}}
 }
 async function carregar(){
  const seq=++sequencia,c=canalId,p=pagina,busca=el('busca').value.trim().replace(/[%_]/g,'');
@@ -44,28 +47,28 @@ async function carregar(){
  el('contagem').textContent=(count||0)+' anúncios encontrados';el('anterior').disabled=pagina===0;el('proxima').disabled=(pagina+1)*30>=(count||0);
 }
 async function consultar(id){
- if(ocupado)return;ocupado=true;el('canal').disabled=true;selecionado=id;atual=null;trava();el('atualizar').disabled=true;msg('Consultando diretamente no Mercado Livre…');
+ if(ocupado)return;ocupado=true;el('canal').disabled=true;selecionado=id;atual=null;trava();el('atualizar').disabled=true;el('fecharDetalhe').disabled=true;el('alterar').textContent='Alterar situação';el('tituloItem').textContent=nome()+' · '+id;el('dados').replaceChildren();el('restricao').textContent='';el('restricoesExtras').textContent='';el('vinculo').textContent='';el('estoque').value='';el('prazo').value='';if(!el('detalhe').open)el('detalhe').showModal();msg('Consultando diretamente no Mercado Livre…');
  try{
- const j=await executar({acao:'consultar',item_id:id});if(j.canal_id!==canalId)throw Error('Resposta de outra conta');atual=j;let i=j.item;el('detalhe').hidden=false;el('tituloItem').textContent=nome()+' · '+i.titulo+' · '+i.id;
- el('dados').replaceChildren();for(const [k,v] of [['Situação no ML',st(i.status)],['Estoque',i.quantidade??'—'],['Prazo',i.prazo??'Não informado'],['Logística',i.logistica??'—']]){const d=document.createElement('div'),l=document.createElement('small');l.textContent=k;d.append(l,document.createTextNode(String(v)));el('dados').append(d);}
- el('restricao').textContent=j.pode_alterar?'A alteração exige confirmação manual.':!j.escrita?'O Mercado Livre ainda não autorizou a escrita.':'Situação não elegível para pausa/reativação.';
+ const j=await executar({acao:'consultar',item_id:id});if(j.canal_id!==canalId)throw Error('Resposta de outra conta');atual=j;let i=j.item; el('tituloItem').textContent=nome()+' · '+i.titulo+' · '+i.id;
+ el('dados').replaceChildren();for(const [k,v] of [['Situação no ML',st(i.status)],['Estoque anunciado',i.quantidade??'—'],['Prazo',i.prazo??'Sem prazo adicional'],['Logística',i.logistica??'—'],['Variações',i.variacoes??'—']]){const d=document.createElement('div'),l=document.createElement('small');l.textContent=k;d.append(l,document.createTextNode(String(v)));el('dados').append(d);}
+ el('restricao').textContent=j.pode_alterar?'A alteração exige confirmação manual.':!j.escrita?'O Mercado Livre ainda não autorizou a escrita.':(j.motivos?.status||'Situação não elegível para pausa/reativação.');el('vinculo').textContent=j.aviso_vinculo?'Publicação de catálogo, User Product ou vinculada: a pausa desta publicação não garante que outras ofertas do produto sejam pausadas.':'';
  el('alterar').textContent=j.alvo==='paused'?'Pausar anúncio':'Reativar anúncio';el('alterar').disabled=!j.pode_alterar;
  el('estoque').value=i.quantidade??'';el('prazo').value=i.prazo_dias??'';
  el('estoque').disabled=el('alterarEstoque').disabled=!j.pode_estoque;el('prazo').disabled=el('alterarPrazo').disabled=!j.pode_prazo;
- el('restricoesExtras').textContent=[!j.pode_estoque?'Estoque não elegível neste anúncio/conta.':'',!j.pode_prazo?'Prazo não elegível neste anúncio/categoria.':''].filter(Boolean).join(' ');
- msg('Consulta concluída.');}catch(e){el('detalhe').hidden=true;msg(e.message);}finally{ocupado=false;el('canal').disabled=false;el('atualizar').disabled=false;}
+ el('restricoesExtras').textContent=[!j.pode_estoque?'Estoque: '+(j.motivos?.estoque||'não elegível.'):'',!j.pode_prazo?'Prazo: '+(j.motivos?.prazo||'não elegível.'):''].filter(Boolean).join(' ');
+ msg('Consulta concluída.');}catch(e){msg(e.message);}finally{ocupado=false;el('canal').disabled=false;el('atualizar').disabled=false;el('fecharDetalhe').disabled=false;}
 }
 async function alterar(tipo){
  if(ocupado||!atual)return;const a=atual,i=a.item;let b,descricao;
  if(tipo==='status'&&a.pode_alterar){b={acao:'alterar_status',alvo:a.alvo};descricao=a.alvo==='paused'?'Pausar':'Reativar';}
  else if(tipo==='estoque'&&a.pode_estoque){const n=el('estoque').valueAsNumber;if(!Number.isInteger(n)||n<1||n>9999||n===i.quantidade){msg('Informe uma quantidade diferente entre 1 e 9999.');return;}b={acao:'alterar_estoque',quantidade:n,quantidade_anterior:i.quantidade};descricao='Alterar estoque de '+i.quantidade+' para '+n+' un. (confirme estoque físico disponível)';}
  else if(tipo==='prazo'&&a.pode_prazo){const n=el('prazo').valueAsNumber;if(!Number.isInteger(n)||n<0||n>45||n===i.prazo_dias){msg('Informe um prazo diferente entre 0 e 45 dias.');return;}b={acao:'alterar_prazo',dias:n,prazo_anterior:i.prazo_dias};descricao='Alterar prazo de '+i.prazo_dias+' para '+n+' dias'+(n===0?' (retirar prazo)':'');}else return;
- if(!confirm(descricao+'?\n'+nome()+' · '+i.id+'\n'+i.titulo+'\nEsta ação afeta o anúncio real.'))return;
- ocupado=true;el('canal').disabled=true;trava();el('atualizar').disabled=true;atual=null;msg('Enviando alteração manual…');
+ if(!confirm(descricao+'?\n'+nome()+' · '+i.id+'\n'+i.titulo+'\nEsta ação afeta o anúncio real.'+(a.aviso_vinculo?'\nConfira as demais publicações vinculadas separadamente.':'')))return;
+ ocupado=true;el('canal').disabled=true;trava();el('atualizar').disabled=true;el('fecharDetalhe').disabled=true;atual=null;msg('Enviando alteração manual…');
  try{const j=await executar({...b,item_id:i.id,ultima_alteracao:i.ultima_alteracao,confirmacao:'CONFIRMAR'});msg((j.resultado==='confirmado'?'Alteração confirmada.':'Prazo verificado inicialmente; confira novamente após processamento.')+' Registro de auditoria '+j.registro+'.');}
- catch(e){msg(e.message+' Não repita sem consultar.');}finally{ocupado=false;el('canal').disabled=false;el('atualizar').disabled=false;el('restricao').textContent='Consulte novamente antes de outra alteração.';}
+ catch(e){msg(e.message+' Não repita sem consultar.');}finally{ocupado=false;el('canal').disabled=false;el('atualizar').disabled=false;el('fecharDetalhe').disabled=false;el('restricao').textContent='Consulte novamente antes de outra alteração.';}
 }
-el('canal').value=String(canalId);el('canal').onchange=()=>{if(ocupado)return;canalId=Number(el('canal').value);pagina=0;atual=null;selecionado=null;trava();el('detalhe').hidden=true;el('itens').replaceChildren();msg('');permissao();carregar();};
+el('canal').value=String(canalId);el('canal').onchange=()=>{if(ocupado)return;canalId=Number(el('canal').value);pagina=0;atual=null;selecionado=null;trava();if(el('detalhe').open)el('detalhe').close();el('itens').replaceChildren();msg('');permissao();carregar();};
 el('buscar').onclick=()=>{pagina=0;carregar()};el('busca').onkeydown=e=>{if(e.key==='Enter')el('buscar').click()};el('anterior').onclick=()=>{if(pagina>0){pagina--;carregar()}};el('proxima').onclick=()=>{pagina++;carregar()};el('alterar').onclick=()=>alterar('status');el('alterarEstoque').onclick=()=>alterar('estoque');el('alterarPrazo').onclick=()=>alterar('prazo');el('atualizar').onclick=()=>consultar(selecionado);
 (async()=>{ctx=await iniciarTela();if(!ctx)return;if(!ctx.pode('marketplaces','alterar')){el('conteudo').textContent='Acesso reservado à operação comercial.';return;}await permissao();const inicial=qs.get('item');if(inicial&&/^MLB\d{6,15}$/.test(inicial))el('busca').value=inicial;await carregar();if(inicial&&/^MLB\d{6,15}$/.test(inicial))await consultar(inicial);ouvirMudancas(['ml_itens'],()=>carregar());})();
 </script></body></html>
