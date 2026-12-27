@@ -1,6 +1,7 @@
 // ERP NOX · funções comuns da integração com o Mercado Livre (somente leitura)
 // Os acessos (tokens) ficam na tabela ml_contas, que só o servidor lê. Nada disso vai para o navegador.
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { chaveServidor } from './chaves.ts';
 
 export const ML_API = 'https://api.mercadolibre.com';
 export const MP_API = 'https://api.mercadopago.com';
@@ -10,7 +11,7 @@ export const CLIENT_ID = () => Deno.env.get('ML_CLIENT_ID') ?? '';
 export const CLIENT_SECRET = () => Deno.env.get('ML_CLIENT_SECRET') ?? '';
 
 export function adminDb(): SupabaseClient {
-  return createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+  return createClient(Deno.env.get('SUPABASE_URL')!, chaveServidor(), { auth: { persistSession: false } });
 }
 
 export type Conta = { id: number; canal_id: number; ml_user_id: number; access_token: string; refresh_token: string; expira_em: string };
@@ -58,6 +59,21 @@ export async function mlGet(token: string, caminho: string, base = ML_API, extra
     return j;
   }
   throw new Error(`GET ${caminho}: muitas tentativas`);
+}
+
+// Lê vários anúncios, um por vez (n ao mesmo tempo). O ML desligou a consulta em lote (/items?ids=…: 410 Gone, dez/2026).
+// falhas = leituras que deram erro (anúncio que não existe mais, 404, não conta).
+// deno-lint-ignore no-explicit-any
+export async function lerItens(token: string, ids: string[], campos: string, n = 8): Promise<{ itens: any[]; falhas: number }> {
+  // deno-lint-ignore no-explicit-any
+  const itens: any[] = []; let i = 0, falhas = 0;
+  await Promise.all(Array.from({ length: n }, async () => {
+    while (i < ids.length) {
+      const id = ids[i++];
+      try { const b = await mlGet(token, `/items/${id}?attributes=${campos}`); if (b?.id) itens.push(b); } catch { falhas++; }
+    }
+  }));
+  return { itens, falhas };
 }
 
 // Busca a venda completa (pedido + custos do envio + pagamentos no Mercado Pago), guarda o bruto e processa
@@ -121,16 +137,15 @@ export async function gravarPerguntas(db: SupabaseClient, conta: Conta, qs: Perg
   return linhas.length;
 }
 
-// Atualiza título, link, foto e preço dos anúncios (lotes de 20, como o ML aceita)
+// Atualiza título, link, foto e preço dos anúncios (um a um: o ML desligou a consulta em lote)
 export async function atualizarItens(db: SupabaseClient, conta: Conta, itemIds: string[]) {
   const token = await tokenValido(db, conta);
   const unicos = [...new Set(itemIds.filter(Boolean))];
-  for (let i = 0; i < unicos.length; i += 20) {
-    const lote = unicos.slice(i, i + 20);
-    const r = await mlGet(token, `/items?ids=${lote.join(',')}&attributes=id,title,permalink,thumbnail,price,status`);
-    const linhas = (r ?? []).filter((x: { code: number }) => x.code === 200).map((x: { body: Record<string, unknown> }) => ({
-      item_id: x.body.id, canal_id: conta.canal_id, titulo: x.body.title, link: x.body.permalink,
-      foto: String(x.body.thumbnail ?? '').replace(/^http:/, 'https:'), preco: x.body.price, situacao: x.body.status,
+  for (let i = 0; i < unicos.length; i += 100) {
+    const { itens } = await lerItens(token, unicos.slice(i, i + 100), 'id,title,permalink,thumbnail,price,status');
+    const linhas = itens.map(b => ({
+      item_id: b.id, canal_id: conta.canal_id, titulo: b.title, link: b.permalink,
+      foto: String(b.thumbnail ?? '').replace(/^http:/, 'https:'), preco: b.price, situacao: b.status,
       atualizado_em: new Date().toISOString()
     }));
     if (linhas.length) await db.from('ml_itens').upsert(linhas);

@@ -6,7 +6,7 @@
 //    em outra execução (o servidor limita o tempo de cada uma).
 //  · relatorio: a IA lê as duas últimas semanas e escreve o relatório curto com o que fazer (ml_relatorios).
 //  · teste / sondar: conferência da API (só leitura).
-import { adminDb, tokenValido, mlGet, ML_API, Conta } from '../_shared/ml.ts';
+import { adminDb, lerItens, tokenValido, mlGet, ML_API, Conta } from '../_shared/ml.ts';
 
 const resp = (corpo: unknown, status = 200) => new Response(JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json' } });
 type Db = ReturnType<typeof adminDb>;
@@ -49,25 +49,43 @@ async function anunciosAtivos(token: string, uid: number) {
 // Parte 1 (rápida): anúncios, preço, Full, vendas, ADS e resumo da conta
 async function base(db: Db, conta: Conta, seg: string) {
   const token = await tokenValido(db, conta), uid = conta.ml_user_id, fim = fimSemana(seg), atual = seg === segundaDe(hojeSP());
-  const ids = await anunciosAtivos(token, uid);
-  const linhas = new Map<string, Record<string, unknown>>();
-  for (let k = 0; k < ids.length; k += 20) {
-    const r = await mlGet(token, `/items?ids=${ids.slice(k, k + 20).join(',')}&attributes=id,title,price,status,shipping`).catch(() => null);
-    for (const x of r ?? []) if (x.code === 200) linhas.set(x.body.id, { item_id: x.body.id, semana: seg, canal_id: conta.canal_id, titulo: x.body.title,
-      preco: x.body.price, no_full: x.body.shipping?.logistic_type === 'fulfillment', situacao: x.body.status, vendas_qtd: 0, vendas_valor: 0,
-      ads_custo: 0, ads_receita: 0, ads_cliques: 0, ads_impressoes: 0, atualizado_em: new Date().toISOString() });
-  }
-  // vendas da semana (pedidos do próprio sistema, não cancelados)
+  // o que já está gravado nesta semana e o que vendeu nela (pedidos do próprio sistema, não cancelados)
+  const antes = new Map<string, Record<string, any>>(), vendas = new Map<string, { q: number; v: number }>();
   for (let de = 0; ; de += 1000) {
-    const { data: vs } = await db.from('pedidos_venda_itens').select('anuncio_id, quantidade, valor_total, pedidos_venda!inner(canal_id, data_pedido, situacao)')
+    const { data, error } = await db.from('ml_anuncio_semana').select('item_id, titulo, preco, no_full, situacao, ads_custo, ads_receita, ads_cliques, ads_impressoes, atualizado_em')
+      .eq('semana', seg).eq('canal_id', conta.canal_id).order('item_id').range(de, de + 999);
+    if (error) throw error;
+    for (const x of data ?? []) antes.set(x.item_id, x);
+    if ((data ?? []).length < 1000) break;
+  }
+  for (let de = 0; ; de += 1000) {
+    const { data: vs, error } = await db.from('pedidos_venda_itens').select('id, anuncio_id, quantidade, valor_total, pedidos_venda!inner(canal_id, data_pedido, situacao)')
       .eq('pedidos_venda.canal_id', conta.canal_id).gte('pedidos_venda.data_pedido', seg).lte('pedidos_venda.data_pedido', fim + 'T23:59:59')
-      .neq('pedidos_venda.situacao', 'cancelado').not('anuncio_id', 'is', null).range(de, de + 999);
-    for (const v of vs ?? []) { const l = linhas.get(v.anuncio_id); if (l) { l.vendas_qtd = Number(l.vendas_qtd) + Number(v.quantidade || 0); l.vendas_valor = Number(l.vendas_valor) + Number(v.valor_total || 0); } }
+      .neq('pedidos_venda.situacao', 'cancelado').not('anuncio_id', 'is', null).order('id').range(de, de + 999);
+    if (error) throw error;
+    for (const v of vs ?? []) { const s = vendas.get(v.anuncio_id) ?? { q: 0, v: 0 }; s.q += Number(v.quantidade || 0); s.v += Number(v.valor_total || 0); vendas.set(v.anuncio_id, s); }
     if ((vs ?? []).length < 1000) break;
   }
+  // ativos hoje + os que já estavam na semana + os que venderam nela (mesmo que hoje estejam pausados)
+  const todos = [...new Set([...(await anunciosAtivos(token, uid)), ...antes.keys(), ...vendas.keys()])];
+  const { itens, falhas } = await lerItens(token, todos, 'id,title,price,status,shipping');
+  if (falhas) console.error('coletar: anúncios que o ML não devolveu', conta.canal_id, seg, falhas, 'de', todos.length);
+  const lidos = new Map(itens.map(b => [b.id as string, b]));
+  const linhas = new Map<string, Record<string, unknown>>();
+  for (const id of todos) {
+    const b = lidos.get(id), a = antes.get(id); if (!b && !a) continue;
+    // semana passada mantém o preço, o título e o Full que tinha na época
+    const dados = b && (atual || !a) ? { titulo: b.title, preco: b.price, no_full: b.shipping?.logistic_type === 'fulfillment', situacao: b.status }
+      : { titulo: a!.titulo, preco: a!.preco, no_full: a!.no_full, situacao: a!.situacao };
+    linhas.set(id, { item_id: id, semana: seg, canal_id: conta.canal_id, ...dados, vendas_qtd: vendas.get(id)?.q ?? 0, vendas_valor: Math.round((vendas.get(id)?.v ?? 0) * 100) / 100,
+      ads_custo: 0, ads_receita: 0, ads_cliques: 0, ads_impressoes: 0,
+      // anúncio que não deu para ler hoje não conta como atualizado (é o que o aviso de painel parado confere)
+      ...(b ? { atualizado_em: new Date().toISOString() } : { atualizado_em: a!.atualizado_em }) });
+  }
+  const ids = [...linhas.keys()];
   // ADS: anúncio por anúncio no período
   const adv = (await mlGet(token, '/advertising/advertisers?product_id=PADS', ML_API, { 'Api-Version': '1' }).catch(() => null))?.advertisers?.[0]?.advertiser_id;
-  let campanhas: unknown[] = [];
+  let campanhas: unknown[] = [], adsOk = !!adv;
   if (adv) {
     const met = 'clicks,prints,cost,cpc,acos,roas,direct_amount,indirect_amount,total_amount,units_quantity';
     for (let off = 0; off < 5000; off += 500) {
@@ -75,13 +93,17 @@ async function base(db: Db, conta: Conta, seg: string) {
       for (const a of r?.results ?? []) { const l = linhas.get(a.item_id); if (l && a.metrics) {
         l.ads_custo = Number(l.ads_custo) + Number(a.metrics.cost || 0); l.ads_receita = Number(l.ads_receita) + Number(a.metrics.total_amount || 0);
         l.ads_cliques = Number(l.ads_cliques) + Number(a.metrics.clicks || 0); l.ads_impressoes = Number(l.ads_impressoes) + Number(a.metrics.prints || 0); } }
-      if (!r || off + 500 >= (r.paging?.total ?? 0)) break;
+      if (!r) { adsOk = false; break; }
+      if (off + 500 >= (r.paging?.total ?? 0)) break;
     }
     const c = await mlGet(token, `/advertising/MLB/advertisers/${adv}/product_ads/campaigns/search?limit=100&date_from=${seg}&date_to=${fim}&metrics=${met}`, ML_API, { 'api-version': '2' }).catch(() => null);
     campanhas = (c?.results ?? []).map((x: Record<string, any>) => ({ id: x.id, nome: x.name, status: x.status, estrategia: x.strategy, acos_alvo: x.acos_target,
       orcamento_dia: x.daily_budget ?? x.budget, gasto: x.metrics?.cost ?? 0, vendas: x.metrics?.total_amount ?? 0, unidades: x.metrics?.units_quantity ?? 0,
       cliques: x.metrics?.clicks ?? 0, impressoes: x.metrics?.prints ?? 0, acos: x.metrics?.acos ?? null, roas: x.metrics?.roas ?? null }));
   }
+  // leitura do ADS falhou: mantém o que já estava gravado, em vez de zerar
+  if (!adsOk) { console.error('coletar: ADS não lido', conta.canal_id, seg);
+    for (const [id, l] of linhas) { const a = antes.get(id); if (a) for (const c of ['ads_custo', 'ads_receita', 'ads_cliques', 'ads_impressoes']) l[c] = a[c]; } }
   const arr = [...linhas.values()].map(l => ({ ...l, ads_custo: Math.round(Number(l.ads_custo) * 100) / 100, ads_receita: Math.round(Number(l.ads_receita) * 100) / 100 }));
   for (let k = 0; k < arr.length; k += 500) { const { error } = await db.from('ml_anuncio_semana').upsert(arr.slice(k, k + 500), { onConflict: 'item_id,semana' }); if (error) throw error; }
   // resumo do dia da conta (só na semana corrente)
