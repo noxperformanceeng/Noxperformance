@@ -1,0 +1,11 @@
+import {criarBancada} from './operacoes-bancada.mjs';
+const b=criarBancada(),$=id=>document.getElementById(id),el=(tag,t)=>{const n=document.createElement(tag);n.textContent=t;return n;};
+let seq=0,parada=false,catalogo=b.listar();
+catalogo.forEach((r,i)=>$('alvo').append(new Option(r.canal+' / '+r.anuncio+(r.variacao?' / '+r.variacao:''),i)));
+function atual(){catalogo=b.listar();const r=catalogo[Number($('alvo').value)];$('atual').textContent=r.canal+' · '+r.estado.situacao+' · '+r.estado.estoque+' un. · '+r.estado.prazo+' dias · '+r.logistica+' · alocação fictícia '+r.saldoAlocado;}
+function tratar(r){$('status').textContent=r.ok?'Etapa concluída somente na bancada.':r.motivo;render();}
+function botao(t,fn){const n=el('button',t);n.type='button';n.className='sec';n.onclick=()=>tratar(fn());return n;}
+function render(){atual();const rows=b.registros().map(o=>{const tr=el('tr','');for(const t of [o.alvo.canal+' / '+o.alvo.anuncio+' / '+o.alvo.empresa,o.acao+' '+(o.valor??'')+' · '+o.motivo,o.estado+' · '+o.tentativas+' tentativa(s)'])tr.append(el('td',t));const d=el('td','');d.append(el('pre',JSON.stringify({antes:o.antes,esperado:o.esperado,observado:o.observado??null},null,1)));tr.append(d);const a=el('td','');if(o.estado==='rascunho'&&!parada)a.append(botao('Aprovar (simulação)',()=>b.aprovar(o.id)));if(o.estado==='aprovado'&&!parada)a.append(botao('Testar operação',()=>b.despachar(o.id,$('cenario').value)));if(['rascunho','aprovado'].includes(o.estado))a.append(botao('Descartar',()=>b.descartar(o.id)));if(['incerto','divergente'].includes(o.estado))a.append(botao('Reler estado',()=>b.reconciliar(o.id)));tr.append(a);return tr;});$('fila').replaceChildren(...rows);}
+$('alvo').onchange=atual;$('acao').onchange=()=>{$('valor').disabled=['pausar','reativar'].includes($('acao').value);$('valor').value='';};
+$('form').onsubmit=e=>{e.preventDefault();const a=$('acao').value,v=$('valor').disabled||$('valor').value===''?null:Number($('valor').value);tratar(b.rascunhar({id:'DEMO-OP-'+(++seq),alvo:catalogo[Number($('alvo').value)],acao:a,valor:v,motivo:$('motivo').value}));};
+$('parar').onclick=()=>{parada=true;b.parar();$('parada').textContent='Parada ativa nesta aba. Apenas releitura de pendências permitida.';$('parar').disabled=true;$('form').querySelector('button').disabled=true;render();};render();

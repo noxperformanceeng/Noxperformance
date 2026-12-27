@@ -87,3 +87,10 @@ test('conector local usa autorização persistida, idempotência e reconciliaç�
  const re=await post('/api/conector',{id:randomUUID(),solicitacao:sid,tipo:'reconciliar',cenario:'confirmar'},1);assert.equal(re.registro.tentativas,1);assert.equal(re.registro.executada,false);
  }finally{await s.fechar();}
 });
+test('prévia real alerta sobre efeito automático de estoque, substatus e prazo zero',()=>{
+ const c=formarCatalogo(coleta(),agora),r=c.linhas.find(x=>x.plataforma==='mercado_livre');
+ assert.ok(preverOperacao(c,r.chave,'estoque',0,agora).bloqueios.some(x=>x.includes('alteração automática de status')));
+ assert.ok(preverOperacao(c,r.chave,'reativar',null,agora).bloqueios.some(x=>x.includes('pausa manual')));
+ assert.ok(preverOperacao(c,r.chave,'prazo',0,agora).bloqueios.some(x=>x.includes('Prazo zero')));
+ assert.equal(preverOperacao(c,r.chave,'estoque',0,agora).executavel,false);
+});

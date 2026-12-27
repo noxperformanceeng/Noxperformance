@@ -64,7 +64,12 @@ export function preverOperacao(catalogo,alvo,acao,valor,agora=Date.now()){
  if(['preco','promocao','ads'].includes(acao))bloqueios.push('Custos por CNPJ, margem, orçamento e intervalo de alterações não confirmados.');
  if(r.plataforma==='shopee')bloqueios.push('Contrato oficial de escrita, modo férias, assinatura e permissões da loja não homologados.');
  if(acao==='prazo'&&r.plataforma==='mercado_livre')bloqueios.push('Categoria, limite e logística Flex/Full precisam ser verificados; não basta o prazo ERP.');
- if(acao==='estoque'&&r.plataforma==='mercado_livre')bloqueios.push('Modelo de estoque e logística não identificados; estoque Full não é saldo físico.');
+ if(acao==='estoque'&&r.plataforma==='mercado_livre'){
+  bloqueios.push('Modelo de estoque e logística não identificados; estoque Full não é saldo físico.');
+  if(valor===0||r.situacao==='pausado'&&valor>0)bloqueios.push('Possível alteração automática de status pelo estoque: confirmar substatus e aprovar explicitamente a transição; não tratar como simples ajuste de quantidade.');
+ }
+ if(acao==='reativar'&&r.plataforma==='mercado_livre')bloqueios.push('Exigir pausa manual e substatus remoto confirmado; não reativar anúncio bloqueado, encerrado ou sem estoque.');
+ if(acao==='prazo'&&valor===0)bloqueios.push('Prazo zero significa remoção/alteração do termo; confirmar capacidade real de expedição antes de reduzir.');
  // Contrato documental condicional, nunca uma autorização ou chamada de escrita.
  if(acao==='prazo'&&r.plataforma==='mercado_livre'&&valor>45)bloqueios.push('Prazo maior que o limite documental de 45 dias.');
  const contrato=r.plataforma==='mercado_livre'&&r.identidadeValida&&!r.variacao&&!r.possuiVariacoes?contratoML({anuncio:r.anuncio,acao,valor}):null;
