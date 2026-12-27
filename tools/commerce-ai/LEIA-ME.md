@@ -49,3 +49,25 @@ autenticação. Não há acesso real concedido por ele.
 
 Não aplicar migrações, publicar na main, alterar permissões nem usar tokens de produção
 durante a homologação do laboratório. Os retornos de erro e trilhas exportadas são fictícios.
+
+## Etapa 2 — Consulta do catálogo real (somente leitura)
+
+Abra `http://127.0.0.1:8000/tools/commerce-ai/consulta.html` no checkout local da branch.
+A tela só aceita execução local e um token temporário **de usuário autenticado** do ERP, fornecido
+ao formulário local pelo administrador. Não compartilhe o token em conversas, arquivos ou commits.
+A chave publishable é lida do JavaScript estático existente, sem executá-lo. O token não é salvo,
+nem exportado, e a página não cria sessão, faz refresh ou chama rotinas de sincronização.
+O código usa GET direto ao PostgREST com a sessão do usuário; respeita as RLS existentes. Nenhuma
+chave de serviço, RPC, Edge Function, mutation ou API de marketplace é usada. A aba exibe a
+consulta em memória; não há ligação com o simulador de decisões. Não use o formulário de teste
+em páginas publicadas. Não incluímos dados de produção no repositório.
+
+Fontes: canais de venda, anúncios × produtos, produtos vinculados, catálogo ML, painel ML semanal
+(últimos 14 dias), estoque Full e fotos Shopee (últimos 3 dias). Filtros por conta, projeções
+de colunas, paginação e limite de páginas reduzem a carga. Dados truncados ou falhas são
+sinalizados, não considerados completos; fonte vazia pode ser efeito das RLS. Métricas têm
+granularidade explícita, estado cadastral e remoto são separados, e preços agregados não
+preenchem preço de variação. Preço, estoque e situação carregam datas próprias. Não inventa
+custos, prazo ou estoque físico. Esta etapa não é uma auditoria dos dados em tempo real.
+Testes: `node --test tools/commerce-ai/*.test.mjs`. A execução autenticada real e o escopo efetivo
+das RLS devem ser confirmados antes de liberar qualquer uso operacional. Nenhuma migração necessária.

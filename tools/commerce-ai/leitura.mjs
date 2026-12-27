@@ -1,0 +1,136 @@
+// Consulta de dados já sincronizados no ERP. Somente GET; sem RPC, Edge Functions, autenticação ou escrita.
+const PROJETO = 'https://qijeqdfhwwruhoruvvgb.supabase.co';
+const FONTES = Object.freeze({
+  canais: { tabela:'canais_venda', campos:'id,nome,plataforma,empresa_id,situacao', ordem:'id', filtros:{plataforma:'in.(mercado_livre,shopee)'} },
+  anuncios: { tabela:'anuncios', campos:'id,canal_id,anuncio_id,variacao_id,sku,titulo,produto_id,situacao,revisado_em,atualizado_em', ordem:'id' },
+  produtos: { tabela:'produtos', campos:'id,codigo,descricao,situacao', ordem:'id' },
+  ml: { tabela:'ml_itens', campos:'canal_id,item_id,titulo,situacao,atualizado_em', ordem:'item_id' },
+  mlSemana: { tabela:'ml_anuncio_semana', campos:'canal_id,item_id,semana,preco,situacao,visitas,vendas_qtd,vendas_valor,ads_custo,ads_receita,atualizado_em', ordem:'semana,item_id', data:'semana' },
+  full: { tabela:'ml_full_estoque', campos:'canal_id,item_id,variacao_id,preco,situacao,disponivel,estoque_anuncio,ativo,atualizado_em', ordem:'canal_id,item_id,variacao_id' },
+  shopee: { tabela:'shopee_item_dia', campos:'canal_id,item_id,dia,titulo,preco,situacao,visitas_total,vendas_total,atualizado_em', ordem:'dia,item_id', data:'dia' }
+});
+const diasAntes = (agora,dias)=>new Date(agora-dias*86400000).toISOString().slice(0,10);
+const num = x => x===null||x===undefined||x===''||!Number.isFinite(Number(x))?null:Number(x);
+const id = x => String(x??'');
+const chave = (c,i,v='')=>JSON.stringify([id(c),id(i),id(v)]);
+const dataMs = x=>Number.isFinite(Date.parse(x))?Date.parse(x):-Infinity;
+const sku = s => String(s??'').trim().toUpperCase();
+function validarToken(token, agora) {
+  try {
+    const partes=token.split('.');
+    if(partes.length!==3)throw Error();
+    const payload=JSON.parse(atob(partes[1].replace(/-/g,'+').replace(/_/g,'/')));
+    if(payload.role!=='authenticated'||payload.iss!==PROJETO+'/auth/v1'||!Number.isFinite(payload.exp)||payload.exp*1000<=agora)throw Error();
+  } catch { throw new Error('Use apenas um token de sessão vigente do usuário autenticado deste ERP; nunca uma chave de serviço.'); }
+}
+// O JWT é validado de verdade pelo Supabase. O teste local só impede configuração indevida.
+// fetchFn existe para testes: nenhum endpoint pode ser fornecido pelo usuário.
+export async function consultar({token, chavePublica, agora=Date.now(), fetchFn=fetch, tamanhoPagina=500, maxPaginas=24, sinal}) {
+  validarToken(token,agora);
+  if(typeof chavePublica!=='string'||!chavePublica.startsWith('sb_publishable_')) throw new Error('Chave pública do projeto inválida.');
+  if(!Number.isInteger(tamanhoPagina)||tamanhoPagina<1||tamanhoPagina>500||!Number.isInteger(maxPaginas)||maxPaginas<1||maxPaginas>24)throw Error('Limite de paginação inválido.');
+  const dados={}, fontes={};
+  async function ler(nome, filtroExtra={}) {
+    if(sinal?.aborted)throw Error("Consulta cancelada.");
+    const f=FONTES[nome];const linhas=[];
+    try {
+      for(let p=0;p<maxPaginas;p++){
+        const u=new URL(PROJETO+'/rest/v1/'+f.tabela);
+        u.searchParams.set('select',f.campos);
+        u.searchParams.set('order',f.ordem);
+        u.searchParams.set('limit',String(tamanhoPagina));
+        u.searchParams.set('offset',String(linhas.length));
+        for(const [k,v] of Object.entries({...f.filtros,...filtroExtra}))u.searchParams.set(k,v);
+        if(f.data)u.searchParams.set(f.data,'gte.'+diasAntes(agora,nome==='shopee'?3:14));
+        const r=await fetchFn(u.toString(),{method:'GET',headers:{apikey:chavePublica,Authorization:'Bearer '+token,Accept:'application/json'},cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:sinal});
+        if(!r.ok)throw Error('HTTP '+r.status);
+        const lote=await r.json();
+        if(!Array.isArray(lote)||lote.length>tamanhoPagina)throw Error('Resposta inesperada');
+        linhas.push(...lote);
+        if(lote.length<tamanhoPagina){dados[nome]=linhas;fontes[nome]={situacao:linhas.length?'lida':'vazia',linhas:linhas.length};return;}
+      }
+      // Não interpretar catálogo truncado como completo.
+      dados[nome]=[];fontes[nome]={situacao:'incompleta',linhas:linhas.length};
+    }catch(e){if(sinal?.aborted)throw Error("Consulta cancelada.");dados[nome]=[];fontes[nome]={situacao:'indisponivel',linhas:0,erro:/^HTTP \d+$/.test(e.message)?e.message:'Falha de leitura'};}
+  }
+  await ler('canais');
+  // A identidade da conta vem do canal existente no ERP, nunca de nomes inferidos.
+  const canais=(dados.canais??[]).filter(c=>['mercado_livre','shopee'].includes(c.plataforma)&&/^\d+$/.test(id(c.id)));
+  if(!canais.length)return {dados,fontes,consultadoEm:new Date(agora).toISOString()};
+  const filtros=(lista)=>({canal_id:'in.('+lista.map(c=>id(c.id)).join(',')+')'});
+  const ml=canais.filter(c=>c.plataforma==='mercado_livre'), shopee=canais.filter(c=>c.plataforma==='shopee');
+  await ler('anuncios',filtros(canais));
+  // Apenas produtos vinculados: consulta em lotes pequenos, sem trazer cadastro inteiro.
+  const produtos=[...new Set((dados.anuncios??[]).map(a=>id(a.produto_id)).filter(x=>/^\d+$/.test(x)))];
+  const lista=[];let falha=false;
+  if(produtos.length>4000){fontes.produtos={situacao:'incompleta',linhas:0};dados.produtos=[];}
+  else if(!produtos.length){fontes.produtos={situacao:'vazia',linhas:0};dados.produtos=[];}
+  else {
+    for(let i=0;i<produtos.length;i+=100){
+      await ler('produtos',{id:'in.('+produtos.slice(i,i+100).join(',')+')'});
+      if(!['lida','vazia'].includes(fontes.produtos.situacao)){falha=true;break;}
+      lista.push(...dados.produtos);
+    }
+    dados.produtos=falha?[]:lista;fontes.produtos={situacao:falha?'indisponivel':lista.length?'lida':'vazia',linhas:falha?0:lista.length};
+  }
+  for(const nome of ['ml','mlSemana','full'])if(ml.length)await ler(nome,filtros(ml));
+  if(shopee.length)await ler('shopee',filtros(shopee));
+  return {dados,fontes,consultadoEm:new Date(agora).toISOString()};
+}
+function maisRecente(l,campos,por){
+  const m=new Map();
+  for(const x of l??[]){
+    const k=chave(x.canal_id,x.item_id,por==='variacao'?x.variacao_id:'');
+    const ant=m.get(k);
+    const dt=campos.map(c=>dataMs(x[c]));const antes=campos.map(c=>dataMs(ant?.[c]));
+    if(!ant||dt.some((v,i)=>v>antes[i]&&dt.slice(0,i).every((p,j)=>p===antes[j])))m.set(k,x);
+  }return m;
+}
+const estado = (p,s) => p==='mercado_livre'?({active:'ativo',paused:'pausado',closed:'encerrado',under_review:'em revisão'}[s]??null):({NORMAL:'ativo',UNLIST:'não listado',BANNED:'bloqueado',DELETED:'excluído'}[s]??null);
+export function consolidar({dados={},fontes={},consultadoEm}, agora=Date.parse(consultadoEm)){
+  if(!Number.isFinite(agora))throw Error('Data de consulta inválida.');
+  const canais=new Map((dados.canais??[]).filter(x=>['mercado_livre','shopee'].includes(x.plataforma)).map(c=>[id(c.id),c]));
+  const produtos=new Map((dados.produtos??[]).map(p=>[id(p.id),p]));
+  const ml=maisRecente(dados.ml,['atualizado_em']);
+  const sem=maisRecente(dados.mlSemana,['semana','atualizado_em']);
+  const ful=maisRecente(dados.full,['atualizado_em'],'variacao');
+  const sh=maisRecente(dados.shopee,['dia','atualizado_em']);
+  const cad=new Map();
+  for(const a of dados.anuncios??[])if(canais.has(id(a.canal_id)))cad.set(chave(a.canal_id,a.anuncio_id,a.variacao_id),a);
+  const itensCadastrados=new Set([...cad.values()].map(a=>chave(a.canal_id,a.anuncio_id)));
+  const itensComVariacao=new Set([...ful.values()].filter(f=>id(f.variacao_id)).map(f=>chave(f.canal_id,f.item_id)));
+  for(const x of [...ml.values(),...sem.values(),...sh.values(),...ful.values()]){
+    if(!canais.has(id(x.canal_id)))continue;
+    const k=chave(x.canal_id,x.item_id,x.variacao_id);
+    // Só cria linha de anúncio sem variação quando não há cadastro do item (evita duplicação do pai).
+    if(!cad.has(k)&&(x.variacao_id||(!itensCadastrados.has(chave(x.canal_id,x.item_id))&&!itensComVariacao.has(chave(x.canal_id,x.item_id)))))
+      cad.set(k,{canal_id:x.canal_id,anuncio_id:x.item_id,variacao_id:x.variacao_id??'',titulo:x.titulo,semCadastro:true});
+  }
+  const saida=[];
+  for(const a of cad.values()){
+    const c=canais.get(id(a.canal_id)), k=chave(a.canal_id,a.anuncio_id), v=chave(a.canal_id,a.anuncio_id,a.variacao_id);
+    const p=produtos.get(id(a.produto_id)), m=ml.get(k), w=sem.get(k), f=ful.get(v), s=sh.get(k);
+    const e=c.plataforma==='mercado_livre'?[m,w,f].filter(x=>x?.situacao).sort((a,b)=>dataMs(b.atualizado_em)-dataMs(a.atualizado_em))[0]:s;
+    // Preço agregado não vira preço da variação; ml_itens pode atualizar data sem consultar preço.
+    const pr=c.plataforma==='mercado_livre'?(a.variacao_id?f:[f,w].filter(x=>num(x?.preco)!==null).sort((a,b)=>dataMs(b.atualizado_em)-dataMs(a.atualizado_em))[0]):a.variacao_id?null:s;
+    const pendencias=[];
+    if(a.semCadastro)pendencias.push('sem cadastro de anúncio');
+    if(!a.produto_id)pendencias.push('sem produto vinculado');
+    else if(!p)pendencias.push('produto não disponível à consulta');
+    else if(p.situacao!=='ativo')pendencias.push('produto inativo');
+    if(a.produto_id&&p&&(!sku(a.sku)||!sku(p.codigo)||sku(a.sku)!==sku(p.codigo)))pendencias.push('SKU ausente ou divergente');
+    if(!a.revisado_em)pendencias.push('não revisado');
+    if(!c.empresa_id)pendencias.push('empresa do canal não identificada');
+    if(!e||agora-dataMs(e.atualizado_em)>86400000||dataMs(e.atualizado_em)>agora)pendencias.push('situação remota sem leitura recente');
+    if(num(pr?.preco)===null)pendencias.push('preço sem leitura específica');
+    else if(agora-dataMs(pr.atualizado_em)>86400000)pendencias.push('preço sem leitura recente');
+    saida.push({chave:v,canal:id(c.id),conta:c.nome,plataforma:c.plataforma,empresaId:c.empresa_id??null,anuncio:id(a.anuncio_id),variacao:id(a.variacao_id),titulo:a.titulo??e?.titulo??s?.titulo??m?.titulo??id(a.anuncio_id),
+      sku:a.sku??null,produto:p?.descricao??null,situacaoCadastro:a.situacao??null,situacao:estado(c.plataforma,e?.situacao),situacaoEm:e?.atualizado_em??null,
+      preco:num(pr?.preco),precoEm:pr?.atualizado_em??null,precoFonte:pr?(pr===f?'Full':pr===w?'Painel ML semanal':'Foto diária Shopee'):null,
+      estoqueFull:f?.ativo===true?num(f.disponivel):null,estoqueAnuncio:f?.ativo===true?num(f.estoque_anuncio):null,estoqueEm:f?.ativo===true?f.atualizado_em:null,
+      semana:w?.semana??null,vendasSemana:num(w?.vendas_qtd),visitasSemana:num(w?.visitas)>=0?num(w?.visitas):null,adsGastoSemana:num(w?.ads_custo),adsReceitaSemana:num(w?.ads_receita),
+      visitasAcumuladas:num(s?.visitas_total)>=0?num(s?.visitas_total):null,diaShopee:s?.dia??null,
+      pendencias,custosValidados:false,prazo:null,estoqueFisico:null});
+  }
+  return {consultadoEm,fontes,linhas:saida.sort((a,b)=>a.conta.localeCompare(b.conta)||a.titulo.localeCompare(b.titulo)||a.chave.localeCompare(b.chave))};
+}
