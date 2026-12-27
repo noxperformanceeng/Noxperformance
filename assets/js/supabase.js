@@ -67,6 +67,7 @@ const tempoReal = (() => {
     desempenho_colaboradores: ['recados', 'pedidos_compra', 'pedidos_compra_recebimentos', 'pagamentos', 'ml_perguntas'],
     vendas_recentes: ['pedidos_venda', 'pedidos_venda_itens'],
     expedicao_lista: ['clientes', 'pedidos_venda', 'pedidos_venda_entregas', 'pedidos_venda_entregas_itens', 'pedidos_venda_itens', 'produtos'],
+    extrato_estranhos: ['extrato_lancamentos', 'fornecedores', 'fornecedores_apelidos', 'pagamentos', 'titulos_pagar'],
     baixas_sugeridas: ['extrato_lancamentos', 'fornecedores', 'fornecedores_apelidos', 'pagamentos', 'titulos_pagar'],
     fluxo_caixa: ['categorias_financeiras', 'contas_bancarias', 'extrato_lancamentos', 'pagamentos', 'recebimentos', 'titulos_pagar', 'titulos_pagar_rateio', 'titulos_receber', 'titulos_receber_rateio', 'transferencias_contas'],
     integracao_status: ['integracao_jobs'],

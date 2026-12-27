@@ -6,7 +6,7 @@
 <title>Extratos e conciliação · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612270200">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612270235">
 <style>
   .map-grade { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 10px; margin: 10px 0; }
   .map-grade label { font-size: 11px; }
@@ -18,11 +18,11 @@
 <body data-modulo="conciliacao" data-titulo="Extratos e conciliação" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612270200"></script>
-<script src="../../assets/js/ui.js?v=202612270200"></script>
-<script src="../../assets/js/auth.js?v=202612270200"></script>
-<script src="../../assets/js/layout.js?v=202612270200"></script>
-<script src="../../assets/js/cadastro.js?v=202612270200"></script>
+<script src="../../assets/js/supabase.js?v=202612270235"></script>
+<script src="../../assets/js/ui.js?v=202612270235"></script>
+<script src="../../assets/js/auth.js?v=202612270235"></script>
+<script src="../../assets/js/layout.js?v=202612270235"></script>
+<script src="../../assets/js/cadastro.js?v=202612270235"></script>
 <script>
 /* =====================================================================
    Extratos e conciliação (Mercado Pago e bancos)
@@ -246,29 +246,45 @@ async function abrirImportacao() {
   };
 }
 
-/* Baixas sugeridas (SQL 266): saída do banco × conta em aberto (mesma empresa, valor e fornecedor). Só baixa o que for confirmado aqui. */
+/* Baixas pelo extrato (SQL 266 e 267): o sistema baixa sozinho o que é certo; aqui ficam o que confirmar, o que analisar e o que ele já baixou. */
 async function baixasSugeridas() {
-  const { data, error } = await db.rpc('baixas_sugeridas');
-  if (error) return aviso('Não carregou: ' + error.message, true);
-  const ls = (data || []).filter(x => !CTX.empresa || x.empresa_id === CTX.empresa);
-  if (!ls.length) return aviso('Nenhuma baixa sugerida agora');
-  const linha = (x, i) => `<tr><td><input type="checkbox" data-i="${i}" ${x.recebedor_novo ? '' : 'checked'}></td><td>${dataCurta(x.data)}<br><small class="sub">${esc(x.conta)}</small></td>
+  const [sg, es, au, ft] = await Promise.all([db.rpc('baixas_sugeridas'), db.rpc('extrato_estranhos'), db.rpc('baixa_extrato_ligar'),
+    db.from('pagamentos').select('id, valor, data_pagamento, observacoes, titulos_pagar(id, empresa_id, documento, fornecedores(nome))').like('observacoes', 'Baixa automática%').eq('estornado', false)
+      .gte('criado_em', new Date(Date.now() - 7 * 864e5).toISOString()).order('id', { ascending: false }).limit(100)]);
+  const erro = sg.error || es.error || au.error || ft.error; if (erro) return aviso('Não carregou: ' + erro.message, true);
+  const daEmp = e => !CTX.empresa || e === CTX.empresa, titulo = id => `contas-pagar.html?abrir=${id}`;
+  const ls = (sg.data || []).filter(x => daEmp(x.empresa_id)), an = (es.data || []).filter(x => x.motivo !== 'novo' && daEmp(x.empresa_id)), fe = (ft.data || []).filter(x => daEmp(x.titulos_pagar?.empresa_id));
+  const tab = (cab, linhas) => `<table class="lista-mini" style="width:100%"><thead><tr>${cab}</tr></thead><tbody>${linhas}</tbody></table>`, dir = 'style="text-align:right;white-space:nowrap"';
+  const quando = x => `${dataCurta(x.data)}<br><small class="sub">${esc(x.conta)}</small>`;
+  const linha = (x, i) => `<tr><td><input type="checkbox" data-i="${i}" ${x.recebedor_novo ? '' : 'checked'}></td><td>${quando(x)}</td>
     <td><b>${esc(x.recebedor)}</b>${x.recebedor_novo ? '<br><small class="tg alerta">recebedor novo: confira</small>' : ''}</td>
     <td>${x.detalhe.map(t => `${esc(t.fornecedor || t.descricao || '')} <small class="sub">${esc(t.documento || '#' + t.id)} · vence ${dataCurta(t.vencimento)}${x.detalhe.length > 1 ? ' · ' + reais(t.valor) : ''}</small>`).join('<br>')}${x.tipo === 'giro' ? '<br><small class="sub">principal + juros da parcela do empréstimo</small>' : ''}</td>
-    <td style="text-align:right;white-space:nowrap">${reais(x.valor)}</td></tr>`;
-  const m = abrirModal(`<h2>Baixas sugeridas (${ls.length})</h2>
-    <p class="sub" style="margin:0 0 8px">O dinheiro já saiu do banco e o sistema achou a conta em aberto. Confira e confirme: a baixa entra com a data do banco, já conciliada e sem precisar de comprovante.
-      Recebedor novo é um nome que o sistema ainda não conhece para aquele fornecedor: a primeira vez só o Paulo ou a Leila confirmam; depois ele fica aprendido.</p>
-    <div style="max-height:55vh;overflow:auto"><table class="lista-mini" style="width:100%"><thead><tr><th><input type="checkbox" id="bsTodos" title="Marcar todos"></th><th>Saiu em</th><th>Quem recebeu (banco)</th><th>Conta a pagar</th><th style="text-align:right">Valor</th></tr></thead>
-      <tbody>${ls.map(linha).join('')}</tbody></table></div>
-    <div class="acoes" style="margin-top:12px"><button class="btn" id="bsFechar">Fechar</button><button class="btn primario" id="bsOk"></button></div>`);
+    <td ${dir}>${reais(x.valor)}</td></tr>`;
+  const m = abrirModal(`<h2>Baixas pelo extrato</h2>
+    <p class="sub" style="margin:0 0 8px">Baixa automática <b>${au.data ? 'ligada' : 'desligada'}</b>: a cada 2 horas o sistema baixa e concilia o que bate certo (mesma empresa, fornecedor conhecido, valor exato e uma conta só). O resto fica aqui.
+      ${CTX.admin ? `<button type="button" class="btn discreto fino" id="bsLiga">${au.data ? 'Desligar' : 'Ligar'}</button>` : ''}</p>
+    <div style="max-height:60vh;overflow:auto">
+      <div class="secao">Para confirmar (${ls.length})</div>
+      ${ls.length ? `<p class="sub" style="margin:0 0 6px">Recebedor novo: a primeira vez só o Paulo ou a Leila confirmam; depois ele fica aprendido.</p>` + tab(`<th><input type="checkbox" id="bsTodos" title="Marcar todos"></th><th>Saiu em</th><th>Quem recebeu (banco)</th><th>Conta a pagar</th><th ${dir}>Valor</th>`, ls.map(linha).join('')) : '<p class="sub">Nada para confirmar.</p>'}
+      <div class="secao" style="margin-top:14px">Para analisar (${an.length})</div>
+      ${an.length ? tab(`<th>Saiu em</th><th>Quem recebeu (banco)</th><th>O que o sistema viu</th><th ${dir}>Valor</th>`, an.map(x => `<tr><td>${quando(x)}</td><td><b>${esc(x.recebedor)}</b></td>
+        <td>${x.motivo === 'dobro' ? '<span class="tg alerta">atenção</span> ' : ''}${esc(x.explicacao)}${x.titulo_id ? ` <a href="${titulo(x.titulo_id)}">abrir a conta</a>` : ''}</td><td ${dir}>${reais(x.valor)}</td></tr>`).join('')) : '<p class="sub">Nada estranho no extrato.</p>'}
+      <div class="secao" style="margin-top:14px">Baixadas sozinhas nos últimos 7 dias (${fe.length})</div>
+      ${fe.length ? tab(`<th>Pago em</th><th>Conta a pagar</th><th ${dir}>Valor</th>`, fe.map(x => `<tr><td>${dataCurta(x.data_pagamento)}</td><td>${esc(x.titulos_pagar?.fornecedores?.nome || '')} <small class="sub">${esc(x.titulos_pagar?.documento || '#' + x.titulos_pagar?.id)}</small> <a href="${titulo(x.titulos_pagar?.id)}">abrir</a></td><td ${dir}>${reais(x.valor)}</td></tr>`).join('')) : '<p class="sub">Nenhuma ainda.</p>'}
+    </div>
+    <div class="acoes" style="margin-top:12px"><button class="btn" id="bsFechar">Fechar</button>${ls.length ? '<button class="btn primario" id="bsOk"></button>' : ''}</div>`);
   Object.assign(m.querySelector('.modal').style, { width: 'min(980px, 96vw)', maxWidth: '96vw' });
-  const cx = [...m.querySelectorAll('[data-i]')], bt = m.querySelector('#bsOk');
+  m.querySelector('#bsFechar').onclick = () => m.remove();
+  m.querySelector('#bsLiga')?.addEventListener('click', async () => {
+    if (!confirm(au.data ? 'Desligar a baixa automática? As baixas voltam a depender de alguém confirmar.' : 'Ligar a baixa automática?')) return;
+    const { error } = await db.rpc('baixa_extrato_ligar', { p_ligar: !au.data });
+    if (error) return aviso('Não mudou: ' + error.message, true); m.remove(); aviso(au.data ? 'Baixa automática desligada' : 'Baixa automática ligada');
+  });
+  const cx = [...m.querySelectorAll('[data-i]')], bt = m.querySelector('#bsOk'); if (!bt) return;
   const marcadas = () => cx.filter(c => c.checked).map(c => ls[c.dataset.i]);
   const resumo = () => { const s = marcadas(); bt.disabled = !s.length; bt.textContent = `Dar baixa em ${s.length} · ${reais(s.reduce((t, x) => t + Number(x.valor), 0))}`; };
   cx.forEach(c => c.onchange = resumo); resumo();
   m.querySelector('#bsTodos').onchange = e => { cx.forEach(c => c.checked = e.target.checked); resumo(); };
-  m.querySelector('#bsFechar').onclick = () => m.remove();
   bt.onclick = async () => {
     const s = marcadas(), erros = []; let ok = 0; bt.disabled = true;
     for (const x of s) {
@@ -562,6 +578,7 @@ montarCadastro(cfg).then(() => {
   document.getElementById('btnImportar').onclick = abrirImportacao;
   document.getElementById('btnAuto').onclick = conciliarAuto;
   document.getElementById('btnSug').onclick = baixasSugeridas;
+  if (new URLSearchParams(location.search).has('avisos_extrato')) baixasSugeridas();
 });
 </script>
 </body>
