@@ -15,7 +15,7 @@
 <dialog id="detalhe" aria-labelledby="tituloItem"><div class="cabecalho-detalhe"><h3 id="tituloItem">Consultando anúncio…</h3><button class="btn" id="fecharDetalhe" aria-label="Fechar detalhes">Fechar</button></div><div class="dados" id="dados"></div><p id="restricao" class="motivos"></p><p id="vinculo" class="motivos"></p>
 <section class="justifica"><h4>Justificativa da alteração</h4><div id="alertaOcorrencia" class="autorizacao-ml" role="alert" hidden></div><label id="rotuloMotivo">Motivo *</label><input type="hidden" id="motivoAlteracao" value=""><div id="opcoesMotivo" class="opcoes-motivo" role="group" aria-labelledby="rotuloMotivo"><button type="button" class="opcao-justifica" data-motivo="falta_componente" aria-pressed="false">Falta de componente</button><button type="button" class="opcao-justifica" data-motivo="reposicao" aria-pressed="false">Reposição de estoque</button><button type="button" class="opcao-justifica" data-motivo="capacidade_producao" aria-pressed="false">Capacidade de produção</button><button type="button" class="opcao-justifica" data-motivo="ajuste_disponibilidade" aria-pressed="false">Ajuste de disponibilidade</button><button type="button" class="opcao-justifica" data-motivo="planejamento_comercial" aria-pressed="false">Planejamento comercial</button><button type="button" class="opcao-justifica" data-motivo="correcao_cadastro" aria-pressed="false">Correção de cadastro</button><button type="button" class="opcao-justifica" data-motivo="outro" aria-pressed="false">Outro</button></div>
 <label for="observacaoAlteracao">Observação complementar *</label><textarea id="observacaoAlteracao" rows="2" maxlength="1000" placeholder="O que motivou a mudança?"></textarea>
-<div id="dadosComponente" hidden><label id="rotuloComponente">Componente do almoxarifado *</label><input type="hidden" id="componente" value=""><div class="linha" id="linhaBuscaComponente"><input id="buscaComponente" aria-label="Buscar componente" placeholder="Buscar componente por código ou nome"><button type="button" class="btn" id="buscarComponente">Buscar</button></div><div id="opcoesComponente" class="opcoes-componente" role="group" aria-labelledby="rotuloComponente"></div><div id="componenteEscolhido" class="linha componente-escolhido" hidden><strong id="nomeComponenteEscolhido" role="status"></strong><button type="button" class="btn" id="trocarComponente">Trocar componente</button></div><input id="ocorrenciaId" type="hidden" value=""></div>
+<div id="dadosComponente" hidden><label id="rotuloComponente">Componente do almoxarifado *</label><input type="hidden" id="componente" value=""><div class="linha" id="linhaBuscaComponente"><input id="buscaComponente" aria-label="Buscar componente" placeholder="Buscar por SKU ou palavras-chave" maxlength="80"><button type="button" class="btn" id="buscarComponente">Buscar</button></div><div id="opcoesComponente" class="opcoes-componente" role="group" aria-labelledby="rotuloComponente"></div><small id="estadoBuscaComponente" role="status"></small><div id="componenteEscolhido" class="linha componente-escolhido" hidden><strong id="nomeComponenteEscolhido" role="status"></strong><button type="button" class="btn" id="trocarComponente">Trocar componente</button></div><input id="ocorrenciaId" type="hidden" value=""></div>
 </section><button id="alterar" class="btn acao" disabled>Alterar situação</button> <button id="atualizar" class="btn">Consultar novamente</button>
 <div id="estoqueSimples" class="linha" style="margin-top:16px"><label for="estoque">Novo estoque disponível (un.)</label><input type="number" id="estoque" min="1" max="9999" step="1" disabled><button id="alterarEstoque" class="btn acao" disabled>Alterar estoque</button></div>
 <section id="variacoesEstoque" class="variacoes-estoque" hidden><h4>Estoque por variação</h4><div style="overflow:auto"><table><thead><tr><th>Variação / SKU</th><th>Estoque atual</th><th>Novo estoque</th><th></th></tr></thead><tbody id="listaVariacoes"></tbody></table></div><div class="linha" style="margin-top:12px;justify-content:flex-end"><span id="contagemAlteracoes" role="status"></span><button id="salvarVariacoes" class="btn acao" disabled>Salvar todas as alterações</button></div><p><small>Edite uma ou mais quantidades e confirme uma única vez. Só os valores alterados serão enviados. Para zerar todas, pause o anúncio.</small></p><div id="resultadosVariacoes" role="status" aria-live="polite"></div></section>
@@ -49,12 +49,14 @@ function escolherComponente(id){
  el('componente').value=escolhido;
  el('linhaBuscaComponente').hidden=Boolean(p);
  el('opcoesComponente').hidden=Boolean(p);
+ el('estadoBuscaComponente').hidden=Boolean(p);
  el('componenteEscolhido').hidden=!p;
  el('nomeComponenteEscolhido').textContent=p?rotuloComponente(p):'';
  for(const b of el('opcoesComponente').querySelectorAll('button[data-componente]'))b.setAttribute('aria-pressed',String(b.dataset.componente===escolhido));
 }
 el('trocarComponente').onclick=()=>{if(ocupado)return;escolherComponente('');el('buscaComponente').focus();};
 function mostrarComponentes(componentes,substituir=false){
+ el('estadoBuscaComponente').textContent='';
  const atualId=el('componente').value;if(substituir)componenteOpcoes=new Map();
  for(const p of componentes||[])componenteOpcoes.set(String(p.id),p);
  const box=el('opcoesComponente');box.replaceChildren();
@@ -62,7 +64,30 @@ function mostrarComponentes(componentes,substituir=false){
  if(!componenteOpcoes.size){const aviso=document.createElement('small');aviso.textContent='Busque o componente pelo código ou nome.';box.append(aviso);}
  escolherComponente(atualId);
 }
-el('buscarComponente').onclick=async()=>{if(ocupado||!atual)return;const c=canalId,item=selecionado,seq=++buscaComponenteSeq;try{const j=await executar({acao:'buscar_componente',busca:el('buscaComponente').value});if(c!==canalId||item!==selecionado||!atual||seq!==buscaComponenteSeq)return;mostrarComponentes(j.componentes);if(!j.componentes.length)msg('Nenhum componente encontrado.');}catch(e){if(c===canalId&&item===selecionado&&seq===buscaComponenteSeq)msg(e.message);}};
+function mensagemBuscaComponente(texto){
+ componenteOpcoes=new Map();el('estadoBuscaComponente').textContent='';const box=el('opcoesComponente');box.replaceChildren();
+ escolherComponente('');const aviso=document.createElement('small');aviso.textContent=texto;box.append(aviso);
+}
+el('buscaComponente').oninput=()=>{
+ if(ocupado||!atual)return;
+ buscaComponenteSeq++;
+ const termo=el('buscaComponente').value.trim();
+ if(!termo)mostrarComponentes(atual.contexto?.componentes||[],true);
+ else mensagemBuscaComponente('Clique em Buscar ou pressione Enter.');
+};
+el('buscarComponente').onclick=async()=>{
+ if(ocupado||!atual)return;
+ const termo=el('buscaComponente').value.trim();
+ if(!termo){buscaComponenteSeq++;mostrarComponentes(atual.contexto?.componentes||[],true);return;}
+ mensagemBuscaComponente('Buscando componentes…');
+ const c=canalId,item=selecionado,seq=++buscaComponenteSeq;
+ try{
+  const j=await executar({acao:'buscar_componente',busca:termo});
+  if(c!==canalId||item!==selecionado||!atual||seq!==buscaComponenteSeq)return;
+  if(j.componentes.length){mostrarComponentes(j.componentes,true);const total=j.total??j.componentes.length;el('estadoBuscaComponente').textContent=total>j.componentes.length?'Exibindo '+j.componentes.length+' de '+total+' componentes. Refine com mais palavras-chave.':total+' componente(s) encontrado(s).';}
+  else mensagemBuscaComponente('Nenhum componente encontrado. Tente outras palavras ou o SKU.');
+ }catch(e){if(c===canalId&&item===selecionado&&atual&&seq===buscaComponenteSeq)mensagemBuscaComponente(e.message);}
+};
 el('buscaComponente').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();el('buscarComponente').click();}};
 function mostrarAlertaOcorrencia(e){const aviso=el('alertaOcorrencia');aviso.textContent=e.message;aviso.hidden=false;aviso.scrollIntoView?.({block:'nearest'});}
 function limparAlertaOcorrencia(){el('alertaOcorrencia').hidden=true;el('alertaOcorrencia').textContent='';}
