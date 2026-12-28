@@ -94,3 +94,23 @@ test('encerramento só vale se apuração e saldo atual reconciliados, sem alter
  assert.equal(apuracaoAindaValida(o,saldoComponente,false),false);
  assert.equal(apuracaoAindaValida({...o,estado:'aberta'},saldoComponente,true),false);
 });
+
+import {filtroBuscaComponente,priorizarCodigoComponente} from './estoque-variacao.mjs';
+test('busca defletor astra requer ambas as palavras, em qualquer ordem',()=>{
+ const b=filtroBuscaComponente('defletor astra');
+ assert.deepEqual(b.termos,['defletor','astra']);
+ assert.equal(b.filtro,'and(or(codigo.ilike.%defletor%,descricao.ilike.%defletor%),or(codigo.ilike.%astra%,descricao.ilike.%astra%))');
+ assert.deepEqual(filtroBuscaComponente('ASTRA Defletor').termos,['astra','defletor']);
+ assert.deepEqual(filtroBuscaComponente(' defletor  astra  8v  defletor ').termos,['defletor','astra','8v']);
+});
+test('busca preserva SKU e exclui caracteres de sintaxe de consultas',()=>{
+ assert.equal(filtroBuscaComponente('ITKFD028').exato,'ITKFD028');
+ assert.equal(filtroBuscaComponente('2000059').exato,'2000059');
+ assert.equal(filtroBuscaComponente('A-12.3').exato,'A-12.3');
+ assert.deepEqual(filtroBuscaComponente('defletor,(astra)%*').termos,['defletor','astra']);
+ assert.equal(filtroBuscaComponente('%_*(),'),null);
+ assert.equal(filtroBuscaComponente('x'.repeat(81)),null);
+ const rows=priorizarCodigoComponente([{id:42}],Array.from({length:31},(_,i)=>({id:i+1})));
+ assert.equal(rows[0].id,42);assert.equal(rows.length,30);
+ assert.deepEqual(priorizarCodigoComponente([{id:2}],[{id:1},{id:2}]).map(p=>p.id),[2,1]);
+});
