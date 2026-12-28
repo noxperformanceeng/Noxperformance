@@ -6,7 +6,7 @@ const html=readFileSync(new URL('../../../pages/comercial/operacoes-ml2.html',im
 const js=html.split('<script>').at(-1).split('</script>')[0].split("if(qs.has('ocorrencia')){document.body.dataset.moduloAlt='estoque';}")[0];
 function harness({falha=false,conflito=false}={}){
  const els=new Map(),calls=[],confirmacoes=[],render=[],msgs=[];
- const elem=()=>({disabled:false,style:{},dataset:{},textContent:'',children:[],attributes:{},addEventListener(){},setAttribute(k,v){this.attributes[k]=v},querySelectorAll(){return this.children},replaceChildren(){this.children=[]},append(x){this.children.push(x)}});
+ const elem=()=>({disabled:false,style:{},dataset:{},textContent:'',children:[],attributes:{},addEventListener(){},focus(){this.focused=true},setAttribute(k,v){this.attributes[k]=v},querySelectorAll(){return this.children},replaceChildren(){this.children=[]},append(x){this.children.push(x)}});
  const document={getElementById(id){if(!els.has(id))els.set(id,elem());return els.get(id)},createElement:elem};
  const grupo=document.getElementById('opcoesMotivo');for(const m of ['falta_componente','reposicao','ajuste_disponibilidade','outro']){const b=elem();b.dataset.motivo=m;grupo.append(b);}
  const base={canal_id:2,item:{id:'MLB1955213429',status:'active',ultima_alteracao:'t',detalhes_variacoes:[1212,1219,1137].map((quantidade,k)=>({id:String(k+1),nome:'V'+(k+1),quantidade,operacao:{pode:true,quantidade,chave:'chave'+k,vinculado:true}}))}};
@@ -75,4 +75,25 @@ test('componente selecionado por botão, aceita contagem zero e descarta seleç�
  const r=vm.runInContext(`escolherMotivo('falta_componente');mostrarComponentes([{id:42,codigo:'MANG',descricao:'Mangote'}],true);el('opcoesComponente').children[0].onclick();el('contagemFisica').valueAsNumber=0;justificativa()`,h.ctx);
  assert.equal(r.componente_id,42);assert.equal(r.contagem,0);
  vm.runInContext("mostrarComponentes([],true)",h.ctx);assert.equal(vm.runInContext("el('componente').value",h.ctx),'');
+});
+
+test('selecionar componente recolhe busca e resultados nas duas contas; trocar reabre e limpa dados dependentes',()=>{
+ for(const canal of [1,2]){
+  const h=harness();
+  const r=vm.runInContext(`canalId=${canal};escolherMotivo('falta_componente');mostrarComponentes([{id:42,codigo:'M1',descricao:'Mangote 1'},{id:43,codigo:'M2',descricao:'Mangote 2'}],true);
+  el('opcoesComponente').children[0].onclick();
+  ({id:el('componente').value,lista:el('opcoesComponente').hidden,busca:el('linhaBuscaComponente').hidden,resumo:el('componenteEscolhido').hidden,nome:el('nomeComponenteEscolhido').textContent})`,h.ctx);
+  assert.equal(r.id,'42');assert.equal(r.lista,true);assert.equal(r.busca,true);assert.equal(r.resumo,false);assert.match(r.nome,/M1 · Mangote 1/);
+  const t=vm.runInContext(`el('contagemFisica').value='5';el('ocorrenciaId').value='123';el('observacaoAlteracao').value='Falta mangote';el('trocarComponente').onclick();
+  ({id:el('componente').value,lista:el('opcoesComponente').hidden,busca:el('linhaBuscaComponente').hidden,resumo:el('componenteEscolhido').hidden,contagem:el('contagemFisica').value,oc:el('ocorrenciaId').value,obs:el('observacaoAlteracao').value,focus:el('buscaComponente').focused})`,h.ctx);
+  assert.equal(t.id,'');assert.equal(t.lista,false);assert.equal(t.busca,false);assert.equal(t.resumo,true);assert.equal(t.contagem,'');assert.equal(t.oc,'');assert.equal(t.obs,'Falta mangote');assert.equal(t.focus,true);
+  vm.runInContext("el('opcoesComponente').children[1].onclick()",h.ctx);
+  assert.equal(vm.runInContext("el('componente').value",h.ctx),'43');assert.equal(vm.runInContext("el('opcoesComponente').hidden",h.ctx),true);
+ }
+});
+test('reconsulta preserva seleção e contagem se componente permanece disponível',()=>{
+ const h=harness();
+ const r=vm.runInContext(`mostrarComponentes([{id:42,codigo:'M1',descricao:'Mangote'}],true);escolherComponente(42);el('contagemFisica').value='0';el('ocorrenciaId').value='123';mostrarComponentes([{id:42,codigo:'M1',descricao:'Mangote'}],true);
+ ({id:el('componente').value,contagem:el('contagemFisica').value,oc:el('ocorrenciaId').value,lista:el('opcoesComponente').hidden})`,h.ctx);
+ assert.equal(r.id,'42');assert.equal(r.contagem,'0');assert.equal(r.oc,'123');assert.equal(r.lista,true);
 });
