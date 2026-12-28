@@ -32,7 +32,7 @@ function bancada(canal,opts={}){
   return q;
  }
  const db={from,async rpc(nome,args){
-  if(nome==='ml_componentes_operacao')return opts.erroVinculo?{error:{code:'42501'}}:{data:{componentes:[],relacoes:[{variacao:'',componente_id:42}]}};
+  if(nome==='ml_componentes_operacao')return opts.erroVinculo?{error:{code:'42501'}}:{data:{componentes:[],relacoes:opts.semVinculo?[]:[{variacao:'',componente_id:42}]}};
   if(nome==='ml_componente_saldo')return opts.erroSaldo?{error:{code:'42501'}}:{data:saldo};
   if(nome==='ml_abrir_ocorrencia'){ocorrencias.push(args);return opts.erroOcorrencia?{error:{code:'42501'}}:{data:77};}
   if(nome==='ml_consumir_ocorrencia')return {data:true};
@@ -85,5 +85,21 @@ test('filtro ativo é aplicado na busca por palavras e também no SKU exato',asy
 test('prazo elegível e confirmado continua com um único PUT simulado, nenhuma escrita real',async()=>{
  for(const canal of [1,2]){
   const h=bancada(canal);const r=await h.alterar();assert.equal(r.status,200);assert.equal(r.body.resultado,'verificado_inicialmente');assert.equal(h.chamadas.filter(c=>c.method==='PUT').length,1);
+ }
+});
+
+test('nas duas contas saldo zerado sem ficha permite envio simulado e mantém ocorrência cadastral aberta',async()=>{
+ for(const canal of [1,2]){
+  const h=bancada(canal,{semVinculo:true});const r=await h.alterar();
+  assert.equal(r.status,200);assert.equal(r.body.ocorrencia,77);assert.match(r.body.aviso_componente,/sem saldo positivo/);
+  assert.equal(h.ocorrencias[0].p_divergencia,false);assert.equal(h.ocorrencias[0].p_excecao,false);
+  assert.equal(h.ocorrencias[0].p_justificativa.pendencia_cadastro,true);assert.equal(h.chamadas.filter(c=>c.method==='PUT').length,1);
+ }
+});
+test('estoque positivo sem ficha continua bloqueado nas duas contas',async()=>{
+ for(const canal of [1,2]){
+  const h=bancada(canal,{semVinculo:true,saldo:{fisico:10,disponivel:10,almoxarifado:10}});const r=await h.alterar();
+  assert.equal(r.status,409);assert.match(r.body.erro,/almoxarifado: 10.*Verifique com o responsável/);assert.equal(h.ocorrencias[0].p_divergencia,true);
+  assert.equal(h.chamadas.some(c=>c.method==='PUT'),false);
  }
 });
