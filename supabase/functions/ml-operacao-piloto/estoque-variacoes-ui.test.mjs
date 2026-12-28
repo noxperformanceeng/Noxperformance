@@ -6,8 +6,9 @@ const html=readFileSync(new URL('../../../pages/comercial/operacoes-ml2.html',im
 const js=html.split('<script>').at(-1).split('</script>')[0].split("if(qs.has('ocorrencia')){document.body.dataset.moduloAlt='estoque';}")[0];
 function harness({falha=false,conflito=false}={}){
  const els=new Map(),calls=[],confirmacoes=[],render=[],msgs=[];
- const elem=()=>({disabled:false,style:{},dataset:{},textContent:'',children:[],addEventListener(){},querySelectorAll(){return[]},replaceChildren(){this.children=[]},append(x){this.children.push(x)}});
+ const elem=()=>({disabled:false,style:{},dataset:{},textContent:'',children:[],attributes:{},addEventListener(){},setAttribute(k,v){this.attributes[k]=v},querySelectorAll(){return this.children},replaceChildren(){this.children=[]},append(x){this.children.push(x)}});
  const document={getElementById(id){if(!els.has(id))els.set(id,elem());return els.get(id)},createElement:elem};
+ const grupo=document.getElementById('opcoesMotivo');for(const m of ['falta_componente','reposicao','ajuste_disponibilidade','outro']){const b=elem();b.dataset.motivo=m;grupo.append(b);}
  const base={canal_id:2,item:{id:'MLB1955213429',status:'active',ultima_alteracao:'t',detalhes_variacoes:[1212,1219,1137].map((quantidade,k)=>({id:String(k+1),nome:'V'+(k+1),quantidade,operacao:{pode:true,quantidade,chave:'chave'+k,vinculado:true}}))}};
  const snapshot=structuredClone(base),ctx=vm.createContext({document,location:{search:''},URLSearchParams,confirm:s=>{confirmacoes.push(s);return true},snapshot,base,calls,render,msgs,falha,conflito,structuredClone});
  vm.runInContext(js.replace('const msg=','let msg='),ctx);
@@ -57,4 +58,21 @@ test('justificativa acompanha cada variação',async()=>{
 });
 test('falta de componente exige ID e contagem',async()=>{
  const h=harness();vm.runInContext("el('motivoAlteracao').value='falta_componente';el('componente').value='';",h.ctx);await vm.runInContext('salvarVariacoes()',h.ctx);assert.equal(h.calls.length,0);assert.match(h.msgs.at(-1),/componente/);
+});
+
+test('motivos são botões visíveis, clicáveis sem menu nativo em ambas as contas',()=>{
+ assert.doesNotMatch(html,/<select\s+id="(?:motivoAlteracao|componente)"/);
+ for(const canal of [1,2]){
+ const h=harness();
+ const r=vm.runInContext(`canalId=${canal};el('opcoesMotivo').children[0].onclick(); ({motivo:el('motivoAlteracao').value,hidden:el('dadosComponente').hidden,pressed:el('opcoesMotivo').children[0].attributes['aria-pressed']})`,h.ctx);
+ assert.equal(r.motivo,'falta_componente');assert.equal(r.hidden,false);assert.equal(r.pressed,'true');
+ vm.runInContext("el('opcoesMotivo').children[2].onclick()",h.ctx);
+ assert.equal(vm.runInContext("el('dadosComponente').hidden",h.ctx),true);assert.equal(vm.runInContext("el('opcoesMotivo').children[0].attributes['aria-pressed']",h.ctx),'false');
+ }
+});
+test('componente selecionado por botão, aceita contagem zero e descarta seleção obsoleta',()=>{
+ const h=harness();
+ const r=vm.runInContext(`escolherMotivo('falta_componente');mostrarComponentes([{id:42,codigo:'MANG',descricao:'Mangote'}],true);el('opcoesComponente').children[0].onclick();el('contagemFisica').valueAsNumber=0;justificativa()`,h.ctx);
+ assert.equal(r.componente_id,42);assert.equal(r.contagem,0);
+ vm.runInContext("mostrarComponentes([],true)",h.ctx);assert.equal(vm.runInContext("el('componente').value",h.ctx),'');
 });
