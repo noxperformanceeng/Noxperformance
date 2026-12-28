@@ -6,7 +6,7 @@
 <title>Extratos e conciliação · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612271937">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612272010">
 <style>
   .map-grade { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 10px; margin: 10px 0; }
   .map-grade label { font-size: 11px; }
@@ -18,11 +18,11 @@
 <body data-modulo="conciliacao" data-titulo="Extratos e conciliação" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612271937"></script>
-<script src="../../assets/js/ui.js?v=202612271937"></script>
-<script src="../../assets/js/auth.js?v=202612271937"></script>
-<script src="../../assets/js/layout.js?v=202612271937"></script>
-<script src="../../assets/js/cadastro.js?v=202612271937"></script>
+<script src="../../assets/js/supabase.js?v=202612272010"></script>
+<script src="../../assets/js/ui.js?v=202612272010"></script>
+<script src="../../assets/js/auth.js?v=202612272010"></script>
+<script src="../../assets/js/layout.js?v=202612272010"></script>
+<script src="../../assets/js/cadastro.js?v=202612272010"></script>
 <script>
 /* =====================================================================
    Extratos e conciliação (Mercado Pago e bancos)
@@ -267,7 +267,7 @@ async function comprasCartao() {
       ${pend.length ? tab(`<th>Compra</th><th>Loja</th><th>O que o sistema viu</th><th ${dir}>Valor</th><th></th>`, pend.map(x => `<tr>${compra(x)}<td>${esc(x.explicacao || 'Ainda não conferida')}</td>${valor(x)}
         <td>${podeConferir ? `<button type="button" class="btn fino" data-ok="${x.id}">Já conferi…</button>` : ''}</td></tr>`).join('')) + '<p class="sub" style="margin:6px 0 0">Compra sem conta: lance no Contas a pagar escolhendo o cartão BTG na conta prevista. O sistema liga sozinho.</p>' : '<p class="sub">Nada para conferir.</p>'}
       <div class="secao" style="margin-top:14px">Conferidas nos últimos 90 dias (${ok.length})</div>
-      ${ok.length ? tab(`<th>Compra</th><th>Loja</th><th>Conta a pagar</th><th ${dir}>Valor</th>`, ok.map(x => `<tr>${compra(x)}<td>${x.situacao === 'ligada' ? `<a href="contas-pagar.html?abrir=${x.titulo_ids[0]}">abrir a conta</a>${x.titulo_ids.length > 1 ? ` <small class="sub">${x.titulo_ids.length} parcelas</small>` : ''}`
+      ${ok.length ? tab(`<th>Compra</th><th>Loja</th><th>Conta a pagar</th><th ${dir}>Valor</th>`, ok.map(x => `<tr>${compra(x)}<td>${x.situacao === 'ligada' ? `${x.titulo_ids?.length ? `<a href="contas-pagar.html?abrir=${x.titulo_ids[0]}">abrir a conta</a>${x.titulo_ids.length > 1 ? ` <small class="sub">${x.titulo_ids.length} parcelas</small>` : ''}` : ''}${x.explicacao ? ` <small class="sub">${esc(x.explicacao)}</small>` : ''}`
         : `Conferida à mão: ${esc(x.observacoes || '')} ${podeConferir ? `<button type="button" class="btn discreto fino" data-volta="${x.id}">Reabrir</button>` : ''}`}</td>${valor(x)}</tr>`).join('')) : '<p class="sub">Nenhuma ainda.</p>'}
     </div>
     <div class="acoes" style="margin-top:12px"><button class="btn" id="ccFechar">Fechar</button></div>`);
