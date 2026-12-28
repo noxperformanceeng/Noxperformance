@@ -299,6 +299,27 @@ function ligarRevisao() {
   });
 }
 
+// Coloca o link do anúncio indicado no fim da resposta sem repetir o que já foi escrito:
+// · já tem um link de anúncio no texto → troca pelo novo (escolheu outro);
+// · a última frase já oferece o produto ("temos o kit intake", "o certo é este") → só emenda o link nela;
+// · senão → "Para o seu carro o modelo certo é este: <link>".
+// A frase dizendo que não há kit compatível sai, porque o anúncio indicado é o kit compatível.
+function juntarLink(texto, link) {
+  // tira a frase "no momento não temos kit compatível" (deixa de ser verdade ao indicar um anúncio)
+  const semKit = f => /\bn[aã]o\s+(temos|tem|h[aá]|possu\w*|trabalhamos)\b[^.!?]*(compat|kit|modelo|op[cç][aã]o|produto|pe[cç]a)/i.test(f);
+  const frases = String(texto || '').split(/(?<=[.!?])\s+/);
+  const base = (frases.some(semKit) ? frases.filter(f => !semKit(f)).join(' ') : String(texto || '')).replace(/\s+$/, '');
+  const url = /https?:\/\/\S*mercadoli\S*/gi, achados = base.match(url);
+  if (achados) { const ult = achados[achados.length - 1], pos = base.lastIndexOf(ult); return base.slice(0, pos) + link + base.slice(pos + ult.length); }
+  if (!base) return `Para o seu carro o modelo certo é este: ${link}`;
+  if (/:$/.test(base)) return `${base} ${link}`;
+  const ultima = base.split(/(?<=[.!?])\s+/).pop();
+  const oferece = /\b(temos|tenho|indico|recomendo|segue|seria|é este|é esse|é o|modelo certo|kit certo|o certo|serve o|serve este|link)\b/i.test(ultima) && !/\bn[aã]o\b/i.test(ultima);
+  if (oferece) return `${base.replace(/[.!]$/, '')}: ${link}`;
+  const virg = /,$/.test(base);
+  return `${base}${!/[,.!?]$/.test(base) ? '.' : ''} ${virg ? 'para' : 'Para'} o seu carro o modelo certo é este: ${link}`;
+}
+
 function ligarCartoes() {
   $('#lista').querySelectorAll('textarea[data-r]').forEach(t => {
     const cont = () => { const c = $(`[data-cont="${t.dataset.r}"]`); if (c) c.textContent = `${t.value.length}/2000`; };
@@ -331,9 +352,7 @@ function ligarCartoes() {
         e.preventDefault();
         const i = ITENS.get(d.dataset.it), t = inp.closest('.pq').querySelector('textarea'), id = inp.dataset.ind;
         IND[id] = i;
-        const base = (t.value || '').replace(/\s+$/, '');
-        const virg = /,$/.test(base);
-        t.value = `${base}${base && !/[,.!?:]$/.test(base) ? '.' : ''} ${virg ? 'para' : 'Para'} o seu carro o modelo certo é este: ${i.link}`;
+        t.value = juntarLink(t.value, i.link);
         RASC[id] = t.value; inp.value = ''; res.hidden = true; desenhar();
       });
     };
