@@ -67,3 +67,23 @@ export async function conferirVariacao({ler,consultarSaldo,plano,quantidade,veri
   }
   return {item,localOk,confirmado};
 }
+
+// A declaração comercial não é uma contagem física. A verificação é feita pelo ERP;
+// saldo positivo, vínculo ausente ou falta de histórico exigem apuração.
+export function diagnosticarComponente(saldo,vinculado){
+ const campos=['fisico','reservado','fora_local','disponivel','almoxarifado','movimentos'];
+ const valido=!!saldo&&campos.every(k=>saldo[k]!==null&&saldo[k]!==undefined&&saldo[k]!==''&&Number.isFinite(Number(saldo[k])));
+ const positivo=valido&&(Number(saldo.almoxarifado)>0||Number(saldo.disponivel)>0);
+ const historico=valido&&Number(saldo.movimentos)>0;
+ const negativo=valido&&(Number(saldo.almoxarifado)<0||Number(saldo.fisico)<0);
+ return {positivo,divergencia:!vinculado||!historico||positivo||negativo,
+ motivo:!valido?'Saldo interno incompleto.':positivo?'Componente consta em estoque no ERP: almoxarifado '+saldo.almoxarifado+'; disponível '+saldo.disponivel+'.':!historico?'Não há histórico de estoque suficiente.':negativo?'Saldo interno negativo.':'Sem saldo positivo no ERP.'};
+}
+// Uma ocorrência encerrada só libera o pedido original se vínculo e saldo auditado
+// permanecem válidos. A contagem pertence exclusivamente à apuração.
+export function apuracaoAindaValida(o,saldo,vinculado){
+ const campos=['fisico','reservado','fora_local','disponivel','almoxarifado','movimentos'];
+ return vinculado&&o?.estado==='encerrada'&&!!o.apuracao&&!!o.conclusao?.saldo&&
+ Number.isFinite(o.apuracao.contagem)&&Number(saldo.almoxarifado)===o.apuracao.contagem&&
+ campos.every(k=>saldo[k]!=null&&o.conclusao.saldo[k]!=null&&Number(saldo[k])===Number(o.conclusao.saldo[k]));
+}

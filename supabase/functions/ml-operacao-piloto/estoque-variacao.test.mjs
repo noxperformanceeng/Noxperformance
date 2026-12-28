@@ -71,3 +71,26 @@ test('saldo no depósito confirmado mas anúncio atrasado não declara confirma�
  const r=await conferirVariacao({ler:async()=>{leituras++;return {saldo:1212}},consultarSaldo:async()=>({locais:[{...deposito,quantity:20}]}),plano:p,quantidade:20,verificar:i=>i.saldo===20,aceito:true,esperar:async()=>{}});
  assert.equal(r.localOk,true);assert.equal(r.confirmado,false);assert.equal(leituras,5);
 });
+
+import {diagnosticarComponente,apuracaoAindaValida} from './estoque-variacao.mjs';
+const saldoComponente={fisico:5,reservado:0,fora_local:0,disponivel:5,almoxarifado:5,movimentos:8};
+test('falta declarada com cinco unidades abre divergência sem contagem do comercial',()=>{
+ const d=diagnosticarComponente(saldoComponente,true);assert.equal(d.divergencia,true);assert.match(d.motivo,/almoxarifado 5/);
+});
+test('saldo zerado documentado permite operação, mas vínculo ou histórico ausente bloqueia',()=>{
+ const s={...saldoComponente,fisico:0,disponivel:0,almoxarifado:0};
+ assert.equal(diagnosticarComponente(s,true).divergencia,false);
+ assert.equal(diagnosticarComponente(s,false).divergencia,true);
+ assert.equal(diagnosticarComponente({...s,movimentos:0},true).divergencia,true);
+ assert.equal(diagnosticarComponente({...s,almoxarifado:null},true).divergencia,true);
+});
+test('saldo físico positivo mesmo reservado requer apuração',()=>{
+ assert.equal(diagnosticarComponente({...saldoComponente,reservado:5,disponivel:0},true).divergencia,true);
+});
+test('encerramento só vale se apuração e saldo atual reconciliados, sem alteração posterior',()=>{
+ const o={estado:'encerrada',apuracao:{contagem:5},conclusao:{saldo:saldoComponente}};
+ assert.equal(apuracaoAindaValida(o,saldoComponente,true),true);
+ assert.equal(apuracaoAindaValida(o,{...saldoComponente,movimentos:9},true),false);
+ assert.equal(apuracaoAindaValida(o,saldoComponente,false),false);
+ assert.equal(apuracaoAindaValida({...o,estado:'aberta'},saldoComponente,true),false);
+});
