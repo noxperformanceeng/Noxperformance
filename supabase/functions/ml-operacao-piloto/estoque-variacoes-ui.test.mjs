@@ -102,3 +102,20 @@ test('ocorrência exibe alerta de bloqueio ao operador',()=>{
  const h=harness();const r=vm.runInContext(`mostrarAlertaOcorrencia({message:'Componente consta em estoque: 5. Alteração bloqueada.'});({hidden:el('alertaOcorrencia').hidden,texto:el('alertaOcorrencia').textContent})`,h.ctx);
  assert.equal(r.hidden,false);assert.match(r.texto,/5.*bloqueada/);
 });
+
+test('formulário inicial não exibe código da ocorrência nem antecipação da conferência; mantém alertas após tentativa',()=>{
+ const form=html.split('<section class="justifica">')[1].split('</section>')[0];
+ assert.match(form,/<input id="ocorrenciaId" type="hidden" value="">/);
+ assert.match(form,/<div id="alertaOcorrencia"[^>]*hidden>/);
+ assert.doesNotMatch(form,/Número da ocorrência anterior|Se houver divergência|Ao salvar, o ERP consulta|vinculoComponente/);
+ assert.doesNotMatch(js,/A apuração e regularização do vínculo serão obrigatórias/);
+ for(const canal of [1,2]){
+  const h=harness();
+  const novo=vm.runInContext(`canalId=${canal};escolherMotivo('falta_componente');mostrarComponentes([{id:42,codigo:'M1',descricao:'Mangote'}],true);escolherComponente(42);justificativa()`,h.ctx);
+  assert.equal('ocorrencia_id' in novo,false);
+  const retomado=vm.runInContext("el('ocorrenciaId').value='123';justificativa()",h.ctx);
+  assert.equal(retomado.ocorrencia_id,123);
+  const invalido=vm.runInContext("el('ocorrenciaId').value='123.5';justificativa()",h.ctx);
+  assert.equal('ocorrencia_id' in invalido,false);
+ }
+});
