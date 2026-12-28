@@ -1,7 +1,7 @@
 // Operações manuais NOX 30 e 37: sem agentes, sem jobs e sem refresh de token.
 import { createClient } from 'npm:@supabase/supabase-js@2.89.0';
 import { chaveServidor, chavePublica } from '../_shared/chaves.ts';
-import { modeloConta, planoVariacao, pedidoVariacao, assinaturaEstoqueVariacoes, conferirVariacao } from './estoque-variacao.mjs';
+import { modeloConta, planoVariacao, pedidoVariacao, assinaturaEstoqueVariacoes, conferirVariacao, diagnosticarComponente, apuracaoAindaValida } from './estoque-variacao.mjs';
 
 const CONTAS: Record<number,{seller:string,nome:string}> = {1:{seller:'94932308',nome:'NOX 30'},2:{seller:'392799893',nome:'NOX 37'}};
 const ORIGEM = 'https://erp.noxperfeng.com.br';
@@ -262,23 +262,23 @@ Deno.serve(async (req: Request) => {
     const aumento=campo==='MANUFACTURING_TIME'&&b.dias>prazoDias(i)!;
     const pedidoInterno={campo,pedido,variacoes:campo==='variations'?[b.variacao_id]:variacoesAlvo,aumento,anterior:campo==='MANUFACTURING_TIME'?prazoDias(i):campo==='status'?i.status:campo==='available_quantity'?i.available_quantity:b.quantidade_anterior};
     if(j.motivo==='falta_componente'||j.motivo==='reposicao'){
-      if(!Number.isSafeInteger(j.componente_id)||j.componente_id<1||!Number.isFinite(j.contagem)||j.contagem<0)return resp({erro:'Selecione o componente exato do almoxarifado e informe a quantidade física encontrada.'},400);
+      if(!Number.isSafeInteger(j.componente_id)||j.componente_id<1)return resp({erro:'Selecione o componente exato do almoxarifado.'},400);
       const {data:saldo,error:es}=await db.rpc('ml_componente_saldo',{p_id:j.componente_id});
       if(es||!saldo)return resp({erro:'Componente sem estoque controlado ou saldo indisponível'},409);
       const vinculado=pedidoInterno.variacoes.some((v:string)=>contexto.relacoes.some((r:any)=>r.variacao===v&&r.componente_id===j.componente_id));
-      const divergencia=!vinculado||Number(saldo.movimentos)===0||Number(saldo.almoxarifado)!==j.contagem||(j.motivo==='falta_componente'&&Number(saldo.disponivel)>0&&j.contagem===0);
-      Object.assign(justificativa,{componente_id:j.componente_id,contagem:j.contagem,vinculado,saldo,divergencia});
+      const diagnostico=diagnosticarComponente(saldo,vinculado),divergencia=diagnostico.divergencia;
+      Object.assign(justificativa,{componente_id:j.componente_id,contagem:null,vinculado,saldo,divergencia});
       if(Number.isSafeInteger(j.ocorrencia_id)&&j.ocorrencia_id>0){
         const {data:o,error}=await db.from('ml_ocorrencias_operacionais').select('*').eq('id',j.ocorrencia_id).eq('canal_id',CANAL).eq('item_id',b.item_id).eq('solicitante',user.id).maybeSingle();
-        if(error||!o||o.usado_em||o.componente_id!==j.componente_id||o.justificativa.motivo!==j.motivo||o.justificativa.observacao!==justificativa.observacao||o.justificativa.contagem!==j.contagem)return resp({erro:'Ocorrência não corresponde à solicitação original; consulte suas pendências.'},409);
-        if(o.estado==='encerrada'&&divergencia)return resp({erro:'A divergência persiste; registre nova ocorrência ou atualize a contagem.'},409);
+        if(error||!o||o.usado_em||o.componente_id!==j.componente_id||o.justificativa.motivo!==j.motivo||o.justificativa.observacao!==justificativa.observacao)return resp({erro:'Ocorrência não corresponde à solicitação original; consulte suas pendências.'},409);
+        if(o.estado==='encerrada'&&!apuracaoAindaValida(o,saldo,vinculado))return resp({erro:'O saldo ou vínculo mudou desde a apuração. Registre nova ocorrência.'},409);
         if(o.estado!=='encerrada'&&(o.divergencia||divergencia)&&!(aumento&&o.excecao==='aprovada'&&Date.parse(o.aprovado_em)>Date.now()-86400000))return resp({erro:'Ocorrência #'+o.id+' permanece aberta. Aguarde apuração ou autorização excepcional de prazo.',ocorrencia:o.id},409);
         ocorrencia=o.id;
       }else{
         const {data:id,error}=await db.rpc('ml_abrir_ocorrencia',{p_canal:CANAL,p_item:b.item_id,p_usuario:user.id,p_pedido:pedidoInterno,p_justificativa:justificativa,p_componente:j.componente_id,p_diagnostico:saldo,p_divergencia:divergencia,p_excecao:aumento&&divergencia});
         if(error||!id)return resp({erro:'Não foi possível abrir a ocorrência e notificar responsáveis; nada enviado.'},503);
         ocorrencia=id;
-        if(divergencia)return resp({erro:'Ocorrência #'+id+' aberta. '+(!vinculado?'Vínculo do componente não confirmado. ':'Divergência de estoque. ')+(aumento?'Solicite decisão excepcional na lista de ocorrências.':'Aguarde apuração do almoxarifado.'),ocorrencia:id},409);
+        if(divergencia)return resp({erro:'Ocorrência #'+id+' aberta. '+diagnostico.motivo+' '+(!vinculado?'Vínculo do componente não confirmado. ':'')+'Alteração bloqueada. '+(aumento?'Solicite decisão excepcional na lista de ocorrências.':'Aguarde apuração do almoxarifado.'),ocorrencia:id},409);
       }
     }
     // Não permite contornar uma divergência aberta mudando apenas o motivo de um aumento de prazo.
