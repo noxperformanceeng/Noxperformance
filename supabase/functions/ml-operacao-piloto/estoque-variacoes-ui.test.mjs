@@ -102,15 +102,16 @@ test('reconsulta preserva seleção e ocorrência se componente permanece dispon
  assert.equal(r.id,'42');assert.equal(r.oc,'123');assert.equal(r.lista,true);
 });
 
-test('ocorrência exibe alerta de bloqueio ao operador',()=>{
- const h=harness();const r=vm.runInContext(`mostrarAlertaOcorrencia({message:'Componente consta em estoque: 5. Alteração bloqueada.'});({hidden:el('alertaOcorrencia').hidden,texto:el('alertaOcorrencia').textContent})`,h.ctx);
- assert.equal(r.hidden,false);assert.match(r.texto,/5.*bloqueada/);
+test('ocorrência usa um único alerta de resultado no modal',()=>{
+ const h=harness();const r=vm.runInContext(`retornoOperacaoErro({message:'Componente consta em estoque: 5. Alteração bloqueada. Ocorrência #1 aberta.',resposta:{ocorrencia:1,enviado:false,registro:123}})`,h.ctx);
+ assert.match(r.texto,/5.*bloqueada.*Ocorrência #1/);assert.equal(r.tipo,'erro');
+ assert.doesNotMatch(html,/id="alertaOcorrencia"/);assert.equal((html.match(/id="resultadoDetalhe"/g)||[]).length,1);
 });
 
 test('formulário inicial não exibe código da ocorrência nem antecipação da conferência; mantém alertas após tentativa',()=>{
  const form=html.split('<section class="justifica">')[1].split('</section>')[0];
  assert.match(form,/<input id="ocorrenciaId" type="hidden" value="">/);
- assert.match(form,/<div id="alertaOcorrencia"[^>]*hidden>/);
+ assert.doesNotMatch(form,/id="alertaOcorrencia"/);
  assert.doesNotMatch(form,/Número da ocorrência anterior|Se houver divergência|Ao salvar, o ERP consulta|vinculoComponente/);
  assert.doesNotMatch(js,/A apuração e regularização do vínculo serão obrigatórias/);
  for(const canal of [1,2]){

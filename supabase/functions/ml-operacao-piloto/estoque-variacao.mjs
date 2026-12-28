@@ -69,15 +69,15 @@ export async function conferirVariacao({ler,consultarSaldo,plano,quantidade,veri
 }
 
 // A declaração comercial não é uma contagem física. A verificação é feita pelo ERP;
-// saldo positivo, vínculo ausente ou falta de histórico exigem apuração.
+// saldo positivo ou falta de histórico exigem apuração. Vínculo pendente é cadastral.
 export function diagnosticarComponente(saldo,vinculado){
  const campos=['fisico','reservado','fora_local','disponivel','almoxarifado','movimentos'];
  const valido=!!saldo&&campos.every(k=>saldo[k]!==null&&saldo[k]!==undefined&&saldo[k]!==''&&Number.isFinite(Number(saldo[k])));
  const positivo=valido&&(Number(saldo.almoxarifado)>0||Number(saldo.disponivel)>0);
  const historico=valido&&Number(saldo.movimentos)>0;
  const negativo=valido&&(Number(saldo.almoxarifado)<0||Number(saldo.fisico)<0);
- return {positivo,divergencia:!vinculado||!historico||positivo||negativo,
- motivo:!valido?'Saldo interno incompleto.':positivo?'Componente consta em estoque no ERP: almoxarifado '+saldo.almoxarifado+'; disponível '+saldo.disponivel+'.':!historico?'Não há histórico de estoque suficiente.':negativo?'Saldo interno negativo.':'Sem saldo positivo no ERP.'};
+ return {positivo,pendencia_cadastro:!vinculado,divergencia:!historico||positivo||negativo,
+ motivo:!valido?'Não foi possível confirmar o saldo do componente; solicite conferência ao almoxarifado.':positivo?'O componente '+(saldo.codigo||'selecionado')+' consta com estoque no ERP (almoxarifado: '+saldo.almoxarifado+' un.; disponível: '+saldo.disponivel+' un.). Verifique com o responsável pelo almoxarifado.':!historico?'Não há histórico de estoque suficiente. Solicite conferência ao almoxarifado.':negativo?'O ERP registra saldo negativo. Solicite conferência ao almoxarifado.':'O componente '+(saldo.codigo||'selecionado')+' está sem saldo positivo registrado no almoxarifado.'};
 }
 // Uma ocorrência encerrada só libera o pedido original se vínculo e saldo auditado
 // permanecem válidos. A contagem pertence exclusivamente à apuração.

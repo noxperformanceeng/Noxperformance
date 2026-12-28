@@ -75,12 +75,13 @@ test('saldo no depósito confirmado mas anúncio atrasado não declara confirma�
 import {diagnosticarComponente,apuracaoAindaValida} from './estoque-variacao.mjs';
 const saldoComponente={fisico:5,reservado:0,fora_local:0,disponivel:5,almoxarifado:5,movimentos:8};
 test('falta declarada com cinco unidades abre divergência sem contagem do comercial',()=>{
- const d=diagnosticarComponente(saldoComponente,true);assert.equal(d.divergencia,true);assert.match(d.motivo,/almoxarifado 5/);
+ const d=diagnosticarComponente(saldoComponente,true);assert.equal(d.divergencia,true);assert.match(d.motivo,/almoxarifado: 5/);
 });
-test('saldo zerado documentado permite operação, mas vínculo ou histórico ausente bloqueia',()=>{
+test('saldo zerado documentado permite operação, vínculo ausente é cadastral e histórico ausente bloqueia',()=>{
  const s={...saldoComponente,fisico:0,disponivel:0,almoxarifado:0};
  assert.equal(diagnosticarComponente(s,true).divergencia,false);
- assert.equal(diagnosticarComponente(s,false).divergencia,true);
+ assert.equal(diagnosticarComponente(s,false).divergencia,false);
+ assert.equal(diagnosticarComponente(s,false).pendencia_cadastro,true);
  assert.equal(diagnosticarComponente({...s,movimentos:0},true).divergencia,true);
  assert.equal(diagnosticarComponente({...s,almoxarifado:null},true).divergencia,true);
 });

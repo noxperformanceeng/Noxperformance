@@ -262,6 +262,7 @@ Deno.serve(async (req: Request) => {
     if(!j||!motivosPermitidos.includes(j.motivo)||!texto(j.observacao,5,1000))return resp({erro:'Informe o motivo e a observação complementar da alteração.'},400);
     const justificativa:any={motivo:j.motivo,observacao:texto(j.observacao,5,1000)};
     let ocorrencia:number|null=null;
+    let avisoComponente:string|null=null;
     const aumento=campo==='MANUFACTURING_TIME'&&b.dias>prazoDias(i)!;
     const pedidoInterno={campo,pedido,variacoes:campo==='variations'?[b.variacao_id]:variacoesAlvo,aumento,anterior:campo==='MANUFACTURING_TIME'?prazoDias(i):campo==='status'?i.status:campo==='available_quantity'?i.available_quantity:b.quantidade_anterior};
     // Registra as tentativas validadas que falham antes de qualquer envio ao ML.
@@ -281,18 +282,19 @@ Deno.serve(async (req: Request) => {
       if(saldo.situacao!=='ativo')return await bloquear('componente_inativo','O componente está inativo. Selecione um componente ativo do almoxarifado.');
       const vinculado=pedidoInterno.variacoes.some((v:string)=>contexto.relacoes.some((r:any)=>r.variacao===v&&r.componente_id===j.componente_id));
       const diagnostico=diagnosticarComponente(saldo,vinculado),divergencia=diagnostico.divergencia;
-      Object.assign(justificativa,{componente_id:j.componente_id,contagem:null,vinculado,saldo,divergencia});
+      Object.assign(justificativa,{componente_id:j.componente_id,contagem:null,vinculado,saldo,divergencia,pendencia_cadastro:diagnostico.pendencia_cadastro});
+      if(!divergencia)avisoComponente=diagnostico.motivo;
       if(Number.isSafeInteger(j.ocorrencia_id)&&j.ocorrencia_id>0){
         const {data:o,error}=await db.from('ml_ocorrencias_operacionais').select('*').eq('id',j.ocorrencia_id).eq('canal_id',CANAL).eq('item_id',b.item_id).eq('solicitante',user.id).maybeSingle();
         if(error||!o||o.usado_em||o.componente_id!==j.componente_id||o.justificativa.motivo!==j.motivo||o.justificativa.observacao!==justificativa.observacao)return await bloquear('ocorrencia_incompativel','Ocorrência não corresponde à solicitação original; consulte suas pendências.');
         if(o.estado==='encerrada'&&!apuracaoAindaValida(o,saldo,vinculado))return await bloquear('apuracao_desatualizada','O saldo ou vínculo mudou desde a apuração. Registre nova ocorrência.',409,o.id);
-        if(o.estado!=='encerrada'&&(o.divergencia||divergencia)&&!(aumento&&o.excecao==='aprovada'&&Date.parse(o.aprovado_em)>Date.now()-86400000))return await bloquear('ocorrencia_pendente','Ocorrência #'+o.id+' permanece aberta. Aguarde apuração ou autorização excepcional de prazo.',409,o.id);
+        if(o.estado!=='encerrada'&&(o.divergencia||divergencia)&&!(aumento&&o.excecao==='aprovada'&&Date.parse(o.aprovado_em)>Date.now()-86400000))return await bloquear('ocorrencia_pendente',(divergencia?diagnostico.motivo+' ':'')+'Ocorrência #'+o.id+' permanece aberta. Aguarde a conferência do almoxarifado ou solicite autorização excepcional de prazo.',409,o.id);
         ocorrencia=o.id;
       }else{
         const {data:id,error}=await db.rpc('ml_abrir_ocorrencia',{p_canal:CANAL,p_item:b.item_id,p_usuario:user.id,p_pedido:pedidoInterno,p_justificativa:justificativa,p_componente:j.componente_id,p_diagnostico:saldo,p_divergencia:divergencia,p_excecao:aumento&&divergencia});
         if(error||!id)return await bloquear('ocorrencia_indisponivel','Não foi possível abrir a ocorrência e notificar os responsáveis. Alteração bloqueada por falha técnica.',503);
         ocorrencia=id;
-        if(divergencia)return await bloquear('divergencia_almoxarifado','Ocorrência #'+id+' aberta. '+diagnostico.motivo+' '+(!vinculado?'Vínculo do componente não confirmado. ':'')+'Alteração bloqueada. '+(aumento?'Solicite decisão excepcional na lista de ocorrências.':'Aguarde apuração do almoxarifado.'),409,id);
+        if(divergencia)return await bloquear('divergencia_almoxarifado',diagnostico.motivo+' Alteração bloqueada. Ocorrência #'+id+' aberta para apuração. '+(aumento?'Se necessário, solicite autorização excepcional na lista de ocorrências.':'Aguarde a conferência do almoxarifado.'),409,id);
       }
     }
     // Não permite contornar uma divergência aberta mudando apenas o motivo de um aumento de prazo.
@@ -350,6 +352,6 @@ Deno.serve(async (req: Request) => {
       }
     } catch { motivo=enviado?'Resposta não confirmada. Consulte o saldo antes de repetir.':'Não foi possível revalidar antes do envio; nenhuma alteração enviada.';if(!enviado)resultado='cancelado'; }
     const {error:ef}=await db.from('auditoria').update({depois:{canal_id:CANAL,campo,pedido,justificativa,ocorrencia,resultado,item:depois,motivo,http_ml:httpML,enviado}}).eq('id',aud.id);
-    return resp({resultado,item:depois,registro:aud.id,motivo,http_ml:httpML,enviado,avisos:ef?'Auditoria final não registrada; consulte novamente':campo==='MANUFACTURING_TIME'?'Confira novamente o prazo após processamento do ML.':null},['confirmado','verificado_inicialmente'].includes(resultado)&&!ef?200:409);
+    return resp({resultado,item:depois,registro:aud.id,motivo,http_ml:httpML,enviado,ocorrencia,aviso_componente:avisoComponente,avisos:ef?'Auditoria final não registrada; consulte novamente':campo==='MANUFACTURING_TIME'?'Confira novamente o prazo após processamento do ML.':null},['confirmado','verificado_inicialmente'].includes(resultado)&&!ef?200:409);
   } catch { return resp({erro:'Não foi possível completar a operação. Consulte novamente antes de tentar alterar.'},503); }
 });
