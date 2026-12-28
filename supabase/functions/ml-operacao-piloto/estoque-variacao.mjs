@@ -87,3 +87,17 @@ export function apuracaoAindaValida(o,saldo,vinculado){
  Number.isFinite(o.apuracao.contagem)&&Number(saldo.almoxarifado)===o.apuracao.contagem&&
  campos.every(k=>saldo[k]!=null&&o.conclusao.saldo[k]!=null&&Number(saldo[k])===Number(o.conclusao.saldo[k]));
 }
+
+// Termos independentes: todos devem ocorrer no código ou descrição, em qualquer ordem.
+// A lista permitida evita que caracteres da pesquisa sejam interpretados como operadores PostgREST.
+export function filtroBuscaComponente(busca){
+ if(typeof busca!=='string'||busca.trim().length<2||busca.trim().length>80)return null;
+ const termos=[...new Set((busca.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}.-]*/gu)||[]).map(t=>t.replace(/[.-]+$/g,'')))];
+ if(!termos.length||termos.length>12||termos.join('').length<2)return null;
+ const exato=/^[\p{L}\p{N}][\p{L}\p{N}.-]*$/u.test(busca.trim())?busca.trim():null;
+ const clausulas=termos.map(t=>'or(codigo.ilike.%'+t+'%,descricao.ilike.%'+t+'%)');
+ return {termos,exato,filtro:'and('+clausulas.join(',')+')'};
+}
+export function priorizarCodigoComponente(exatos,resultados){
+ return [...new Map([...(exatos||[]),...(resultados||[])].map(p=>[String(p.id),p])).values()].slice(0,30);
+}
