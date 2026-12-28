@@ -1,7 +1,7 @@
 // Operações manuais NOX 30 e 37: sem agentes, sem jobs e sem refresh de token.
 import { createClient } from 'npm:@supabase/supabase-js@2.89.0';
 import { chaveServidor, chavePublica } from '../_shared/chaves.ts';
-import { modeloConta, planoVariacao, pedidoVariacao, assinaturaEstoqueVariacoes, conferirVariacao, diagnosticarComponente, apuracaoAindaValida, filtroBuscaComponente, priorizarCodigoComponente } from './estoque-variacao.mjs';
+import { modeloConta, planoVariacao, pedidoVariacao, assinaturaEstoqueVariacoes, conferirVariacao, diagnosticarComponente, apuracaoAindaValida, filtroBuscaComponente, priorizarCodigoComponente, registrarBloqueioOperacao } from './estoque-variacao.mjs';
 
 const CONTAS: Record<number,{seller:string,nome:string}> = {1:{seller:'94932308',nome:'NOX 30'},2:{seller:'392799893',nome:'NOX 37'}};
 const ORIGEM = 'https://erp.noxperfeng.com.br';
@@ -150,7 +150,7 @@ Deno.serve(async (req: Request) => {
     if(b.acao==='buscar_componente'){
       const busca=filtroBuscaComponente(b.busca);
       if(!busca)return resp({erro:'Informe um código ou palavras-chave (2 a 80 caracteres, até 12 termos).'},400);
-      const baseBusca=()=>db.from('produtos').select('id,codigo,descricao,unidade',{count:'exact'}).eq('controla_estoque',true);
+      const baseBusca=()=>db.from('produtos').select('id,codigo,descricao,unidade',{count:'exact'}).eq('controla_estoque',true).eq('situacao','ativo');
       const [{data,error,count},{data:exatos,error:erroExato}]=await Promise.all([
         baseBusca().or(busca.filtro).order('codigo',{ascending:true}).order('id',{ascending:true}).limit(30),
         busca.exato?baseBusca().ilike('codigo',busca.exato).order('id',{ascending:true}).limit(30):Promise.resolve({data:[],error:null})
@@ -227,7 +227,7 @@ Deno.serve(async (req: Request) => {
     const estoque=!razaoEstoque, podeStatus=!razaoStatus;
     const variacoesAlvo=Array.isArray(i.variations)&&i.variations.length?i.variations.map((v:any)=>String(v.id)):[''];
     const {data:contexto,error:erroContexto}=await db.rpc('ml_componentes_operacao',{p_canal:CANAL,p_item:b.item_id,p_variacoes:variacoesAlvo});
-    if(erroContexto||!contexto)return resp({erro:'Vínculos internos indisponíveis; nenhuma alteração enviada'},503);
+    if(b.acao==='consultar'&&(erroContexto||!contexto))return resp({erro:'Vínculos internos indisponíveis; nenhuma alteração enviada'},503);
     if(b.acao==='consultar') return resp({canal_id:CANAL,canal:nome,item:{...antes,detalhes_variacoes:antes.detalhes_variacoes.map((v:any)=>({...v,operacao:planos.find(p=>p.id===v.id)??{pode:false,motivo:razaoVariacao}}))},escrita,pode_alterar:podeStatus,pode_estoque:estoque,pode_estoque_variacao:!razaoVariacao,pode_prazo:!!unidade,alvo,agentes:false,motivos:{status:razaoStatus,estoque:razaoEstoque,variacao:razaoVariacao,prazo:razaoPrazo},contexto, aviso_vinculo:i.catalog_listing===true||!!i.user_product_id||(Array.isArray(i.item_relations)&&i.item_relations.length>0)});
     if(!escrita) return resp({erro:'Publicação e sincronização ainda está em somente leitura'},403);
     if(b.confirmacao!=='CONFIRMAR' || (b.acao==='alterar_estoque_variacao' && typeof b.status_anterior==='string' ? b.status_anterior!==i.status : b.ultima_alteracao!==i.last_updated)) return resp({erro:'Anúncio mudou; consulte novamente'},409);
@@ -264,35 +264,46 @@ Deno.serve(async (req: Request) => {
     let ocorrencia:number|null=null;
     const aumento=campo==='MANUFACTURING_TIME'&&b.dias>prazoDias(i)!;
     const pedidoInterno={campo,pedido,variacoes:campo==='variations'?[b.variacao_id]:variacoesAlvo,aumento,anterior:campo==='MANUFACTURING_TIME'?prazoDias(i):campo==='status'?i.status:campo==='available_quantity'?i.available_quantity:b.quantidade_anterior};
+    // Registra as tentativas validadas que falham antes de qualquer envio ao ML.
+    const bloquear=async(codigo:string,mensagem:string,status=409,oc:number|null=null)=>{
+      const resposta=await registrarBloqueioOperacao(db,{usuario_id:user.id,usuario_nome:usuario.nome,item_id:b.item_id,canal_id:CANAL,antes,campo,pedido,justificativa,ocorrencia:oc},codigo,mensagem);
+      return resp(resposta,resposta.registro?status:503);
+    };
     if(j.motivo==='falta_componente'||j.motivo==='reposicao'){
-      if(!Number.isSafeInteger(j.componente_id)||j.componente_id<1)return resp({erro:'Selecione o componente exato do almoxarifado.'},400);
+      if(!Number.isSafeInteger(j.componente_id)||j.componente_id<1)return resp({erro:'Selecione o componente exato do almoxarifado.',enviado:false},400);
+      justificativa.componente_id=j.componente_id;
+    }
+    if(erroContexto||!contexto)return await bloquear('vinculos_indisponiveis','Não foi possível verificar os vínculos internos. Alteração bloqueada por falha técnica.',503);
+    if(j.motivo==='falta_componente'||j.motivo==='reposicao'){
       const {data:saldo,error:es}=await db.rpc('ml_componente_saldo',{p_id:j.componente_id});
-      if(es||!saldo)return resp({erro:'Componente sem estoque controlado ou saldo indisponível'},409);
+      if(es)return await bloquear('saldo_indisponivel','Não foi possível consultar o saldo e as reservas do almoxarifado. Alteração bloqueada por falha técnica.',503);
+      if(!saldo)return await bloquear('componente_indisponivel','O componente não está disponível ou deixou de ter estoque controlado. Selecione outro componente.');
+      if(saldo.situacao!=='ativo')return await bloquear('componente_inativo','O componente está inativo. Selecione um componente ativo do almoxarifado.');
       const vinculado=pedidoInterno.variacoes.some((v:string)=>contexto.relacoes.some((r:any)=>r.variacao===v&&r.componente_id===j.componente_id));
       const diagnostico=diagnosticarComponente(saldo,vinculado),divergencia=diagnostico.divergencia;
       Object.assign(justificativa,{componente_id:j.componente_id,contagem:null,vinculado,saldo,divergencia});
       if(Number.isSafeInteger(j.ocorrencia_id)&&j.ocorrencia_id>0){
         const {data:o,error}=await db.from('ml_ocorrencias_operacionais').select('*').eq('id',j.ocorrencia_id).eq('canal_id',CANAL).eq('item_id',b.item_id).eq('solicitante',user.id).maybeSingle();
-        if(error||!o||o.usado_em||o.componente_id!==j.componente_id||o.justificativa.motivo!==j.motivo||o.justificativa.observacao!==justificativa.observacao)return resp({erro:'Ocorrência não corresponde à solicitação original; consulte suas pendências.'},409);
-        if(o.estado==='encerrada'&&!apuracaoAindaValida(o,saldo,vinculado))return resp({erro:'O saldo ou vínculo mudou desde a apuração. Registre nova ocorrência.'},409);
-        if(o.estado!=='encerrada'&&(o.divergencia||divergencia)&&!(aumento&&o.excecao==='aprovada'&&Date.parse(o.aprovado_em)>Date.now()-86400000))return resp({erro:'Ocorrência #'+o.id+' permanece aberta. Aguarde apuração ou autorização excepcional de prazo.',ocorrencia:o.id},409);
+        if(error||!o||o.usado_em||o.componente_id!==j.componente_id||o.justificativa.motivo!==j.motivo||o.justificativa.observacao!==justificativa.observacao)return await bloquear('ocorrencia_incompativel','Ocorrência não corresponde à solicitação original; consulte suas pendências.');
+        if(o.estado==='encerrada'&&!apuracaoAindaValida(o,saldo,vinculado))return await bloquear('apuracao_desatualizada','O saldo ou vínculo mudou desde a apuração. Registre nova ocorrência.',409,o.id);
+        if(o.estado!=='encerrada'&&(o.divergencia||divergencia)&&!(aumento&&o.excecao==='aprovada'&&Date.parse(o.aprovado_em)>Date.now()-86400000))return await bloquear('ocorrencia_pendente','Ocorrência #'+o.id+' permanece aberta. Aguarde apuração ou autorização excepcional de prazo.',409,o.id);
         ocorrencia=o.id;
       }else{
         const {data:id,error}=await db.rpc('ml_abrir_ocorrencia',{p_canal:CANAL,p_item:b.item_id,p_usuario:user.id,p_pedido:pedidoInterno,p_justificativa:justificativa,p_componente:j.componente_id,p_diagnostico:saldo,p_divergencia:divergencia,p_excecao:aumento&&divergencia});
-        if(error||!id)return resp({erro:'Não foi possível abrir a ocorrência e notificar responsáveis; nada enviado.'},503);
+        if(error||!id)return await bloquear('ocorrencia_indisponivel','Não foi possível abrir a ocorrência e notificar os responsáveis. Alteração bloqueada por falha técnica.',503);
         ocorrencia=id;
-        if(divergencia)return resp({erro:'Ocorrência #'+id+' aberta. '+diagnostico.motivo+' '+(!vinculado?'Vínculo do componente não confirmado. ':'')+'Alteração bloqueada. '+(aumento?'Solicite decisão excepcional na lista de ocorrências.':'Aguarde apuração do almoxarifado.'),ocorrencia:id},409);
+        if(divergencia)return await bloquear('divergencia_almoxarifado','Ocorrência #'+id+' aberta. '+diagnostico.motivo+' '+(!vinculado?'Vínculo do componente não confirmado. ':'')+'Alteração bloqueada. '+(aumento?'Solicite decisão excepcional na lista de ocorrências.':'Aguarde apuração do almoxarifado.'),409,id);
       }
     }
     // Não permite contornar uma divergência aberta mudando apenas o motivo de um aumento de prazo.
     if(aumento){
       const {data:pendentes,error}=await db.from('ml_ocorrencias_operacionais').select('id').eq('canal_id',CANAL).eq('item_id',b.item_id).eq('estado','aberta').eq('divergencia',true);
-      if(error)return resp({erro:'Não foi possível verificar pendências'},503);
-      if(pendentes.some((o:any)=>o.id!==ocorrencia))return resp({erro:'Existe divergência aberta para este anúncio. Resolva a ocorrência antes de aumentar o prazo.'},409);
+      if(error)return await bloquear('pendencias_indisponiveis','Não foi possível verificar pendências do anúncio. Alteração bloqueada por falha técnica.',503,ocorrencia);
+      if(pendentes.some((o:any)=>o.id!==ocorrencia))return await bloquear('divergencia_pendente','Existe divergência aberta para este anúncio. Resolva a ocorrência antes de aumentar o prazo.',409,ocorrencia);
     }
     // Registra primeiro a tentativa, incluindo conta e campo, sem armazenar credenciais.
-    const {data:aud,error:ea}=await db.from('auditoria').insert({usuario_id:user.id,usuario_nome:usuario.nome,tela:'marketplaces',tabela:'ml_itens',acao:'alterou',registro:b.item_id,antes:{...antes,canal_id:CANAL},depois:{canal_id:CANAL,campo,pedido,justificativa,ocorrencia,resultado:'pendente'},campos:[campo]}).select('id').single();
-    if(ea || !aud) return resp({erro:'Auditoria indisponível; nada enviado'},503);
+    const {data:aud,error:ea}=await db.from('auditoria').insert({usuario_id:user.id,usuario_nome:usuario.nome,tela:'marketplaces',tabela:'ml_itens',acao:'alterou',registro:b.item_id,antes:{...antes,canal_id:CANAL},depois:{canal_id:CANAL,campo,pedido,justificativa,ocorrencia,resultado:'pendente',enviado:false},campos:[campo]}).select('id').single();
+    if(ea || !aud) return resp({erro:'Auditoria indisponível; nada enviado',resultado:'bloqueado',enviado:false,ocorrencia},503);
     let resultado='incerto', depois:unknown=null, motivo:string|null=null, httpML:number|null=null;
     let enviado=false;
     try {
@@ -312,7 +323,7 @@ Deno.serve(async (req: Request) => {
       } else {
         if(ocorrencia!==null){
           const {data:sAtual,error:eSaldo}=await db.rpc('ml_componente_saldo',{p_id:justificativa.componente_id});
-          if(eSaldo||!sAtual||['fisico','reservado','fora_local','disponivel','almoxarifado','movimentos'].some(k=>sAtual[k]!==justificativa.saldo[k]))throw new Error('Saldo interno mudou antes do envio');
+          if(eSaldo||!sAtual||sAtual.situacao!=='ativo'||['fisico','reservado','fora_local','disponivel','almoxarifado','movimentos'].some(k=>sAtual[k]!==justificativa.saldo[k]))throw new Error('Saldo interno mudou antes do envio');
           const {data:liberado,error}=await db.rpc('ml_consumir_ocorrencia',{p_id:ocorrencia,p_usuario:user.id,p_canal:CANAL,p_item:b.item_id,p_pedido:pedidoInterno,p_componente:justificativa.componente_id});
           if(error||liberado!==true)throw new Error('Ocorrência não autorizada ou já utilizada');
         }
