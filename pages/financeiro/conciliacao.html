@@ -271,6 +271,7 @@ async function comprasCartao() {
         : `Conferida à mão: ${esc(x.observacoes || '')} ${podeConferir ? `<button type="button" class="btn discreto fino" data-volta="${x.id}">Reabrir</button>` : ''}`}</td>${valor(x)}</tr>`).join('')) : '<p class="sub">Nenhuma ainda.</p>'}
     </div>
     <div class="acoes" style="margin-top:12px"><button class="btn" id="ccFechar">Fechar</button></div>`);
+  Object.assign(m.querySelector('.modal').style, { width: 'min(980px, 96vw)', maxWidth: '96vw' });
   m.querySelector('#ccFechar').onclick = () => m.remove();
   const gravar = async (id, obs, volta) => { const { error } = await db.rpc('cartao_resolver', { p_id: id, p_obs: obs, p_reabrir: volta }); if (error) return aviso(error.message, true); m.remove(); comprasCartao(); };
   m.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => {
