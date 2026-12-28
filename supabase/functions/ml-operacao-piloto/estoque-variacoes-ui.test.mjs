@@ -5,12 +5,16 @@ import vm from 'node:vm';
 const html=readFileSync(new URL('../../../pages/comercial/operacoes-ml2.html',import.meta.url),'utf8');
 const js=html.split('<script>').at(-1).split('</script>')[0].split("if(qs.has('ocorrencia')){document.body.dataset.moduloAlt='estoque';}")[0];
 function harness({falha=false,conflito=false}={}){
- const els=new Map(),calls=[],confirmacoes=[],render=[],msgs=[];
+ const els=new Map(),calls=[],confirmacoes=[],render=[],msgs=[],timers=new Map();
+ let timerId=0;
+ const setTimeout=(fn,ms)=>{timers.set(++timerId,{fn,ms});return timerId;};
+ const clearTimeout=id=>timers.delete(id);
+ const rodarTimers=async()=>{for(const [id,t] of [...timers]){if(timers.delete(id))await t.fn();}};
  const elem=()=>({disabled:false,style:{},dataset:{},textContent:'',children:[],attributes:{},addEventListener(){},focus(){this.focused=true},setAttribute(k,v){this.attributes[k]=v},querySelectorAll(){return this.children},replaceChildren(){this.children=[]},append(x){this.children.push(x)}});
  const document={getElementById(id){if(!els.has(id))els.set(id,elem());return els.get(id)},createElement:elem};
  const grupo=document.getElementById('opcoesMotivo');for(const m of ['falta_componente','reposicao','ajuste_disponibilidade','outro']){const b=elem();b.dataset.motivo=m;grupo.append(b);}
  const base={canal_id:2,item:{id:'MLB1955213429',status:'active',ultima_alteracao:'t',detalhes_variacoes:[1212,1219,1137].map((quantidade,k)=>({id:String(k+1),nome:'V'+(k+1),quantidade,operacao:{pode:true,quantidade,chave:'chave'+k,vinculado:true}}))}};
- const snapshot=structuredClone(base),ctx=vm.createContext({document,location:{search:''},URLSearchParams,confirm:s=>{confirmacoes.push(s);return true},snapshot,base,calls,render,msgs,falha,conflito,structuredClone});
+ const snapshot=structuredClone(base),ctx=vm.createContext({document,location:{search:''},URLSearchParams,confirm:s=>{confirmacoes.push(s);return true},snapshot,base,calls,render,msgs,falha,conflito,structuredClone,setTimeout,clearTimeout});
  vm.runInContext(js.replace('const msg=','let msg='),ctx);
  vm.runInContext(`
  el('motivoAlteracao').value='ajuste_disponibilidade';el('observacaoAlteracao').value='Conferência de disponibilidade';
@@ -30,7 +34,7 @@ function harness({falha=false,conflito=false}={}){
   v.quantidade=v.operacao.quantidade=b.quantidade;
   return {resultado:'confirmado',registro:b.variacao_id};
  };`,ctx);
- return {ctx,calls,confirmacoes,render,msgs};
+ return {ctx,calls,confirmacoes,render,msgs,timers,rodarTimers};
 }
 test('uma confirmação, três alterações individuais verificadas, rascunho limpo',async()=>{
  const h=harness();await vm.runInContext('salvarVariacoes()',h.ctx);
@@ -123,7 +127,7 @@ test('formulário inicial não exibe código da ocorrência nem antecipação da
 test('cada pesquisa substitui resultados anteriores; busca vazia restaura componentes vinculados',async()=>{
  for(const canal of [1,2]){
  const h=harness();
- await vm.runInContext(`canalId=${canal};atual.contexto={componentes:[{id:3,codigo:'KIT',descricao:'Componente vinculado'}]};executar=async b=>({componentes:b.busca==='defletor'?[{id:1,codigo:'P',descricao:'Defletor Polo'},{id:2,codigo:'A',descricao:'Defletor Astra'}]:b.busca==='defletor astra'?[{id:2,codigo:'A',descricao:'Defletor Astra'}]:[],total:b.busca==='defletor'?2:b.busca==='defletor astra'?1:0});
+ await vm.runInContext(`canalId=${canal};escolherMotivo('falta_componente');atual.contexto={componentes:[{id:3,codigo:'KIT',descricao:'Componente vinculado'}]};executar=async b=>({componentes:b.busca==='defletor'?[{id:1,codigo:'P',descricao:'Defletor Polo'},{id:2,codigo:'A',descricao:'Defletor Astra'}]:b.busca==='defletor astra'?[{id:2,codigo:'A',descricao:'Defletor Astra'}]:[],total:b.busca==='defletor'?2:b.busca==='defletor astra'?1:0});
  el('buscaComponente').value='defletor';el('buscarComponente').onclick()`,h.ctx);
  assert.equal(vm.runInContext("componenteOpcoes.size",h.ctx),2);
  await vm.runInContext("el('buscaComponente').value='defletor astra';el('buscaComponente').oninput();el('buscarComponente').onclick()",h.ctx);
@@ -138,9 +142,43 @@ test('cada pesquisa substitui resultados anteriores; busca vazia restaura compon
 });
 test('resposta antiga não repõe lista depois de digitar mais palavras',async()=>{
  const h=harness();
- const pending=vm.runInContext("executar=()=>new Promise(resolve=>{globalThis.resolverBusca=resolve});el('buscaComponente').value='defletor';el('buscarComponente').onclick()",h.ctx);
+ const pending=vm.runInContext("escolherMotivo('falta_componente');executar=()=>new Promise(resolve=>{globalThis.resolverBusca=resolve});el('buscaComponente').value='defletor';el('buscarComponente').onclick()",h.ctx);
  vm.runInContext("el('buscaComponente').value='defletor astra';el('buscaComponente').oninput();resolverBusca({componentes:[{id:1,codigo:'P',descricao:'Defletor Polo'}],total:1})",h.ctx);
  await pending;
  assert.equal(vm.runInContext("componenteOpcoes.size",h.ctx),0);
- assert.match(vm.runInContext("el('opcoesComponente').children[0].textContent",h.ctx),/Buscar/);
+ assert.match(vm.runInContext("el('opcoesComponente').children[0].textContent",h.ctx),/Buscando/);
+});
+
+
+test('busca dinâmica refina automaticamente por palavras e SKU, sem clicar, nas duas contas',async()=>{
+ for(const canal of [1,2]){
+  const h=harness();
+  vm.runInContext(`canalId=${canal};escolherMotivo('falta_componente');atual.contexto={componentes:[{id:4,codigo:'KIT',descricao:'Componente vinculado'}]};
+  executar=async (b,c)=>{calls.push({...b,c});const todos=[{id:1,codigo:'P',descricao:'Defletor Polo'},{id:2,codigo:'A',descricao:'Defletor Astra 16V'},{id:3,codigo:'12345',descricao:'Defletor Astra 8V'}];const componentes=todos.filter(p=>b.busca.split(' ').every(t=>(p.codigo+' '+p.descricao).toLowerCase().includes(t)));return {componentes,total:componentes.length};}`,h.ctx);
+  const digitar=txt=>vm.runInContext(`el('buscaComponente').value=${JSON.stringify(txt)};el('buscaComponente').oninput()`,h.ctx);
+  digitar('d');assert.equal(h.timers.size,0);
+  digitar('de');digitar('defletor');assert.equal(h.calls.length,0);assert.equal(h.timers.size,1);assert.equal([...h.timers.values()][0].ms,250);
+  await h.rodarTimers();assert.equal(vm.runInContext('componenteOpcoes.size',h.ctx),3);
+  digitar('defletor astra');await h.rodarTimers();assert.equal(vm.runInContext('componenteOpcoes.size',h.ctx),2);
+  digitar('defletor astra 8v');await h.rodarTimers();assert.equal(vm.runInContext("componenteOpcoes.has('3')&&componenteOpcoes.size===1",h.ctx),true);
+  digitar('12345');await h.rodarTimers();assert.equal(vm.runInContext("componenteOpcoes.has('3')",h.ctx),true);
+  assert.deepEqual(h.calls.map(b=>[b.busca,b.c]),[['defletor',canal],['defletor astra',canal],['defletor astra 8v',canal],['12345',canal]]);
+  digitar('astra');digitar('');assert.equal(h.timers.size,0);assert.equal(vm.runInContext("componenteOpcoes.has('4')",h.ctx),true);
+ }
+});
+test('botão manual cancela a pesquisa agendada e não duplica chamadas',async()=>{
+ const h=harness();
+ await vm.runInContext("escolherMotivo('falta_componente');executar=async b=>{calls.push(b);return {componentes:[]}};el('buscaComponente').value='astra';el('buscaComponente').oninput();el('buscarComponente').onclick()",h.ctx);
+ await h.rodarTimers();assert.equal(h.calls.length,1);
+});
+test('mudança de motivo invalida pesquisa pendente e ao voltar refaz a busca',async()=>{
+ const h=harness();
+ vm.runInContext("escolherMotivo('falta_componente');executar=async b=>{calls.push(b);return {componentes:[]}};el('buscaComponente').value='astra';el('buscaComponente').oninput();escolherMotivo('outro')",h.ctx);
+ await h.rodarTimers();assert.equal(h.calls.length,0);
+ vm.runInContext("escolherMotivo('falta_componente')",h.ctx);await h.rodarTimers();assert.equal(h.calls.length,1);
+});
+test('consulta trocada invalida busca programada mesmo na mesma conta e anúncio',async()=>{
+ const h=harness();
+ vm.runInContext("escolherMotivo('falta_componente');el('buscaComponente').value='astra';el('buscaComponente').oninput();atual=structuredClone(atual)",h.ctx);
+ await h.rodarTimers();assert.equal(h.calls.length,0);
 });

@@ -29,11 +29,18 @@ const el=id=>document.getElementById(id), st=s=>({active:'Ativo',paused:'Pausado
 const qs=new URLSearchParams(location.search);
 let canalId=qs.get('canal')==='1'?1:2,pagina=0,selecionado=null,atual=null,ocupado=false,ctx,sequencia=0;
 let camposVariacoes=new Map();
-let componenteOpcoes=new Map(),somenteOcorrencias=false,buscaComponenteSeq=0;
+let componenteOpcoes=new Map(),somenteOcorrencias=false,buscaComponenteSeq=0,buscaComponenteTimer=null;
+function cancelarBuscaComponente(){
+ if(buscaComponenteTimer!==null){clearTimeout(buscaComponenteTimer);buscaComponenteTimer=null;}
+ buscaComponenteSeq++;
+}
 const falta=()=>['falta_componente','reposicao'].includes(el('motivoAlteracao').value);
 function escolherMotivo(motivo){
+ const antes=falta();
  el('motivoAlteracao').value=motivo;
  el('dadosComponente').hidden=!falta();
+ if(!falta())cancelarBuscaComponente();
+ else if(!antes&&!el('componente').value&&(el('buscaComponente').value||'').trim())el('buscaComponente').oninput();
  for(const b of el('opcoesMotivo').querySelectorAll('button[data-motivo]'))b.setAttribute('aria-pressed',String(b.dataset.motivo===motivo));
 }
 el('motivoAlteracao').onchange=()=>escolherMotivo(el('motivoAlteracao').value);
@@ -43,7 +50,7 @@ function escolherComponente(id){
  const valor=String(id??''),anterior=el('componente').value||'',p=componenteOpcoes.get(valor);
  const escolhido=p?valor:'';
  if(anterior!==escolhido){
-  buscaComponenteSeq++;
+  cancelarBuscaComponente();
   el('ocorrenciaId').value='';
  }
  el('componente').value=escolhido;
@@ -68,26 +75,34 @@ function mensagemBuscaComponente(texto){
  componenteOpcoes=new Map();el('estadoBuscaComponente').textContent='';const box=el('opcoesComponente');box.replaceChildren();
  escolherComponente('');const aviso=document.createElement('small');aviso.textContent=texto;box.append(aviso);
 }
-el('buscaComponente').oninput=()=>{
- if(ocupado||!atual)return;
- buscaComponenteSeq++;
+function podeBuscarComponente(){return !ocupado&&!!atual&&falta()&&!el('componente').value;}
+function prepararBuscaComponente(){
+ cancelarBuscaComponente();
+ if(!podeBuscarComponente())return null;
  const termo=el('buscaComponente').value.trim();
- if(!termo)mostrarComponentes(atual.contexto?.componentes||[],true);
- else mensagemBuscaComponente('Clique em Buscar ou pressione Enter.');
-};
-el('buscarComponente').onclick=async()=>{
- if(ocupado||!atual)return;
- const termo=el('buscaComponente').value.trim();
- if(!termo){buscaComponenteSeq++;mostrarComponentes(atual.contexto?.componentes||[],true);return;}
+ if(!termo){mostrarComponentes(atual.contexto?.componentes||[],true);return null;}
+ if(termo.length<2){mensagemBuscaComponente('Digite pelo menos 2 caracteres.');return null;}
  mensagemBuscaComponente('Buscando componentes…');
- const c=canalId,item=selecionado,seq=++buscaComponenteSeq;
+ return {termo,c:canalId,item:selecionado,consulta:atual,seq:buscaComponenteSeq};
+}
+function buscaComponenteVigente(b){
+ return podeBuscarComponente()&&b.c===canalId&&b.item===selecionado&&b.consulta===atual&&b.seq===buscaComponenteSeq&&b.termo===el('buscaComponente').value.trim();
+}
+async function buscarComponentes(b){
+ if(!b||!buscaComponenteVigente(b))return;
  try{
-  const j=await executar({acao:'buscar_componente',busca:termo});
-  if(c!==canalId||item!==selecionado||!atual||seq!==buscaComponenteSeq)return;
+  const j=await executar({acao:'buscar_componente',busca:b.termo},b.c);
+  if(!buscaComponenteVigente(b))return;
   if(j.componentes.length){mostrarComponentes(j.componentes,true);const total=j.total??j.componentes.length;el('estadoBuscaComponente').textContent=total>j.componentes.length?'Exibindo '+j.componentes.length+' de '+total+' componentes. Refine com mais palavras-chave.':total+' componente(s) encontrado(s).';}
   else mensagemBuscaComponente('Nenhum componente encontrado. Tente outras palavras ou o SKU.');
- }catch(e){if(c===canalId&&item===selecionado&&atual&&seq===buscaComponenteSeq)mensagemBuscaComponente(e.message);}
+ }catch(e){if(buscaComponenteVigente(b))mensagemBuscaComponente(e.message);}
+}
+el('buscaComponente').oninput=()=>{
+ const b=prepararBuscaComponente();
+ if(!b)return;
+ buscaComponenteTimer=setTimeout(()=>{buscaComponenteTimer=null;return buscarComponentes(b);},250);
 };
+el('buscarComponente').onclick=()=>buscarComponentes(prepararBuscaComponente());
 el('buscaComponente').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();el('buscarComponente').click();}};
 function mostrarAlertaOcorrencia(e){const aviso=el('alertaOcorrencia');aviso.textContent=e.message;aviso.hidden=false;aviso.scrollIntoView?.({block:'nearest'});}
 function limparAlertaOcorrencia(){el('alertaOcorrencia').hidden=true;el('alertaOcorrencia').textContent='';}
@@ -138,7 +153,7 @@ async function listarOcorrencias(){
 el('verOcorrencias').onclick=listarOcorrencias;
 
 const msg=s=>{el('resultado').textContent=s;el('resultadoDetalhe').textContent=s;};
-function fecharDetalhe(){if(!ocupado){el('detalhe').close();atual=null;selecionado=null;trava();}}
+function fecharDetalhe(){if(!ocupado){cancelarBuscaComponente();el('detalhe').close();atual=null;selecionado=null;trava();}}
 el('fecharDetalhe').onclick=fecharDetalhe;
 el('detalhe').addEventListener('cancel',e=>{e.preventDefault();fecharDetalhe();});
 const nome=()=>canalId===1?'NOX 30 · ML1':'NOX 37 · ML2';
@@ -189,7 +204,7 @@ function renderizarConsulta(j,rascunhos=new Map()){
 
 }
 async function consultar(id){
- if(ocupado)return;if(selecionado!==id){limparAlertaOcorrencia();el('motivoAlteracao').value='';el('observacaoAlteracao').value='';el('ocorrenciaId').value='';el('buscaComponente').value='';componenteOpcoes=new Map();buscaComponenteSeq++;el('opcoesComponente').replaceChildren();escolherComponente('');el('motivoAlteracao').onchange();}ocupado=true;el('canal').disabled=true;selecionado=id;atual=null;trava();el('resultadosVariacoes').replaceChildren();el('atualizar').disabled=true;el('fecharDetalhe').disabled=true;el('alterar').textContent='Alterar situação';el('tituloItem').textContent=nome()+' · '+id;el('dados').replaceChildren();el('listaVariacoes').replaceChildren();el('variacoesEstoque').hidden=true;el('estoqueSimples').hidden=false;el('restricao').textContent='';el('restricoesExtras').textContent='';el('vinculo').textContent='';el('estoque').value='';el('prazo').value='';if(!el('detalhe').open)el('detalhe').showModal();msg('Consultando diretamente no Mercado Livre…');
+ if(ocupado)return;cancelarBuscaComponente();if(selecionado!==id){limparAlertaOcorrencia();el('motivoAlteracao').value='';el('observacaoAlteracao').value='';el('ocorrenciaId').value='';el('buscaComponente').value='';componenteOpcoes=new Map();el('opcoesComponente').replaceChildren();escolherComponente('');el('motivoAlteracao').onchange();}ocupado=true;el('canal').disabled=true;selecionado=id;atual=null;trava();el('resultadosVariacoes').replaceChildren();el('atualizar').disabled=true;el('fecharDetalhe').disabled=true;el('alterar').textContent='Alterar situação';el('tituloItem').textContent=nome()+' · '+id;el('dados').replaceChildren();el('listaVariacoes').replaceChildren();el('variacoesEstoque').hidden=true;el('estoqueSimples').hidden=false;el('restricao').textContent='';el('restricoesExtras').textContent='';el('vinculo').textContent='';el('estoque').value='';el('prazo').value='';if(!el('detalhe').open)el('detalhe').showModal();msg('Consultando diretamente no Mercado Livre…');
  try{
  const j=await executar({acao:'consultar',item_id:id});if(j.canal_id!==canalId)throw Error('Resposta de outra conta');renderizarConsulta(j); msg('Consulta concluída.');}catch(e){msg(e.message);}finally{ocupado=false;el('canal').disabled=false;el('atualizar').disabled=false;el('fecharDetalhe').disabled=false;atualizarBotaoVariacoes();}
 }
@@ -259,7 +274,7 @@ async function alterar(tipo,variacaoId,quantidade){
  limparAlertaOcorrencia();try{const j=await executar({...b,item_id:i.id,ultima_alteracao:i.ultima_alteracao,confirmacao:'CONFIRMAR',justificativa:justificativaDados});msg((j.resultado==='confirmado'?'Alteração confirmada.':'Prazo verificado inicialmente; confira novamente após processamento.')+' Registro de auditoria '+j.registro+'.');}
  catch(e){if(e.resposta?.ocorrencia){el('ocorrenciaId').value=e.resposta.ocorrencia;mostrarAlertaOcorrencia(e);listarOcorrencias();}msg(e.message+' Não repita sem consultar.');}finally{ocupado=false;el('canal').disabled=false;el('atualizar').disabled=false;el('fecharDetalhe').disabled=false;el('restricao').textContent='Consulte novamente antes de outra alteração.';}
 }
-el('canal').value=String(canalId);el('canal').onchange=()=>{if(ocupado)return;canalId=Number(el('canal').value);pagina=0;atual=null;selecionado=null;trava();if(el('detalhe').open)el('detalhe').close();el('itens').replaceChildren();msg('');permissao();carregar();listarOcorrencias();};
+el('canal').value=String(canalId);el('canal').onchange=()=>{if(ocupado)return;cancelarBuscaComponente();canalId=Number(el('canal').value);pagina=0;atual=null;selecionado=null;trava();if(el('detalhe').open)el('detalhe').close();el('itens').replaceChildren();msg('');permissao();carregar();listarOcorrencias();};
 el('buscar').onclick=()=>{pagina=0;carregar()};el('busca').onkeydown=e=>{if(e.key==='Enter')el('buscar').click()};el('anterior').onclick=()=>{if(pagina>0){pagina--;carregar()}};el('proxima').onclick=()=>{pagina++;carregar()};el('alterar').onclick=()=>alterar('status');el('alterarEstoque').onclick=()=>alterar('estoque');el('alterarPrazo').onclick=()=>alterar('prazo');el('atualizar').onclick=()=>consultar(selecionado);
 if(qs.has('ocorrencia')){document.body.dataset.moduloAlt='estoque';}
 (async()=>{ctx=await iniciarTela();if(!ctx)return;if(!ctx.pode('marketplaces','alterar')){somenteOcorrencias=true;el('listaAnuncios').hidden=true;el('permissao').hidden=true;await listarOcorrencias();return;}await listarOcorrencias();await permissao();const inicial=qs.get('item');if(inicial&&/^MLB\d{6,15}$/.test(inicial))el('busca').value=inicial;await carregar();if(inicial&&/^MLB\d{6,15}$/.test(inicial))await consultar(inicial);ouvirMudancas(['ml_itens'],()=>carregar());})();
