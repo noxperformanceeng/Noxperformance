@@ -6,7 +6,7 @@
 <title>Extratos e conciliação · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612270235">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612271937">
 <style>
   .map-grade { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 10px; margin: 10px 0; }
   .map-grade label { font-size: 11px; }
@@ -18,11 +18,11 @@
 <body data-modulo="conciliacao" data-titulo="Extratos e conciliação" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612270235"></script>
-<script src="../../assets/js/ui.js?v=202612270235"></script>
-<script src="../../assets/js/auth.js?v=202612270235"></script>
-<script src="../../assets/js/layout.js?v=202612270235"></script>
-<script src="../../assets/js/cadastro.js?v=202612270235"></script>
+<script src="../../assets/js/supabase.js?v=202612271937"></script>
+<script src="../../assets/js/ui.js?v=202612271937"></script>
+<script src="../../assets/js/auth.js?v=202612271937"></script>
+<script src="../../assets/js/layout.js?v=202612271937"></script>
+<script src="../../assets/js/cadastro.js?v=202612271937"></script>
 <script>
 /* =====================================================================
    Extratos e conciliação (Mercado Pago e bancos)
@@ -244,6 +244,41 @@ async function abrirImportacao() {
     aviso(`${tot.novas} linha(s) nova(s) importada(s)` + (tot.repetidas ? ` · ${tot.repetidas} já existiam (ignoradas)` : ''));
     m.remove(); cfg.recarregar();
   };
+}
+
+/* Compras do cartão BTG (SQL 269): chegam pela planilha e se ligam sozinhas às contas a pagar do cartão. Nada é lançado aqui. */
+async function comprasCartao() {
+  const [cp, ft, cb] = await Promise.all([db.from('cartao_lancamentos').select('*').neq('situacao', 'ignorada').gte('data', new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10)).order('data', { ascending: false }).order('id', { ascending: false }).limit(300),
+    db.rpc('cartao_faturas_pendentes'), db.from('contas_bancarias').select('id, empresa_id, descricao').eq('tipo', 'cartao')]);
+  const erro = cp.error || ft.error || cb.error; if (erro) return aviso('Não carregou: ' + erro.message, true);
+  const cartao = id => (cb.data || []).find(c => c.id === id) || {}, daEmp = e => !CTX.empresa || e === CTX.empresa;
+  const ls = (cp.data || []).filter(x => daEmp(cartao(x.conta_bancaria_id).empresa_id)), fs = (ft.data || []).filter(x => daEmp(x.empresa_id));
+  const podeConferir = CTX.pode('conciliacao', 'alterar') && CTX.pode('pagar', 'criar');
+  const pend = ls.filter(x => x.situacao === 'pendente'), ok = ls.filter(x => x.situacao !== 'pendente'), dir = 'style="text-align:right;white-space:nowrap"';
+  const compra = x => `<td>${dataCurta(x.data)}<br><small class="sub">${esc(cartao(x.conta_bancaria_id).descricao || '')}${x.final_cartao ? ' · final ' + esc(x.final_cartao) : ''}</small></td><td><b>${esc(x.estabelecimento || '')}</b></td>`;
+  const valor = x => `<td ${dir}>${x.valor == null ? '—' : reais(x.valor)}${x.moeda && x.moeda !== 'BRL' ? `<br><small class="sub">${esc(x.moeda)} ${Number(x.valor_moeda || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</small>` : ''}</td>`;
+  const tab = (cab, l) => `<table class="lista-mini" style="width:100%"><thead><tr>${cab}</tr></thead><tbody>${l}</tbody></table>`;
+  const m = abrirModal(`<h2>Compras do cartão BTG</h2>
+    <p class="sub" style="margin:0 0 8px">Cada compra se liga sozinha à conta a pagar lançada no cartão. Quando a fatura é debitada e o total bate, o sistema baixa todas de uma vez.</p>
+    <div style="max-height:60vh;overflow:auto">
+      ${fs.length ? `<div class="secao">Fatura debitada que não fechou (${fs.length})</div>` + tab(`<th>Debitada em</th><th>Vencimento no sistema</th><th ${dir}>No banco</th><th ${dir}>Lançado no cartão</th><th ${dir}>Diferença</th>`,
+        fs.map(x => `<tr><td>${dataCurta(x.data)}<br><small class="sub">${esc(x.conta)}</small></td><td>${x.vencimento ? dataCurta(x.vencimento) : 'nenhuma conta'}</td><td ${dir}>${reais(x.valor)}</td><td ${dir}>${reais(x.soma)}</td><td ${dir}>${reais(x.valor - x.soma)}</td></tr>`).join('')) : ''}
+      <div class="secao" style="margin-top:14px">Para conferir (${pend.length})</div>
+      ${pend.length ? tab(`<th>Compra</th><th>Loja</th><th>O que o sistema viu</th><th ${dir}>Valor</th><th></th>`, pend.map(x => `<tr>${compra(x)}<td>${esc(x.explicacao || 'Ainda não conferida')}</td>${valor(x)}
+        <td>${podeConferir ? `<button type="button" class="btn fino" data-ok="${x.id}">Já conferi…</button>` : ''}</td></tr>`).join('')) + '<p class="sub" style="margin:6px 0 0">Compra sem conta: lance no Contas a pagar escolhendo o cartão BTG na conta prevista. O sistema liga sozinho.</p>' : '<p class="sub">Nada para conferir.</p>'}
+      <div class="secao" style="margin-top:14px">Conferidas nos últimos 90 dias (${ok.length})</div>
+      ${ok.length ? tab(`<th>Compra</th><th>Loja</th><th>Conta a pagar</th><th ${dir}>Valor</th>`, ok.map(x => `<tr>${compra(x)}<td>${x.situacao === 'ligada' ? `<a href="contas-pagar.html?abrir=${x.titulo_ids[0]}">abrir a conta</a>${x.titulo_ids.length > 1 ? ` <small class="sub">${x.titulo_ids.length} parcelas</small>` : ''}`
+        : `Conferida à mão: ${esc(x.observacoes || '')} ${podeConferir ? `<button type="button" class="btn discreto fino" data-volta="${x.id}">Reabrir</button>` : ''}`}</td>${valor(x)}</tr>`).join('')) : '<p class="sub">Nenhuma ainda.</p>'}
+    </div>
+    <div class="acoes" style="margin-top:12px"><button class="btn" id="ccFechar">Fechar</button></div>`);
+  Object.assign(m.querySelector('.modal').style, { width: 'min(980px, 96vw)', maxWidth: '96vw' });
+  m.querySelector('#ccFechar').onclick = () => m.remove();
+  const gravar = async (id, obs, volta) => { const { error } = await db.rpc('cartao_resolver', { p_id: id, p_obs: obs, p_reabrir: volta }); if (error) return aviso(error.message, true); m.remove(); comprasCartao(); };
+  m.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => {
+    const td = b.parentElement; td.innerHTML = '<input type="text" maxlength="300" placeholder="O que foi conferido?" style="width:170px"> <button type="button" class="btn fino primario">Salvar</button>';
+    const inp = td.querySelector('input'); inp.focus(); td.querySelector('button').onclick = () => inp.value.trim().length < 3 ? aviso('Escreva o que foi conferido', true) : gravar(Number(b.dataset.ok), inp.value.trim(), false);
+  });
+  m.querySelectorAll('[data-volta]').forEach(b => b.onclick = () => gravar(Number(b.dataset.volta), null, true));
 }
 
 /* Baixas pelo extrato (SQL 266 e 267): o sistema baixa sozinho o que é certo; aqui ficam o que confirmar, o que analisar e o que ele já baixou. */
@@ -573,11 +608,13 @@ const cfg = {
 montarCadastro(cfg).then(() => {
   const novo = document.getElementById('cNovo'); if (!novo) return;
   const caixa = document.createElement('div'); caixa.style.cssText = 'display:flex;gap:6px';
-  caixa.innerHTML = '<button class="btn fino" id="btnSug">Baixas sugeridas</button><button class="btn fino" id="btnAuto">Conciliar automático</button><button class="btn primario" id="btnImportar">Importar extrato</button>';
+  caixa.innerHTML = '<button class="btn fino" id="btnSug">Baixas sugeridas</button><button class="btn fino" id="btnCartao">Cartão BTG</button><button class="btn fino" id="btnAuto">Conciliar automático</button><button class="btn primario" id="btnImportar">Importar extrato</button>';
   novo.replaceWith(caixa);
   document.getElementById('btnImportar').onclick = abrirImportacao;
   document.getElementById('btnAuto').onclick = conciliarAuto;
   document.getElementById('btnSug').onclick = baixasSugeridas;
+  document.getElementById('btnCartao').onclick = comprasCartao;
+  if (new URLSearchParams(location.search).has('cartao')) comprasCartao();
   if (new URLSearchParams(location.search).has('avisos_extrato')) baixasSugeridas();
 });
 </script>
