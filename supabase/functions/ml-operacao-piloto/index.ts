@@ -1,7 +1,7 @@
 // Operações manuais NOX 30 e 37: sem agentes, sem jobs e sem refresh de token.
 import { createClient } from 'npm:@supabase/supabase-js@2.89.0';
 import { chaveServidor, chavePublica } from '../_shared/chaves.ts';
-import { modeloConta, planoVariacao, pedidoVariacao, assinaturaEstoqueVariacoes, conferirVariacao, diagnosticarComponente, apuracaoAindaValida } from './estoque-variacao.mjs';
+import { modeloConta, planoVariacao, pedidoVariacao, assinaturaEstoqueVariacoes, conferirVariacao, diagnosticarComponente, apuracaoAindaValida, filtroBuscaComponente, priorizarCodigoComponente } from './estoque-variacao.mjs';
 
 const CONTAS: Record<number,{seller:string,nome:string}> = {1:{seller:'94932308',nome:'NOX 30'},2:{seller:'392799893',nome:'NOX 37'}};
 const ORIGEM = 'https://erp.noxperfeng.com.br';
@@ -148,12 +148,15 @@ Deno.serve(async (req: Request) => {
     }
     if(almox||ep||pode!==true)return resp({erro:'Acesso comercial necessário'},403);
     if(b.acao==='buscar_componente'){
-      const termo=texto(b.busca,2,80);
-      if(!termo)return resp({erro:'Informe o código ou parte do nome'},400);
-      const limpo=termo.replace(/[^\p{L}\p{N} .\-]/gu,' ');
-      const {data,error}=await db.from('produtos').select('id,codigo,descricao,unidade').eq('controla_estoque',true).or('codigo.ilike.%'+limpo+'%,descricao.ilike.%'+limpo+'%').limit(30);
-      if(error)return resp({erro:'Busca indisponível'},503);
-      return resp({componentes:data});
+      const busca=filtroBuscaComponente(b.busca);
+      if(!busca)return resp({erro:'Informe um código ou palavras-chave (2 a 80 caracteres, até 12 termos).'},400);
+      const baseBusca=()=>db.from('produtos').select('id,codigo,descricao,unidade',{count:'exact'}).eq('controla_estoque',true);
+      const [{data,error,count},{data:exatos,error:erroExato}]=await Promise.all([
+        baseBusca().or(busca.filtro).order('codigo',{ascending:true}).order('id',{ascending:true}).limit(30),
+        busca.exato?baseBusca().ilike('codigo',busca.exato).order('id',{ascending:true}).limit(30):Promise.resolve({data:[],error:null})
+      ]);
+      if(error||erroExato)return resp({erro:'Busca indisponível'},503);
+      return resp({componentes:priorizarCodigoComponente(exatos,data),total:count??data?.length??0});
     }
 
     const {data:conta,error:ec}=await db.from('ml_contas').select('ml_user_id,situacao,escopos,access_token,expira_em').eq('canal_id',CANAL).maybeSingle();
