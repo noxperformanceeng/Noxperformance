@@ -56,7 +56,7 @@ test('justificativa obrigatória bloqueia envio e confirmação',async()=>{
 test('justificativa acompanha cada variação',async()=>{
  const h=harness();await vm.runInContext('salvarVariacoes()',h.ctx);for(const c of h.calls.filter(c=>c.acao!=='consultar'))assert.equal(c.justificativa.observacao,'Conferência de disponibilidade');
 });
-test('falta de componente exige ID e contagem',async()=>{
+test('falta de componente exige ID',async()=>{
  const h=harness();vm.runInContext("el('motivoAlteracao').value='falta_componente';el('componente').value='';",h.ctx);await vm.runInContext('salvarVariacoes()',h.ctx);assert.equal(h.calls.length,0);assert.match(h.msgs.at(-1),/componente/);
 });
 
@@ -70,10 +70,10 @@ test('motivos são botões visíveis, clicáveis sem menu nativo em ambas as con
  assert.equal(vm.runInContext("el('dadosComponente').hidden",h.ctx),true);assert.equal(vm.runInContext("el('opcoesMotivo').children[0].attributes['aria-pressed']",h.ctx),'false');
  }
 });
-test('componente selecionado por botão, aceita contagem zero e descarta seleção obsoleta',()=>{
+test('componente selecionado por botão, sem contagem comercial e descarta seleção obsoleta',()=>{
  const h=harness();
- const r=vm.runInContext(`escolherMotivo('falta_componente');mostrarComponentes([{id:42,codigo:'MANG',descricao:'Mangote'}],true);el('opcoesComponente').children[0].onclick();el('contagemFisica').valueAsNumber=0;justificativa()`,h.ctx);
- assert.equal(r.componente_id,42);assert.equal(r.contagem,0);
+ const r=vm.runInContext(`escolherMotivo('falta_componente');mostrarComponentes([{id:42,codigo:'MANG',descricao:'Mangote'}],true);el('opcoesComponente').children[0].onclick();justificativa()`,h.ctx);
+ assert.equal(r.componente_id,42);assert.equal('contagem' in r,false);assert.doesNotMatch(html,/id="contagemFisica"/);
  vm.runInContext("mostrarComponentes([],true)",h.ctx);assert.equal(vm.runInContext("el('componente').value",h.ctx),'');
 });
 
@@ -84,16 +84,21 @@ test('selecionar componente recolhe busca e resultados nas duas contas; trocar r
   el('opcoesComponente').children[0].onclick();
   ({id:el('componente').value,lista:el('opcoesComponente').hidden,busca:el('linhaBuscaComponente').hidden,resumo:el('componenteEscolhido').hidden,nome:el('nomeComponenteEscolhido').textContent})`,h.ctx);
   assert.equal(r.id,'42');assert.equal(r.lista,true);assert.equal(r.busca,true);assert.equal(r.resumo,false);assert.match(r.nome,/M1 · Mangote 1/);
-  const t=vm.runInContext(`el('contagemFisica').value='5';el('ocorrenciaId').value='123';el('observacaoAlteracao').value='Falta mangote';el('trocarComponente').onclick();
-  ({id:el('componente').value,lista:el('opcoesComponente').hidden,busca:el('linhaBuscaComponente').hidden,resumo:el('componenteEscolhido').hidden,contagem:el('contagemFisica').value,oc:el('ocorrenciaId').value,obs:el('observacaoAlteracao').value,focus:el('buscaComponente').focused})`,h.ctx);
-  assert.equal(t.id,'');assert.equal(t.lista,false);assert.equal(t.busca,false);assert.equal(t.resumo,true);assert.equal(t.contagem,'');assert.equal(t.oc,'');assert.equal(t.obs,'Falta mangote');assert.equal(t.focus,true);
+  const t=vm.runInContext(`el('ocorrenciaId').value='123';el('observacaoAlteracao').value='Falta mangote';el('trocarComponente').onclick();
+  ({id:el('componente').value,lista:el('opcoesComponente').hidden,busca:el('linhaBuscaComponente').hidden,resumo:el('componenteEscolhido').hidden,oc:el('ocorrenciaId').value,obs:el('observacaoAlteracao').value,focus:el('buscaComponente').focused})`,h.ctx);
+  assert.equal(t.id,'');assert.equal(t.lista,false);assert.equal(t.busca,false);assert.equal(t.resumo,true);assert.equal(t.oc,'');assert.equal(t.obs,'Falta mangote');assert.equal(t.focus,true);
   vm.runInContext("el('opcoesComponente').children[1].onclick()",h.ctx);
   assert.equal(vm.runInContext("el('componente').value",h.ctx),'43');assert.equal(vm.runInContext("el('opcoesComponente').hidden",h.ctx),true);
  }
 });
-test('reconsulta preserva seleção e contagem se componente permanece disponível',()=>{
+test('reconsulta preserva seleção e ocorrência se componente permanece disponível',()=>{
  const h=harness();
- const r=vm.runInContext(`mostrarComponentes([{id:42,codigo:'M1',descricao:'Mangote'}],true);escolherComponente(42);el('contagemFisica').value='0';el('ocorrenciaId').value='123';mostrarComponentes([{id:42,codigo:'M1',descricao:'Mangote'}],true);
- ({id:el('componente').value,contagem:el('contagemFisica').value,oc:el('ocorrenciaId').value,lista:el('opcoesComponente').hidden})`,h.ctx);
- assert.equal(r.id,'42');assert.equal(r.contagem,'0');assert.equal(r.oc,'123');assert.equal(r.lista,true);
+ const r=vm.runInContext(`mostrarComponentes([{id:42,codigo:'M1',descricao:'Mangote'}],true);escolherComponente(42);el('ocorrenciaId').value='123';mostrarComponentes([{id:42,codigo:'M1',descricao:'Mangote'}],true);
+ ({id:el('componente').value,oc:el('ocorrenciaId').value,lista:el('opcoesComponente').hidden})`,h.ctx);
+ assert.equal(r.id,'42');assert.equal(r.oc,'123');assert.equal(r.lista,true);
+});
+
+test('ocorrência exibe alerta de bloqueio ao operador',()=>{
+ const h=harness();const r=vm.runInContext(`mostrarAlertaOcorrencia({message:'Componente consta em estoque: 5. Alteração bloqueada.'});({hidden:el('alertaOcorrencia').hidden,texto:el('alertaOcorrencia').textContent})`,h.ctx);
+ assert.equal(r.hidden,false);assert.match(r.texto,/5.*bloqueada/);
 });
