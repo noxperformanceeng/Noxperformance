@@ -119,3 +119,28 @@ test('formulário inicial não exibe código da ocorrência nem antecipação da
   assert.equal('ocorrencia_id' in invalido,false);
  }
 });
+
+test('cada pesquisa substitui resultados anteriores; busca vazia restaura componentes vinculados',async()=>{
+ for(const canal of [1,2]){
+ const h=harness();
+ await vm.runInContext(`canalId=${canal};atual.contexto={componentes:[{id:3,codigo:'KIT',descricao:'Componente vinculado'}]};executar=async b=>({componentes:b.busca==='defletor'?[{id:1,codigo:'P',descricao:'Defletor Polo'},{id:2,codigo:'A',descricao:'Defletor Astra'}]:b.busca==='defletor astra'?[{id:2,codigo:'A',descricao:'Defletor Astra'}]:[],total:b.busca==='defletor'?2:b.busca==='defletor astra'?1:0});
+ el('buscaComponente').value='defletor';el('buscarComponente').onclick()`,h.ctx);
+ assert.equal(vm.runInContext("componenteOpcoes.size",h.ctx),2);
+ await vm.runInContext("el('buscaComponente').value='defletor astra';el('buscaComponente').oninput();el('buscarComponente').onclick()",h.ctx);
+ assert.equal(vm.runInContext("componenteOpcoes.size",h.ctx),1);
+ assert.equal(vm.runInContext("componenteOpcoes.has('1')",h.ctx),false);
+ await vm.runInContext("el('buscaComponente').value='inexistente';el('buscarComponente').onclick()",h.ctx);
+ assert.equal(vm.runInContext("componenteOpcoes.size",h.ctx),0);
+ assert.match(vm.runInContext("el('opcoesComponente').children[0].textContent",h.ctx),/Nenhum componente/);
+ await vm.runInContext("el('buscaComponente').value='';el('buscarComponente').onclick()",h.ctx);
+ assert.equal(vm.runInContext("componenteOpcoes.has('3')",h.ctx),true);
+ }
+});
+test('resposta antiga não repõe lista depois de digitar mais palavras',async()=>{
+ const h=harness();
+ const pending=vm.runInContext("executar=()=>new Promise(resolve=>{globalThis.resolverBusca=resolve});el('buscaComponente').value='defletor';el('buscarComponente').onclick()",h.ctx);
+ vm.runInContext("el('buscaComponente').value='defletor astra';el('buscaComponente').oninput();resolverBusca({componentes:[{id:1,codigo:'P',descricao:'Defletor Polo'}],total:1})",h.ctx);
+ await pending;
+ assert.equal(vm.runInContext("componenteOpcoes.size",h.ctx),0);
+ assert.match(vm.runInContext("el('opcoesComponente').children[0].textContent",h.ctx),/Buscar/);
+});
