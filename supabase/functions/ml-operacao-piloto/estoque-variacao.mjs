@@ -101,3 +101,16 @@ export function filtroBuscaComponente(busca){
 export function priorizarCodigoComponente(exatos,resultados){
  return [...new Map([...(exatos||[]),...(resultados||[])].map(p=>[String(p.id),p])).values()].slice(0,30);
 }
+
+// Auditoria de tentativas bloqueadas: nunca registra saldo inventado nem declara envio.
+export async function registrarBloqueioOperacao(db,ctx,codigo,mensagem){
+ const {usuario_id,usuario_nome,item_id,canal_id,antes,campo,pedido,justificativa,ocorrencia}=ctx;
+ const dados={canal_id,campo,pedido,justificativa,ocorrencia,resultado:'bloqueado',codigo,motivo:mensagem,enviado:false};
+ let registro=null;
+ try{
+  const {data,error}=await db.from('auditoria').insert({usuario_id,usuario_nome,tela:'marketplaces',tabela:'ml_itens',acao:'alterou',registro:item_id,antes:{...antes,canal_id},depois:dados,campos:[campo]}).select('id').single();
+  if(!error&&data?.id)registro=data.id;
+ }catch{/* Falha de auditoria também impede qualquer envio. */}
+ if(!registro)console.error('ml_operacao_bloqueada_sem_auditoria',{canal_id,item_id,campo,codigo});
+ return {erro:mensagem+(registro?'':' Não foi possível gravar a auditoria; comunique o responsável.'),resultado:'bloqueado',codigo,enviado:false,registro,ocorrencia};
+}

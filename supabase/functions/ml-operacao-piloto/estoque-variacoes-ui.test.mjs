@@ -182,3 +182,24 @@ test('consulta trocada invalida busca programada mesmo na mesma conta e anúncio
  vm.runInContext("escolherMotivo('falta_componente');el('buscaComponente').value='astra';el('buscaComponente').oninput();atual=structuredClone(atual)",h.ctx);
  await h.rodarTimers();assert.equal(h.calls.length,0);
 });
+
+test('bloqueio técnico e recusa têm mensagens claras, com número da auditoria',()=>{
+ const h=harness();
+ const r=vm.runInContext(`retornoOperacaoErro({message:'Saldo indisponível.',resposta:{resultado:'bloqueado',enviado:false,registro:987}})`,h.ctx);
+ assert.equal(r.tipo,'erro');assert.match(r.texto,/Alteração não enviada.*Auditoria #987/);
+ const desconhecido=vm.runInContext("retornoOperacaoErro({message:'Falha de conexão'})",h.ctx);
+ assert.equal(desconhecido.tipo,'aviso');assert.match(desconhecido.texto,/Resultado não confirmado/);
+ const recusado=vm.runInContext("retornoOperacaoErro({message:'HTTP 400',resposta:{resultado:'recusado',enviado:true}})",h.ctx);
+ assert.equal(recusado.tipo,'erro');assert.match(recusado.texto,/recusada pelo Mercado Livre/);
+ assert.match(html,/resultado\{position:sticky/);
+});
+test('alteração de prazo bloqueada apresenta resultado explícito nas duas contas',async()=>{
+ for(const canal of [1,2]){
+  const h=harness();
+  await vm.runInContext(`canalId=${canal};atual.pode_prazo=true;atual.item.prazo_dias=22;el('prazo').valueAsNumber=30;
+  executar=async b=>{calls.push(b);throw Object.assign(Error('Falha técnica consultando reservas'),{resposta:{resultado:'bloqueado',enviado:false,registro:123456}})};
+  alterar('prazo')`,h.ctx);
+  assert.equal(h.calls.length,1);assert.equal(h.calls[0].dias,30);assert.match(h.msgs.at(-1),/Alteração não enviada.*Auditoria #123456/);
+  assert.equal(vm.runInContext("el('alterarPrazo').disabled",h.ctx),true);
+ }
+});
