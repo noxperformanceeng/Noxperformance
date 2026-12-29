@@ -6,7 +6,7 @@
 <title>Contas a pagar · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612290401">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612290224">
 <style>
   .aviso-box { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 6px 0; }
   .modal-fundo:is(#mPrazo, #mNfp, #mFila) > .modal { max-width: 1040px; max-height: calc(100vh - 32px); overflow: auto; }   /* listas largas */
@@ -111,13 +111,13 @@
 <body data-modulo="pagar" data-titulo="Contas a pagar" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612290401"></script>
-<script src="../../assets/js/ui.js?v=202612290401"></script>
-<script src="../../assets/js/auth.js?v=202612290401"></script>
-<script src="../../assets/js/layout.js?v=202612290401"></script>
-<script src="../../assets/js/cadastro.js?v=202612290401"></script>
-<script src="../../assets/js/comprovante.js?v=202612290401"></script>
-<script src="../../assets/js/nf-vinculo.js?v=202612290401"></script>
+<script src="../../assets/js/supabase.js?v=202612290224"></script>
+<script src="../../assets/js/ui.js?v=202612290224"></script>
+<script src="../../assets/js/auth.js?v=202612290224"></script>
+<script src="../../assets/js/layout.js?v=202612290224"></script>
+<script src="../../assets/js/cadastro.js?v=202612290224"></script>
+<script src="../../assets/js/comprovante.js?v=202612290224"></script>
+<script src="../../assets/js/nf-vinculo.js?v=202612290224"></script>
 <script>
 /* =====================================================================
    Contas a pagar
@@ -835,6 +835,49 @@ function abrirPrazos() {
     aviso('Prazo aceito e registrado no pedido'); cfg.recarregar();
   });
 }
+/* ---------- Boletos do e-mail que o sistema não anexou sozinho · SQL 275 ---------- */
+let BOLETOS = [], abrirBoletosAoCarregar = new URLSearchParams(location.search).has('boletos');
+function desenharBoletos() {
+  let box = document.getElementById('filaBoletos');
+  if (!BOLETOS.length) { box?.remove(); document.getElementById('mBoletos')?.remove(); return; }
+  if (!box) { box = document.createElement('div'); box.id = 'filaBoletos'; box.className = 'cp-aviso'; porAviso(box); }
+  box.innerHTML = `<span>${plural(BOLETOS.length, 'boleto do e-mail precisa', 'boletos do e-mail precisam')} de conferência.</span> <button type="button" class="cp-link" id="btnBoletos">Conferir</button>`;
+  box.querySelector('#btnBoletos').onclick = abrirBoletos;
+  if (document.getElementById('mBoletos')) abrirBoletos();
+}
+function abrirBoletos() {
+  const pode = window.__ctxNox?.pode('pagar', 'alterar');
+  const linha = x => { const d = x.detalhe || ''; return `<div style="padding:12px 0;border-top:1px solid var(--linha, #e5e7eb)">
+    <div style="display:flex;justify-content:space-between;gap:12px"><b>${esc(x.fornecedor?.nome_fantasia || x.fornecedor?.nome || 'Fornecedor não reconhecido')}</b><b style="white-space:nowrap">${reais(x.valor)}</b></div>
+    <small class="sub2" style="overflow-wrap:anywhere">Vence ${dataCurta(x.vencimento)} · e-mail de ${esc(x.remetente || '')} em ${dataHoraBR(x.recebido_em)}</small>
+    <p style="margin:6px 0 8px">${esc(d.charAt(0).toUpperCase() + d.slice(1))}.${x.titulos.map(t => ` <a href="${RAIZ}pages/financeiro/contas-pagar.html?abrir=${t}" style="color:var(--destaque)">Ver conta #${t}</a>`).join('')}</p>
+    <div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="btn fino" data-bol="ver:${x.id}">Ver boleto</button>
+      ${pode ? `${x.liberavel ? `<button type="button" class="btn fino primario" data-bol="aceitar:${x.id}">Está certo, anexar</button>` : ''}<button type="button" class="btn fino" data-bol="dispensar:${x.id}">Dispensar</button>` : ''}</div></div>`; };
+  const html = `<h2>Boletos do e-mail para conferir</h2>
+    <p class="sub" style="margin:0 0 8px">Estes não bateram sozinhos com uma conta, e nada foi alterado. Se você corrigir ou lançar a conta, o sistema tenta de novo na próxima leitura. "Dispensar" só tira da lista.</p>
+    ${BOLETOS.map(linha).join('')}
+    <div class="acoes"><button class="btn" id="bolX">Fechar</button></div>`;
+  let m = document.getElementById('mBoletos');
+  if (m) m.querySelector('.modal').innerHTML = html; else { m = abrirModal(html); m.id = 'mBoletos'; }
+  m.querySelector('#bolX').onclick = () => m.remove();
+  m.querySelectorAll('[data-bol]').forEach(b => b.onclick = async () => {
+    const [a, id] = b.dataset.bol.split(':'), x = BOLETOS.find(y => String(y.id) === id);
+    if (a === 'ver') { const { data, error } = await db.storage.from('financeiro').createSignedUrl(x.caminho, 300); if (error) return aviso('Não abriu: ' + error.message, true); return window.open(data.signedUrl, '_blank', 'noopener'); }
+    b.disabled = true;
+    if (a === 'dispensar') {
+      const { error } = await db.rpc('boleto_email_decidir', { p_id: x.id, p_acao: 'dispensar' });
+      if (error) { b.disabled = false; return aviso('Não dispensou: ' + error.message, true); }
+      aviso('Boleto dispensado');
+    } else {
+      const { data, error } = await db.functions.invoke('boletos-email', { body: { acao: 'aceitar', id: x.id } });
+      let msg = data?.erro; if (!msg && error?.context) { try { msg = (await error.context.json()).erro; } catch { /* segue */ } }
+      if (error || msg) { b.disabled = false; return aviso(msg || error.message, true); }
+      const ok = ['anexado', 'ja_tinha'].includes(data?.resultado);
+      aviso(data?.aviso || (ok ? 'Boleto anexado na conta' : 'Ainda não deu para anexar: veja o motivo na lista'), !ok);
+    }
+    cfg.recarregar();
+  });
+}
 function desenharFila() {
   let box = document.getElementById('filaNF');
   const podeLancar = window.__ctxNox?.pode('pagar', 'criar'), ag = FILA.filter(x => x.situacao === 'aguardando'), dev = FILA.filter(x => x.situacao === 'devolvido');
@@ -1085,11 +1128,13 @@ const cfg = {
       carregarApelidos()
     ]);
     APELIDOS = ap;
-    const [fl, pa, nfp, nse, prz] = await Promise.all([ctx.pode('pagar', 'criar') ? db.rpc('cp_fila_nf_recebidas') : { data: [] },
+    const [fl, pa, nfp, nse, prz, bol] = await Promise.all([ctx.pode('pagar', 'criar') ? db.rpc('cp_fila_nf_recebidas') : { data: [] },
       ctx.pode('compras') ? db.from('pedidos_compra').select('id, numero, fornecedor_id').in('situacao', ['aprovado', 'enviado', 'recebido_parcial']) : { data: [] },
       ctx.pode('pagar', 'criar') ? db.rpc('cp_fila_nf_pendentes') : { data: [] },
       ctx.pode('pagar', 'criar') ? db.rpc('nfse_sugestoes') : { data: [] },
-      db.from('pc_prazo_divergencias').select('*, pedido:pedidos_compra(numero, fornecedor:fornecedores(nome, nome_fantasia))').eq('situacao', 'aberta').order('id')]);
+      db.from('pc_prazo_divergencias').select('*, pedido:pedidos_compra(numero, fornecedor:fornecedores(nome, nome_fantasia))').eq('situacao', 'aberta').order('id'),
+      db.from('boletos_email').select('id, valor, vencimento, remetente, recebido_em, caminho, detalhe, liberavel, titulos, fornecedor:fornecedores(nome, nome_fantasia)').in('resultado', ['conferir', 'sem_conta']).is('resolvido_em', null).order('vencimento')]);
+    BOLETOS = bol.data || [];
     FILA = fl.data || []; PC_ABERTOS = pa.data || []; NFP = nfp.data || []; PRAZOS = prz.data || []; NFSE = Object.fromEntries((nse.data || []).map(x => [x.chegada_id, x]));
     const ac = await db.rpc('minhas_acoes'); ACOES = new Set(ac.data || []);
     // Para a busca por OC / PC / NF dos títulos criados no ERP: número do pedido, OC do Tiny e NFs ligadas
@@ -1148,7 +1193,8 @@ const cfg = {
   depoisDesenhar: (v, api) => desenharBarras(api),
   depoisCarregar: () => { desenharFila(); if (abrirFilaAoCarregar && FILA.length) { abrirFilaAoCarregar = false; abrirFila(); }
     desenharNfPendentes(); if (abrirNfpAoCarregar && NFP.length) { abrirNfpAoCarregar = null; abrirNfPendentes(); }
-    desenharPrazos(); if (abrirPrazoAoCarregar && PRAZOS.length) { abrirPrazoAoCarregar = false; abrirPrazos(); } },
+    desenharPrazos(); if (abrirPrazoAoCarregar && PRAZOS.length) { abrirPrazoAoCarregar = false; abrirPrazos(); }
+    desenharBoletos(); if (abrirBoletosAoCarregar && BOLETOS.length) { abrirBoletosAoCarregar = false; abrirBoletos(); } },
   aoAbrir(m, r, ctx) {
     window.__ctxNox = ctx;
     modalAtual = m;

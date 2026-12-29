@@ -1,0 +1,192 @@
+// ERP NOX · boletos-email — boletos em PDF que chegam no e-mail, anexados sozinhos na conta certa (SQL 275).
+//  · acao "script" (administrador, tela Integrações): gera uma chave, guarda só o hash no cofre e devolve o Apps Script.
+//  · chamada do script (cabeçalho x-leitor-chave, 1 vez por dia): diz quais e-mails são novos, lê os PDFs, guarda só os
+//    que têm boleto e pede ao banco para achar a conta (boleto_email_receber). Sem login do Supabase (verify_jwt
+//    desligado): a chave é a autenticação e só serve para isto. Não paga, não cria conta e não muda valor.
+//  · acao "aceitar" (quem altera o contas a pagar): a pessoa confirmou quem recebe; tenta anexar de novo.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import { chavePublica, chaveServidor } from '../_shared/chaves.ts';
+import { lerPdf } from './pdf.ts';
+
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+const resp = (c: unknown, s = 200) => new Response(JSON.stringify(c), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
+const curto = (t: unknown, n = 300) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+const agora = () => new Date().toISOString();
+const LIMITE = 14_000_000, ID = /^[\w-]{6,64}$/;
+const db = createClient(Deno.env.get('SUPABASE_URL')!, chaveServidor(), { auth: { persistSession: false } });
+
+async function sha256(t: string) {
+  const b = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)));
+  return [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+function igual(a: string, b: string) {
+  if (a.length !== b.length) return false;
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+const montarScript = (chave: string) => `// ERP NOX · lê os boletos em PDF do e-mail e manda para o sistema, 1 vez por dia. Só lê: não apaga nem envia e-mail.
+// Esta chave só serve para mandar boletos. Não compartilhe este script.
+const NOX_URL = '${Deno.env.get('SUPABASE_URL')}/functions/v1/boletos-email';
+const NOX_CHAVE = '${chave}';
+const BUSCA = 'has:attachment filename:pdf newer_than:30d -in:sent -in:drafts {boleto boletos cobranca duplicata vencimento fatura parcela "nota fiscal"}';
+
+function instalar() {
+  ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('enviar').timeBased().everyDays(1).atHour(6).create();
+  enviar();
+}
+
+function enviar() {
+  const inicio = Date.now(), ids = []; let pagina = null, falhas = [];
+  do {
+    const r = Gmail.Users.Messages.list('me', { q: BUSCA, maxResults: 100, pageToken: pagina });
+    (r.messages || []).forEach(x => ids.push(x.id)); pagina = r.nextPageToken;
+  } while (pagina && ids.length < 500);
+  const novas = ids.length ? mandar({ mensagens: ids }).novas : [];
+  for (const id of novas.reverse()) {
+    if (Date.now() - inicio > 270000) break;   // o que sobrar vai amanhã
+    try { mandar({ mensagem: lerMensagem(id) }); } catch (e) { falhas.push(e.message); }
+  }
+  mandar({ fim: true, falhas: falhas.length });
+  if (falhas.length) throw new Error(falhas.length + ' e-mail(s) com erro: ' + falhas[0]);
+}
+
+function lerMensagem(id) {
+  const m = Gmail.Users.Messages.get('me', id, { format: 'full' });
+  const cab = n => ((m.payload.headers || []).filter(h => h.name.toLowerCase() === n)[0] || { value: '' }).value;
+  const pdfs = []; let total = 0;
+  (function andar(p) {
+    if (/\\.pdf$/i.test(p.filename || '') && p.body && pdfs.length < 15) {
+      const tam = p.body.size || 0;
+      if (tam < 5000000 && total + tam < 9000000) {
+        total += tam;
+        const d = p.body.data || Gmail.Users.Messages.Attachments.get('me', id, p.body.attachmentId).data;
+        pdfs.push({ nome: p.filename, dados: Utilities.base64Encode(typeof d === 'string' ? Utilities.base64DecodeWebSafe(d) : d) });
+      }
+    }
+    (p.parts || []).forEach(andar);
+  })(m.payload);
+  return { id: id, recebido: Number(m.internalDate), de: (cab('from').match(/[^<\\s]+@[^>\\s]+/) || [''])[0].toLowerCase(), assunto: cab('subject').slice(0, 300), assinatura: cab('authentication-results').slice(0, 2000), pdfs: pdfs };
+}
+
+function mandar(o) {
+  const r = UrlFetchApp.fetch(NOX_URL, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-leitor-chave': NOX_CHAVE }, payload: JSON.stringify(o) });
+  if (r.getResponseCode() !== 200) throw new Error('Sistema recusou (' + r.getResponseCode() + '): ' + r.getContentText().slice(0, 300));
+  return JSON.parse(r.getContentText());
+}
+`;
+// Só leitura do Gmail: o Google mostra exatamente isto na autorização
+const MANIFESTO = JSON.stringify({ timeZone: 'America/Sao_Paulo', exceptionLogging: 'STACKDRIVER', runtimeVersion: 'V8',
+  dependencies: { enabledAdvancedServices: [{ userSymbol: 'Gmail', serviceId: 'gmail', version: 'v1' }] },
+  oauthScopes: ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/script.external_request', 'https://www.googleapis.com/auth/script.scriptapp'] }, null, 2);
+
+const situar = (o: Record<string, unknown>) => db.from('leitor_boletos').update({ ...o, atualizado_em: agora() }).eq('id', 1);
+
+async function gerarScript(por: string) {
+  const chave = 'B.' + [...crypto.getRandomValues(new Uint8Array(24))].map(x => x.toString(16).padStart(2, '0')).join('');
+  const { error } = await db.rpc('leitor_faturas_chave_guardar', { p_conta: 0, p_hash: await sha256(chave) });   // conta 0 = leitor de boletos
+  if (error) throw new Error('Não guardou a chave no cofre: ' + error.message);
+  const { error: e2 } = await situar({ situacao: 'aguardando', chave_gerada_em: agora(), chave_gerada_por: por, ultimo_status: 'Chave nova gerada. Falta instalar o script.' });
+  if (e2) throw new Error(e2.message);
+  return { script: montarScript(chave), manifesto: MANIFESTO };
+}
+
+// Copia o PDF para cada conta que ainda não tem boleto anexado
+async function anexar(id: number, titulos: number[]) {
+  const { data: b } = await db.from('boletos_email').select('linha, valor, vencimento, caminho').eq('id', id).single();
+  const { data: ts } = await db.from('titulos_pagar').select('id, empresa_id, origem_ref').in('id', titulos);
+  const { data: tem } = await db.from('titulos_anexos').select('titulo_id').eq('tipo', 'pagar').eq('categoria', 'boleto').in('titulo_id', titulos);
+  const nome = `BOLETO_${b!.vencimento}_${Number(b!.valor).toFixed(2).replace('.', '-')}.pdf`;
+  for (const t of ts || []) {
+    if (t.origem_ref?.fonte || tem?.some(x => x.titulo_id === t.id)) continue;
+    const caminho = `pagar/${t.empresa_id}/${t.id}/${Date.now()}_${nome}`;
+    const c = await db.storage.from('financeiro').copy(b!.caminho, caminho); if (c.error) throw new Error(c.error.message);
+    const { error } = await db.from('titulos_anexos').insert({ tipo: 'pagar', titulo_id: t.id, categoria: 'boleto', nome, caminho, mime: 'application/pdf' });
+    if (error) { await db.storage.from('financeiro').remove([caminho]); throw new Error(error.message); }
+  }
+}
+const comPdf = (r: any) => ['anexado', 'ja_tinha'].includes(r?.resultado) && r.titulos?.length;
+
+async function lerMensagem(e: any) {
+  const pdfs = Array.isArray(e.pdfs) ? e.pdfs.slice(0, 15) : [];
+  const ruim = /\b(dkim|dmarc)=fail\b/i.test(String(e.assinatura ?? '')) && !/\b(dkim|dmarc)=pass\b/i.test(e.assinatura);
+  let boletos = 0, senha = 0;
+  for (const p of pdfs) {
+    let bytes: Uint8Array; try { bytes = Uint8Array.from(atob(String(p.dados)), c => c.charCodeAt(0)); } catch { continue; }
+    if (new TextDecoder('latin1').decode(bytes.slice(0, 5)) !== '%PDF-') continue;
+    const { achados, erro } = await lerPdf(bytes); if (erro === 'senha') senha++;
+    for (const b of achados) {
+      boletos++;
+      const caminho = `pagar/boletos-email/${b.linha}.pdf`;
+      const { data: ja } = await db.from('boletos_email').select('id').eq('linha', b.linha).maybeSingle();
+      if (!ja) { const up = await db.storage.from('financeiro').upload(caminho, bytes, { contentType: 'application/pdf', upsert: true }); if (up.error) throw new Error(up.error.message); }
+      const problema = ruim ? 'ATENÇÃO, o e-mail não passou na checagem de remetente (pode ser golpe)' : !b.cnpjs.length ? 'o boleto não mostra o CNPJ de quem recebe' : null;
+      const { data: r, error } = await db.rpc('boleto_email_receber', { p_linha: b.linha, p_mensagem: e.id, p_recebido: new Date(e.recebido).toISOString(), p_remetente: curto(e.de, 200), p_arquivo: curto(p.nome, 200),
+        p_caminho: caminho, p_empresa: b.empresa, p_cnpjs: b.cnpjs, p_numeros: b.numeros, p_problema: problema });
+      if (error) throw new Error(error.message);
+      if (comPdf(r)) await anexar(r.id, r.titulos);
+    }
+  }
+  const { error } = await db.from('boletos_email_mensagens').insert({ mensagem_id: e.id, recebido_em: new Date(e.recebido).toISOString(), remetente: curto(e.de, 200), assunto: curto(e.assunto, 300), pdfs: pdfs.length, boletos, com_senha: senha });
+  if (error && error.code !== '23505') throw new Error(error.message);
+}
+
+// Fim do dia: tenta de novo os que ficaram sem conta, completa PDF que faltou, avisa e grava a situação
+async function fechar(falhas: number) {
+  const { data: ab } = await db.from('boletos_email').select('id').in('resultado', ['conferir', 'sem_conta']).is('resolvido_em', null).gte('vencimento', new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10));
+  for (const x of ab || []) { const { data: r, error } = await db.rpc('boleto_email_avaliar', { p_id: x.id }); if (error) { console.error(x.id, error.message); falhas++; } else if (comPdf(r)) await anexar(x.id, r.titulos); }
+  const { data: rec } = await db.from('boletos_email').select('id, titulos').in('resultado', ['anexado', 'ja_tinha']).gte('atualizado_em', new Date(Date.now() - 3 * 864e5).toISOString());
+  for (const x of rec || []) if (x.titulos.length) await anexar(x.id, x.titulos);
+  const { data: n, error } = await db.rpc('boletos_email_avisar'); if (error) throw new Error(error.message);
+  const { count: novos } = await db.from('boletos_email').select('id', { count: 'exact', head: true }).eq('resultado', 'anexado').gte('criado_em', new Date(Date.now() - 20 * 3600e3).toISOString());
+  await situar({ situacao: 'ativo', ultima_conexao: agora(), ultimo_status: `${falhas ? `Erro: ${falhas} e-mail(s) não lidos, tento de novo amanhã` : 'OK'} · ${novos || 0} boleto(s) anexado(s) hoje · ${n || 0} para conferir` });
+}
+
+async function receber(chave: string, req: Request) {
+  if (!/^B\.[0-9a-f]{48}$/.test(chave)) return resp({ erro: 'Chave inválida' }, 401);
+  const { data: hash } = await db.rpc('leitor_faturas_chave_ler', { p_conta: 0 });
+  if (!hash || !igual(String(hash), await sha256(chave))) return resp({ erro: 'Chave inválida' }, 401);
+  const { data: cfg } = await db.from('leitor_boletos').select('situacao').eq('id', 1).maybeSingle();
+  if (!cfg || cfg.situacao === 'desligado') return resp({ erro: 'Leitor desligado no sistema' }, 403);
+  const texto = await req.text(); if (texto.length > LIMITE) return resp({ erro: 'Envio grande demais' }, 413);
+  let body: any; try { body = JSON.parse(texto); } catch { return resp({ erro: 'Envio inválido' }, 400); }
+  try {
+    if (Array.isArray(body?.mensagens)) {
+      const ids = [...new Set(body.mensagens.filter((x: unknown) => typeof x === 'string' && ID.test(x)))].slice(0, 500) as string[], lidas = new Set<string>();
+      for (let i = 0; i < ids.length; i += 100) { const { data, error } = await db.from('boletos_email_mensagens').select('mensagem_id').in('mensagem_id', ids.slice(i, i + 100)); if (error) throw new Error(error.message); data.forEach(x => lidas.add(x.mensagem_id)); }
+      return resp({ ok: true, novas: ids.filter(x => !lidas.has(x)) });
+    }
+    if (body?.mensagem) {
+      const e = body.mensagem; if (!ID.test(String(e.id ?? '')) || !Number.isFinite(e.recebido)) return resp({ erro: 'Envio inválido' }, 400);
+      await lerMensagem(e); return resp({ ok: true });
+    }
+    if (body?.fim) { await fechar(Math.max(0, Math.min(500, Number(body.falhas) || 0))); return resp({ ok: true }); }
+    return resp({ erro: 'Envio inválido' }, 400);
+  } catch (x) {
+    console.error('boletos-email', (x as Error).message);
+    await situar({ situacao: 'ativo', ultima_conexao: agora(), ultimo_status: 'Erro: ' + curto((x as Error).message, 200) });
+    return resp({ erro: 'Não processou o envio' }, 500);
+  }
+}
+
+Deno.serve(async req => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: { ...cors, 'Access-Control-Allow-Headers': req.headers.get('access-control-request-headers') ?? cors['Access-Control-Allow-Headers'] } });
+  if (req.method !== 'POST') return resp({ erro: 'Método não permitido' }, 405);
+  try {
+    if (Number(req.headers.get('content-length') || 0) > LIMITE) return resp({ erro: 'Envio grande demais' }, 413);
+    const chave = req.headers.get('x-leitor-chave'); if (chave) return await receber(chave.trim(), req);
+    const usuario = createClient(Deno.env.get('SUPABASE_URL')!, chavePublica(), { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } } });
+    const { data: quem } = await usuario.auth.getUser(); if (!quem?.user?.id) return resp({ erro: 'Entre no sistema' }, 401);
+    const body = await req.json().catch(() => ({}));
+    if (body.acao === 'aceitar') {
+      const { data: r, error } = await usuario.rpc('boleto_email_decidir', { p_id: Number(body.id), p_acao: 'aceitar' });   // com o login da pessoa: o banco confere a permissão
+      if (error) return resp({ erro: curto(error.message) }, 400);
+      try { if (comPdf(r)) await anexar(Number(body.id), r.titulos); } catch (e) { console.error('anexar', (e as Error).message); return resp({ ...r, aviso: 'O código entrou na conta, mas o PDF só será anexado na próxima leitura' }); }
+      return resp(r);
+    }
+    const { data: admin } = await usuario.rpc('eh_admin'); if (admin !== true) return resp({ erro: 'Só o administrador gera o script' }, 403);
+    if (body.acao !== 'script') return resp({ erro: 'Ação desconhecida' }, 400);
+    try { return resp({ ok: true, ...(await gerarScript(quem.user.id)) }); } catch (e) { return resp({ erro: curto((e as Error).message) }, 400); }
+  } catch (e) { console.error('boletos-email', (e as Error).message); return resp({ erro: 'Erro interno' }, 500); }
+});
