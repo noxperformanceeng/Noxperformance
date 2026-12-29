@@ -6,7 +6,7 @@
 <title>Perguntas do Mercado Livre · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612290023">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612290308">
 <style>
   .pq { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; padding: 12px 14px; margin-bottom: 10px; }
   /* nada pode alargar o cartão: texto longo, link e respostas parecidas quebram a linha dentro dele */
@@ -47,6 +47,11 @@
   .selo-full svg { width: 9px; height: 12px; fill: currentColor; }
   .pq .ind .res .selo-full { margin-left: 6px; }
   .resp-ml { white-space: pre-wrap; }
+  .pq .auto { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; padding: 6px 10px; font-size: 13px;
+    background: #eef4ff; border: 1px solid #c9dafc; border-radius: 6px; color: #1d4fb8; }
+  .pq .auto button { font-size: 12px; padding: 2px 10px; }
+  .pq .auto.seg { background: var(--fundo); border-color: var(--borda); color: var(--texto-suave); }
+  #autoCfg { white-space: nowrap; font-size: 12px; }
   td .mini { width: 34px; height: 34px; object-fit: contain; vertical-align: middle; margin-right: 6px; }
 </style>
 </head>
@@ -54,7 +59,9 @@
 <main id="conteudo">
   <div class="cab-tela"><div><h1>Perguntas do Mercado Livre</h1>
     <p class="sub">As perguntas das duas contas chegam sozinhas. Responda aqui e a resposta vai direto para o anúncio. Se o cliente precisa de outro modelo, use <b>Indicar outro anúncio</b> para colocar o link certo na resposta. Quando dá, a resposta já vem escrita pela IA: confira, ajuste se precisar e envie. Tudo fica guardado (inclusive o que foi respondido no próprio ML).</p></div>
-    <div><button class="btn fino" style="white-space:nowrap" type="button" id="btnBuscar" title="Confere agora se há perguntas novas no Mercado Livre">Buscar perguntas agora</button></div>
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
+      <button class="btn fino" type="button" id="autoCfg" hidden title="A IA responde sozinha só as perguntas simples de confiança alta, depois de alguns minutos na tela">🤖 Resposta automática</button>
+      <button class="btn fino" style="white-space:nowrap" type="button" id="btnBuscar" title="Confere agora se há perguntas novas no Mercado Livre">Buscar perguntas agora</button></div>
   </div>
   <div class="barra-ferr">
     <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -69,7 +76,7 @@
   </div>
   <div class="cartao filtros painel-filtros" hidden>
     <div><label>Conta</label><select id="fConta"><option value="">Todas</option></select></div>
-    <div><label>Respondida por</label><select id="fOrig"><option value="">Todas</option><option value="sistema">Pelo sistema</option><option value="automatica">Automática</option><option value="ml">No próprio ML</option></select></div>
+    <div><label>Respondida por</label><select id="fOrig"><option value="">Todas</option><option value="sistema">Pelo sistema</option><option value="automatica">IA automática</option><option value="ml">No próprio ML</option></select></div>
     <div><label>De</label><input id="fDe" type="date"></div>
     <div><label>Até</label><input id="fAte" type="date"></div>
     <div class="limpar"><button class="btn discreto fino" type="button" id="btnLimpar">Limpar filtros</button></div>
@@ -78,10 +85,10 @@
   <div id="lista"><div class="cartao vazio">Carregando…</div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612290023"></script>
-<script src="../../assets/js/ui.js?v=202612290023"></script>
-<script src="../../assets/js/auth.js?v=202612290023"></script>
-<script src="../../assets/js/layout.js?v=202612290023"></script>
+<script src="../../assets/js/supabase.js?v=202612290308"></script>
+<script src="../../assets/js/ui.js?v=202612290308"></script>
+<script src="../../assets/js/auth.js?v=202612290308"></script>
+<script src="../../assets/js/layout.js?v=202612290308"></script>
 <script>
 /* =====================================================================
    Perguntas do Mercado Livre
@@ -93,9 +100,10 @@
    ===================================================================== */
 const $ = s => document.querySelector(s);
 const ABAS = [{ v: 'aberta', n: 'Sem resposta' }, { v: 'resp', n: 'Respondidas' }, { v: '', n: 'Todas' }, { v: 'ia', n: '🤖 Aprendizado da IA' }];
-const ORIG = { sistema: 'Pelo sistema', automatica: 'Automática', ml: 'No próprio ML' };
+const ORIG = { sistema: 'Pelo sistema', automatica: 'IA automática', ml: 'No próprio ML' };
 const SIT = { ANSWERED: 'Respondida', UNANSWERED: 'Sem resposta', CLOSED_UNANSWERED: 'Encerrada sem resposta', DELETED: 'Apagada pelo cliente',
   BANNED: 'Bloqueada pelo ML', DISABLED: 'Desativada', UNDER_REVIEW: 'Em análise no ML' };
+let AUTO = { ligado: false, minutos: 10 }, SEGUREI = new Set();   // resposta automática da IA (271)
 let CTX = null, PERG = [], ITENS = new Map(), CANAIS = [], USU = new Map(), FULL = new Map(), aba = 'aberta';
 // selo FULL: só para anúncio com estoque disponível no Full agora (lido a cada 2 h pela Reposição Full)
 const seloFull = id => FULL.get(id) ? `<span class="selo-full" title="No Full: ${FULL.get(id)} un. disponíveis"><svg viewBox="0 0 9 12"><path d="M6 0 0 7h3.5L2.5 12 9 4.6H5.4z"/></svg>FULL</span>` : '';
@@ -120,12 +128,15 @@ async function carregar() {
     db.from('canais_venda').select('id, nome, plataforma').order('nome'),
     db.from('usuarios').select('id, nome'),
     db.rpc('ml_status').then(r => r, () => ({ data: [] })),
-    db.rpc('ml_full_selos').then(r => r, () => ({ data: [] }))
-  ]).then(([p, it, c, u, st, fu]) => { FULL = new Map((fu?.data || []).map(x => [x.item_id, x.disponivel])); APELIDO = new Map((st?.data || []).filter(x => x.nickname).map(x => [x.canal_id, x.nickname])); return [p, it, c, u]; });
+    db.rpc('ml_full_selos').then(r => r, () => ({ data: [] })),
+    db.rpc('ml_perguntas_auto_config').then(r => r, () => ({ data: null }))
+  ]).then(([p, it, c, u, st, fu, au]) => { if (au?.data) AUTO = au.data; FULL = new Map((fu?.data || []).map(x => [x.item_id, x.disponivel])); APELIDO = new Map((st?.data || []).filter(x => x.nickname).map(x => [x.canal_id, x.nickname])); return [p, it, c, u]; });
   PERG = p; ITENS = new Map(it.map(x => [x.item_id, x])); CANAIS = c.data || []; USU = new Map((u.data || []).map(x => [x.id, x.nome]));
   const sel = $('#fConta'), v = CONTA_URL ?? sel.value; CONTA_URL = null;   // ?conta=ID: veio da faixa de alerta
   sel.innerHTML = '<option value="">Todas</option>' + CANAIS.filter(x => PERG.some(q => q.canal_id === x.id)).map(x => `<option value="${x.id}">${esc(contaNome(x.id))}</option>`).join('');
   sel.value = v;
+  const b = $('#autoCfg'); b.hidden = false;
+  b.textContent = AUTO.ligado ? `🤖 Resposta automática: ligada (${AUTO.minutos} min)` : '🤖 Resposta automática: desligada';
   desenhar();
 }
 
@@ -173,8 +184,8 @@ function cartaoAberta(q) {
       <div class="txt">${esc(q.texto)}</div>
       <div class="quando${tarde ? ' tarde' : ''}">Perguntada em ${quando(q.criada_em)} · esperando há ${espera(q)}</div>
       ${anteriores.length ? `<div class="antes"><i>Este cliente já perguntou neste anúncio:</i>${anteriores.map(a => `<div>• ${esc(a.texto)}${a.resposta ? ` <i>→ ${esc(a.resposta)}</i>` : ''}</div>`).join('')}</div>` : ''}
-      ${!pode ? '' : envi ? `<div class="estado">Enviando a resposta ao Mercado Livre… <i>${esc(q.resposta_pendente)}</i></div>` : `
-      ${iaHtml(q)}
+      ${!pode ? '' : envi ? `<div class="estado">${q.auto_situacao === 'enviando' ? '🤖 Enviando sozinha (resposta automática)' : 'Enviando a resposta ao Mercado Livre'}… <i>${esc(q.resposta_pendente)}</i></div>` : `
+      ${iaHtml(q)}${autoHtml(q)}
       <textarea data-r="${q.id}" data-livre maxlength="2000" placeholder="Escreva a resposta…">${esc(RASC[q.id] ?? q.sugestao ?? saudacao())}</textarea>
       ${sug.length ? `<div class="sug"><span>Respostas parecidas:</span>${sug.map(o => `<button type="button" data-sug="${o.x.id}" title="${esc(`P: ${o.x.texto}\nR: ${o.x.resposta}`)}">${esc(o.x.resposta)}</button>`).join('')}</div>` : ''}
       <div class="acoes">
@@ -187,7 +198,25 @@ function cartaoAberta(q) {
     </div></div>`;
 }
 
-// sugestão da IA: a equipe confere e envia (nada vai sozinho). Preço e compatibilidade incerta: aviso forte.
+// Resposta automática (271): a sugestão simples de confiança alta vai sozinha depois da espera, se ninguém segurar
+const faltaMin = q => Math.max(0, Math.ceil((Date.parse(q.auto_envio_em) - Date.now()) / 60000));
+function autoHtml(q) {
+  if (q.auto_situacao === 'agendada' && q.auto_envio_em) {
+    const h = new Date(q.auto_envio_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    return `<div class="auto">🤖 <span><b>Esta resposta vai sozinha às ${h}</b> (<span data-falta="${q.id}">${faltaMin(q) ? 'em ' + faltaMin(q) + ' min' : 'agora'}</span>), se ninguém segurar. Mexer no texto também segura.</span>
+      <button class="btn fino" type="button" data-segurar="${q.id}">Segurar</button></div>`;
+  }
+  if (q.auto_situacao === 'segurada') return `<div class="auto seg">🤖 Envio automático segurado${USU.get(q.auto_segurada_por) ? ' por ' + esc(USU.get(q.auto_segurada_por)) : ''}: a resposta só vai quando alguém clicar em Responder.</div>`;
+  return '';
+}
+async function segurar(id) {
+  if (SEGUREI.has(id)) return; SEGUREI.add(id);
+  const { error } = await db.rpc('ml_pergunta_segurar', { p_id: Number(id) });
+  if (error) { SEGUREI.delete(id); aviso(error.message, true); return; }
+  const q = PERG.find(p => String(p.id) === String(id)); if (q && q.auto_situacao === 'agendada') { q.auto_situacao = 'segurada'; q.auto_envio_em = null; q.auto_segurada_por = CTX.usuario?.id ?? null; }
+}
+
+// sugestão da IA: a equipe confere e envia; só as simples de confiança alta vão sozinhas (271). Preço e compatibilidade incerta: aviso forte.
 const CONF = { alta: ['ok', 'confiança alta'], media: ['neutro', 'confiança média'], baixa: ['erro', 'confiança baixa'] };
 const ALERTA = { preco: 'Assunto de PREÇO / DESCONTO: confira com atenção antes de enviar (a IA não promete desconto).',
   compatibilidade: 'COMPATIBILIDADE INCERTA: confira no anúncio/desenho se a peça serve no carro do cliente antes de enviar.' };
@@ -207,7 +236,7 @@ function iaHtml(q) {
 function desenhar() {
   const todas = filtrados(true), n = { aberta: 0, resp: 0, '': todas.length };
   todas.forEach(q => { if (q.situacao === 'UNANSWERED') n.aberta++; if (q.resposta) n.resp++; });
-  n.ia = todas.filter(q => q.sugestao && q.resposta && q.resposta_origem !== 'ml').length;
+  n.ia = todas.filter(q => q.sugestao && q.resposta && !['ml', 'automatica'].includes(q.resposta_origem)).length;
   $('#abas').innerHTML = ABAS.map(a => `<button type="button" class="aba${a.v === aba ? ' ativa' : ''}" data-aba="${a.v}">${a.n} <span class="n">${n[a.v]}</span></button>`).join('');
   $('#abas').querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { aba = b.dataset.aba; desenhar(); });
   // botões por conta (ML 30, ML 37…): o número é o de perguntas sem resposta
@@ -249,7 +278,7 @@ const resultadoIA = q => q.usou_sugestao ? 'igual' : semelhanca(q.sugestao, q.re
 const REVISAO = { vendedor: 'Vendedor certo', ia: 'IA estava certa', nenhum: 'Os dois errados' };
 const pct = (a, b) => b ? Math.round(a * 100 / b) + '%' : '—';
 function painelIA(todas) {
-  const base = todas.filter(q => q.sugestao && q.resposta && q.resposta_origem !== 'ml').map(q => ({ ...q, res: resultadoIA(q) }));
+  const base = todas.filter(q => q.sugestao && q.resposta && !['ml', 'automatica'].includes(q.resposta_origem)).map(q => ({ ...q, res: resultadoIA(q) }));
   if (!base.length) return '<div class="cartao vazio">Ainda não há respostas enviadas a partir de sugestões da IA. Os números aparecem aqui conforme o Caio e o Kleyton forem respondendo.</div>';
   const conta = l => ({ n: l.length, igual: l.filter(q => q.res === 'igual' || q.res === 'ia_certa').length, ajuste: l.filter(q => q.res === 'ajuste').length });
   const linhaNums = c => `<td class="num">${c.n}</td><td class="num">${c.igual} <small class="sub2">${pct(c.igual, c.n)}</small></td><td class="num">${c.ajuste} <small class="sub2">${pct(c.ajuste, c.n)}</small></td>
@@ -323,13 +352,16 @@ function juntarLink(texto, link) {
 function ligarCartoes() {
   $('#lista').querySelectorAll('textarea[data-r]').forEach(t => {
     const cont = () => { const c = $(`[data-cont="${t.dataset.r}"]`); if (c) c.textContent = `${t.value.length}/2000`; };
-    t.oninput = () => { RASC[t.dataset.r] = t.value; cont(); }; cont();
+    t.oninput = () => { RASC[t.dataset.r] = t.value; cont();
+      const q = PERG.find(p => String(p.id) === t.dataset.r); if (q?.auto_situacao === 'agendada') segurar(t.dataset.r).then(() => { const f = t.closest('.pq').querySelector('.auto'); if (f) f.outerHTML = autoHtml(q); }); };
+    cont();
     t.onblur = () => { const v = semCaps(t.value); if (v !== t.value) { t.value = v; t.oninput(); aviso('Resposta passada para letras minúsculas (maiúsculas soam grosseiras para o cliente)'); } };
   });
   $('#lista').querySelectorAll('[data-sug]').forEach(b => b.onclick = () => {
     const x = PERG.find(p => String(p.id) === b.dataset.sug), card = b.closest('.pq'), t = card.querySelector('textarea');
     t.value = x.resposta; RASC[card.dataset.id] = t.value; t.focus(); t.oninput();
   });
+  $('#lista').querySelectorAll('[data-segurar]').forEach(b => b.onclick = async () => { b.disabled = true; await segurar(b.dataset.segurar); desenhar(); });
   $('#lista').querySelectorAll('[data-usar]').forEach(b => b.onclick = () => { delete RASC[b.dataset.usar]; desenhar(); });
   $('#lista').querySelectorAll('[data-nova]').forEach(b => b.onclick = async () => {
     const id = Number(b.dataset.nova); b.disabled = true;
@@ -388,6 +420,25 @@ function ligarCartoes() {
     colunas: ['Data', 'Conta', 'Anúncio', 'Título', 'Pergunta', 'Resposta', 'Situação', 'Respondida em', 'Respondida', 'Por'],
     linhas: filtrados().map(q => [quando(q.criada_em), contaNome(q.canal_id), q.item_id, ITENS.get(q.item_id)?.titulo || '', q.texto, q.resposta || '',
       SIT[q.situacao] || q.situacao, quando(q.respondida_em), ORIG[q.resposta_origem] || '', USU.get(q.respondida_por) || '']) }));
+  $('#autoCfg').onclick = () => {
+    if (!CTX.admin) return aviso(AUTO.ligado ? `A IA responde sozinha só as perguntas simples de confiança alta (agradecimento, garantia, instalação, medida e material), depois de ${AUTO.minutos} min na tela. Só o administrador muda isso.` : 'Resposta automática desligada: tudo passa pela equipe.');
+    const m = abrirModal(`<h2>Resposta automática da IA</h2>
+      <p class="sub" style="margin:0 0 10px">Vai sozinha só a sugestão de <b>confiança alta</b>, sem link e sem alerta, de assunto simples: agradecimento e conversa, garantia,
+        instalação, medida e material, e "vende só o defletor?". Nunca vai sozinha: compatibilidade, preço, prazo, estoque, pós-venda ou resposta dizendo que não temos/não serve.
+        Antes de ir, fica na tela com o botão <b>Segurar</b>.</p>
+      <label style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><input type="checkbox" id="auLig" ${AUTO.ligado ? 'checked' : ''}> Ligada</label>
+      <label>Espera antes de enviar (minutos)</label><input id="auMin" inputmode="numeric" value="${AUTO.minutos}" style="width:90px">
+      <div class="acoes"><button class="btn" type="button" data-fechar>Cancelar</button><button class="btn primario" type="button" data-salvar>Salvar</button></div>`);
+    m.querySelector('[data-fechar]').onclick = () => m.remove();
+    m.querySelector('[data-salvar]').onclick = async () => {
+      const { error } = await db.rpc('ml_perguntas_auto_definir', { p_ligado: m.querySelector('#auLig').checked, p_minutos: Number(m.querySelector('#auMin').value) || 10 });
+      if (error) return aviso(error.message, true);
+      m.remove(); aviso('Resposta automática atualizada'); carregar();
+    };
+  };
+  // contagem regressiva das que vão sozinhas
+  setInterval(() => document.querySelectorAll('[data-falta]').forEach(el => { const q = PERG.find(p => String(p.id) === el.dataset.falta);
+    if (q?.auto_envio_em) { const f = faltaMin(q); el.textContent = f ? `em ${f} min` : 'agora'; } }), 20000);
   window.addEventListener('aba-ativa', carregar);
   carregar();
 })();
