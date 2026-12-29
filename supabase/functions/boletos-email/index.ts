@@ -3,9 +3,12 @@
 //  · chamada do script (cabeçalho x-leitor-chave, 1 vez por dia): diz quais e-mails são novos, lê os PDFs, guarda só os
 //    que têm boleto e pede ao banco para achar a conta (boleto_email_receber). Sem login do Supabase (verify_jwt
 //    desligado): a chave é a autenticação e só serve para isto. Não paga, não cria conta e não muda valor.
+//  · fila de pedidos de boleto (SQL 276): o script do financeiro (chave própria) pega e confirma os e-mails que ele envia.
+//  · acao "cpf" (administrador): guarda no cofre o CPF que abre faturas com senha.
 //  · acao "aceitar" (quem altera o contas a pagar): a pessoa confirmou quem recebe; tenta anexar de novo.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { chavePublica, chaveServidor } from '../_shared/chaves.ts';
+import { cpfValido, nfDaChave, senhasPossiveis } from './codigo.ts';
 import { lerPdf } from './pdf.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -57,7 +60,7 @@ function lerMensagem(id) {
   const cab = n => ((m.payload.headers || []).filter(h => h.name.toLowerCase() === n)[0] || { value: '' }).value;
   const pdfs = []; let total = 0;
   (function andar(p) {
-    if (/\\.pdf$/i.test(p.filename || '') && p.body && pdfs.length < 15) {
+    if (/\\.pdf$/i.test(p.filename || '') && p.body && pdfs.length < 30) {
       const tam = p.body.size || 0;
       if (tam < 5000000 && total + tam < 9000000) {
         total += tam;
@@ -82,6 +85,44 @@ const MANIFESTO = JSON.stringify({ timeZone: 'America/Sao_Paulo', exceptionLoggi
   oauthScopes: ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/script.external_request', 'https://www.googleapis.com/auth/script.scriptapp'] }, null, 2);
 
 const situar = (o: Record<string, unknown>) => db.from('leitor_boletos').update({ ...o, atualizado_em: agora() }).eq('id', 1);
+
+// Script da conta do financeiro: só envia. Não tem permissão de ler nem apagar e-mail
+const montarEnvio = (chave: string) => `// ERP NOX · envia pelo e-mail do financeiro os pedidos de boleto que o sistema prepara. Só envia: não lê a caixa de entrada.
+// Esta chave só serve para isto. Não compartilhe este script.
+const NOX_URL = '${Deno.env.get('SUPABASE_URL')}/functions/v1/boletos-email';
+const NOX_CHAVE = '${chave}';
+
+function instalar() {
+  ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('enviar').timeBased().everyHours(1).create();
+  enviar();
+}
+
+function enviar() {
+  mandar({ pegar: true }).pedidos.forEach(p => {
+    try { MailApp.sendEmail({ to: p.para, subject: p.assunto, body: p.texto, name: 'NOX Performance Engineering · Financeiro' }); }
+    catch (e) { return mandar({ confirmar: p.id, ok: false, erro: String(e.message).slice(0, 200) }); }
+    mandar({ confirmar: p.id, ok: true });
+  });
+}
+
+function mandar(o) {
+  const r = UrlFetchApp.fetch(NOX_URL, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-leitor-chave': NOX_CHAVE }, payload: JSON.stringify(o) });
+  if (r.getResponseCode() !== 200) throw new Error('Sistema recusou (' + r.getResponseCode() + '): ' + r.getContentText().slice(0, 300));
+  return JSON.parse(r.getContentText());
+}
+`;
+const MANIFESTO_ENVIO = JSON.stringify({ timeZone: 'America/Sao_Paulo', exceptionLogging: 'STACKDRIVER', runtimeVersion: 'V8',
+  oauthScopes: ['https://www.googleapis.com/auth/script.send_mail', 'https://www.googleapis.com/auth/script.external_request', 'https://www.googleapis.com/auth/script.scriptapp'] }, null, 2);
+
+async function gerarEnvio() {
+  const chave = 'E.' + [...crypto.getRandomValues(new Uint8Array(24))].map(x => x.toString(16).padStart(2, '0')).join('');
+  const { error } = await db.rpc('leitor_faturas_chave_guardar', { p_conta: -1, p_hash: await sha256(chave) });   // conta -1 = envio pelo financeiro
+  if (error) throw new Error('Não guardou a chave no cofre: ' + error.message);
+  const { error: e2 } = await situar({ envio_situacao: 'aguardando', envio_status: 'Chave nova gerada. Falta instalar o script na conta do financeiro.' });
+  if (e2) throw new Error(e2.message);
+  return { script: montarEnvio(chave), manifesto: MANIFESTO_ENVIO };
+}
 
 async function gerarScript(por: string) {
   const chave = 'B.' + [...crypto.getRandomValues(new Uint8Array(24))].map(x => x.toString(16).padStart(2, '0')).join('');
@@ -109,13 +150,15 @@ async function anexar(id: number, titulos: number[]) {
 const comPdf = (r: any) => ['anexado', 'ja_tinha'].includes(r?.resultado) && r.titulos?.length;
 
 async function lerMensagem(e: any) {
-  const pdfs = Array.isArray(e.pdfs) ? e.pdfs.slice(0, 15) : [];
+  e.de = String(e.de ?? '').replace(/["'<>\s]/g, '').toLowerCase();
+  const pdfs = Array.isArray(e.pdfs) ? e.pdfs.slice(0, 30) : [];
+  const { data: cpf } = await db.rpc('leitor_boletos_cpf_ler'), senhas = senhasPossiveis(cpf || null);
   const ruim = /\b(dkim|dmarc)=fail\b/i.test(String(e.assinatura ?? '')) && !/\b(dkim|dmarc)=pass\b/i.test(e.assinatura);
   let boletos = 0, senha = 0;
   for (const p of pdfs) {
     let bytes: Uint8Array; try { bytes = Uint8Array.from(atob(String(p.dados)), c => c.charCodeAt(0)); } catch { continue; }
     if (new TextDecoder('latin1').decode(bytes.slice(0, 5)) !== '%PDF-') continue;
-    const { achados, erro } = await lerPdf(bytes); if (erro === 'senha') senha++;
+    const { achados, erro } = await lerPdf(bytes, senhas); if (erro === 'senha') senha++;
     for (const b of achados) {
       boletos++;
       const caminho = `pagar/boletos-email/${b.linha}.pdf`;
@@ -127,6 +170,11 @@ async function lerMensagem(e: any) {
       if (error) throw new Error(error.message);
       if (comPdf(r)) await anexar(r.id, r.titulos);
     }
+  }
+  if (!boletos && !senha && !ruim) {   // veio a nota sem o boleto em PDF: pede, se o fornecedor estiver na lista
+    const nfs = [...new Set(pdfs.map((p: any) => nfDaChave(String(p.nome ?? ''))).filter(Boolean))];
+    const { error } = await db.rpc('boleto_pedido_criar', { p_mensagem: e.id, p_recebido: new Date(e.recebido).toISOString(), p_remetente: curto(e.de, 200), p_assunto: curto(e.assunto, 300), p_nfs: nfs });
+    if (error) throw new Error(error.message);
   }
   const { error } = await db.from('boletos_email_mensagens').insert({ mensagem_id: e.id, recebido_em: new Date(e.recebido).toISOString(), remetente: curto(e.de, 200), assunto: curto(e.assunto, 300), pdfs: pdfs.length, boletos, com_senha: senha });
   if (error && error.code !== '23505') throw new Error(error.message);
@@ -143,7 +191,27 @@ async function fechar(falhas: number) {
   await situar({ situacao: 'ativo', ultima_conexao: agora(), ultimo_status: `${falhas ? `Erro: ${falhas} e-mail(s) não lidos, tento de novo amanhã` : 'OK'} · ${novos || 0} boleto(s) anexado(s) hoje · ${n || 0} para conferir` });
 }
 
+// Script do financeiro: entrega a fila e anota o que saiu
+async function envio(chave: string, req: Request) {
+  const { data: hash } = await db.rpc('leitor_faturas_chave_ler', { p_conta: -1 });
+  if (!hash || !igual(String(hash), await sha256(chave))) return resp({ erro: 'Chave inválida' }, 401);
+  const { data: cfg } = await db.from('leitor_boletos').select('envio_situacao').eq('id', 1).maybeSingle();
+  if (!cfg || cfg.envio_situacao === 'desligado') return resp({ erro: 'Envio desligado no sistema' }, 403);
+  const body = await req.json().catch(() => ({})), anotar = (s: string) => situar({ envio_situacao: 'ativo', envio_ultima_conexao: agora(), envio_status: s });
+  if (body.pegar) {
+    const { data, error } = await db.rpc('boletos_pedidos_pegar'); if (error) { console.error(error.message); return resp({ erro: 'Não leu a fila' }, 500); }
+    await anotar('OK · fila conferida'); return resp({ ok: true, pedidos: data });
+  }
+  if (Number.isInteger(body.confirmar)) {
+    const { error } = await db.rpc('boleto_pedido_confirmar', { p_id: body.confirmar, p_ok: body.ok === true, p_erro: body.ok === true ? null : curto(body.erro, 200) });
+    if (error) { console.error(error.message); return resp({ erro: 'Não confirmou' }, 500); }
+    await anotar(body.ok === true ? 'OK · pedido enviado' : 'Erro: ' + curto(body.erro, 200)); return resp({ ok: true });
+  }
+  return resp({ erro: 'Envio inválido' }, 400);
+}
+
 async function receber(chave: string, req: Request) {
+  if (/^E\.[0-9a-f]{48}$/.test(chave)) return await envio(chave, req);
   if (!/^B\.[0-9a-f]{48}$/.test(chave)) return resp({ erro: 'Chave inválida' }, 401);
   const { data: hash } = await db.rpc('leitor_faturas_chave_ler', { p_conta: 0 });
   if (!hash || !igual(String(hash), await sha256(chave))) return resp({ erro: 'Chave inválida' }, 401);
@@ -186,6 +254,12 @@ Deno.serve(async req => {
       return resp(r);
     }
     const { data: admin } = await usuario.rpc('eh_admin'); if (admin !== true) return resp({ erro: 'Só o administrador gera o script' }, 403);
+    if (body.acao === 'cpf') {
+      const cpf = String(body.cpf ?? '').replace(/\D/g, ''); if (!cpfValido(cpf)) return resp({ erro: 'CPF inválido' }, 400);
+      const { error } = await db.rpc('leitor_boletos_cpf_guardar', { p_cpf: cpf }); if (error) { console.error('cpf', error.code); return resp({ erro: 'Não guardou' }, 500); }
+      return resp({ ok: true });
+    }
+    if (body.acao === 'envio') { try { return resp({ ok: true, ...(await gerarEnvio()) }); } catch (e) { return resp({ erro: curto((e as Error).message) }, 400); } }
     if (body.acao !== 'script') return resp({ erro: 'Ação desconhecida' }, 400);
     try { return resp({ ok: true, ...(await gerarScript(quem.user.id)) }); } catch (e) { return resp({ erro: curto((e as Error).message) }, 400); }
   } catch (e) { console.error('boletos-email', (e as Error).message); return resp({ erro: 'Erro interno' }, 500); }
