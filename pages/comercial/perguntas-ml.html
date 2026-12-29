@@ -236,7 +236,7 @@ function iaHtml(q) {
 function desenhar() {
   const todas = filtrados(true), n = { aberta: 0, resp: 0, '': todas.length };
   todas.forEach(q => { if (q.situacao === 'UNANSWERED') n.aberta++; if (q.resposta) n.resp++; });
-  n.ia = todas.filter(q => q.sugestao && q.resposta && !['ml', 'automatica'].includes(q.resposta_origem)).length;
+  n.ia = todas.filter(q => q.sugestao && q.resposta && q.resposta_origem !== 'ml').length;
   $('#abas').innerHTML = ABAS.map(a => `<button type="button" class="aba${a.v === aba ? ' ativa' : ''}" data-aba="${a.v}">${a.n} <span class="n">${n[a.v]}</span></button>`).join('');
   $('#abas').querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { aba = b.dataset.aba; desenhar(); });
   // botões por conta (ML 30, ML 37…): o número é o de perguntas sem resposta
@@ -279,7 +279,8 @@ const REVISAO = { vendedor: 'Vendedor certo', ia: 'IA estava certa', nenhum: 'Os
 const pct = (a, b) => b ? Math.round(a * 100 / b) + '%' : '—';
 function painelIA(todas) {
   const base = todas.filter(q => q.sugestao && q.resposta && !['ml', 'automatica'].includes(q.resposta_origem)).map(q => ({ ...q, res: resultadoIA(q) }));
-  if (!base.length) return '<div class="cartao vazio">Ainda não há respostas enviadas a partir de sugestões da IA. Os números aparecem aqui conforme o Caio e o Kleyton forem respondendo.</div>';
+  const autoTxt = autoIA(todas);
+  if (!base.length) return autoTxt || '<div class="cartao vazio">Ainda não há respostas enviadas a partir de sugestões da IA. Os números aparecem aqui conforme o Caio e o Kleyton forem respondendo.</div>';
   const conta = l => ({ n: l.length, igual: l.filter(q => q.res === 'igual' || q.res === 'ia_certa').length, ajuste: l.filter(q => q.res === 'ajuste').length });
   const linhaNums = c => `<td class="num">${c.n}</td><td class="num">${c.igual} <small class="sub2">${pct(c.igual, c.n)}</small></td><td class="num">${c.ajuste} <small class="sub2">${pct(c.ajuste, c.n)}</small></td>
     <td class="num">${c.n - c.igual - c.ajuste} <small class="sub2">${pct(c.n - c.igual - c.ajuste, c.n)}</small></td><td class="num"><b>${pct(c.igual + c.ajuste, c.n)}</b></td>`;
@@ -301,7 +302,7 @@ function painelIA(todas) {
         <button class="btn fino" type="button" data-rev="${q.id}" data-v="ia">IA estava certa</button>
         <button class="btn fino" type="button" data-rev="${q.id}" data-v="nenhum">Os dois errados</button></div>` : '<span class="tg neutro">Aguardando revisão</span>';
   const t = conta(rec);
-  return `<div class="cartao"><p class="sub" style="margin:0">Últimas 4 semanas: <b>${t.n}</b> respostas a partir de sugestões da IA · <b>${pct(t.igual + t.ajuste, t.n)}</b> de acerto
+  return autoTxt + `<div class="cartao"><p class="sub" style="margin:0">Últimas 4 semanas: <b>${t.n}</b> respostas a partir de sugestões da IA · <b>${pct(t.igual + t.ajuste, t.n)}</b> de acerto
       (enviadas sem mudança, com pequeno ajuste ou marcadas "IA estava certa" na revisão). Um assunto fica "no ponto" com 30 respostas ou mais e 95% de acerto. Ligar a resposta automática é decisão do Paulo.</p></div>
     <div class="cartao tabela-rolagem"><h3>Por assunto · últimas 4 semanas</h3><table><thead>${cab('Assunto')}<th>Situação</th></tr></thead><tbody>
       ${porAssunto.map(x => `<tr><td>${esc(ASSUNTOS[x.k] || 'Sem assunto (antes da marcação)')}</td>${linhaNums(x.c)}<td>${x.k ? status(x.k, x.c) : ''}</td></tr>`).join('')}</tbody></table></div>
@@ -314,6 +315,32 @@ function painelIA(todas) {
         <td class="resp-ml">${esc(q.sugestao)}</td><td class="resp-ml">${esc(q.resposta)}</td><td>${celRev(q)}</td></tr>`).join('') || '<tr><td colspan="6">Nenhuma correção ainda.</td></tr>'}</tbody></table></div>`;
 }
 
+
+// Respostas que a IA mandou sozinha (273) e as que alguém segurou: o Paulo confere e revisa aqui
+function autoIA(todas) {
+  const lista = todas.filter(q => q.auto_situacao).sort((a, b) => (b.respondida_em || b.criada_em) < (a.respondida_em || a.criada_em) ? -1 : 1);
+  if (!lista.length) return '';
+  const limite = Date.now() - 28 * 864e5, rec = lista.filter(q => Date.parse(q.respondida_em || q.criada_em) >= limite);
+  const foi = rec.filter(q => q.resposta_origem === 'automatica'), seg = rec.filter(q => q.auto_situacao === 'segurada');
+  const revisadas = foi.filter(q => q.revisao), certas = revisadas.filter(q => q.revisao === 'ia').length;
+  const adm = CTX?.admin, pend = lista.filter(q => q.resposta_origem === 'automatica' && !q.revisao).length;
+  const situacao = q => q.resposta_origem === 'automatica' ? '<span class="tg ok">Foi sozinha</span>'
+    : q.auto_situacao === 'agendada' ? `<span class="tg neutro">Vai sozinha às ${new Date(q.auto_envio_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>`
+    : q.auto_situacao === 'enviando' ? (q.resposta_erro ? `<span class="tg erro">Não foi: ${esc(q.resposta_erro)}</span>` : '<span class="tg neutro">Enviando…</span>')
+    : `<span class="tg alerta">Segurada${USU.get(q.auto_segurada_por) ? ' por ' + esc(USU.get(q.auto_segurada_por)) : ''}</span>`;
+  const enviada = q => q.resposta_origem === 'automatica' ? '' : q.resposta ? `<div class="resp-ml"><small>Foi enviada: ${esc(q.resposta)}</small></div>` : '';
+  const rev = q => q.resposta_origem !== 'automatica' ? '' : q.revisao
+    ? `<span class="tg ${q.revisao === 'ia' ? 'ok' : 'erro'}">${q.revisao === 'ia' ? 'IA certa' : 'IA errada'}</span>${q.revisao_texto ? `<div class="resp-ml"><small>Certa: ${esc(q.revisao_texto)}</small></div>` : ''}${adm ? ` <button class="btn discreto fino" type="button" data-rev="${q.id}" data-v="">desfazer</button>` : ''}`
+    : adm ? `<div style="display:flex;flex-wrap:wrap;gap:4px"><button class="btn fino" type="button" data-rev="${q.id}" data-v="ia">IA certa</button>
+        <button class="btn fino" type="button" data-rev="${q.id}" data-v="nenhum" title="Escreva a resposta certa: a IA passa a usar ela">IA errada</button></div>` : '<span class="tg neutro">Aguardando revisão</span>';
+  return `<div class="cartao tabela-rolagem"><h3>🤖 Respostas automáticas da IA${pend ? ` · <span class="tg alerta">${pend} para revisar</span>` : ''}</h3>
+    <p class="sub">Últimas 4 semanas: <b>${foi.length}</b> foram sozinhas e <b>${seg.length}</b> foram seguradas pela equipe.${revisadas.length ? ` Das revisadas, <b>${pct(certas, revisadas.length)}</b> estavam certas.` : ''}
+      Marque <b>IA errada</b> e escreva a resposta certa quando ela errar: a IA passa a usar a sua resposta como exemplo.</p>
+    <table><thead><tr><th>Data</th><th>Assunto</th><th>Pergunta</th><th>Resposta da IA</th><th>Situação</th><th>Revisão</th></tr></thead><tbody>
+    ${lista.slice(0, 80).map(q => `<tr><td style="white-space:nowrap">${quando(q.respondida_em || q.criada_em)}<br><small>${contaTag(q.canal_id)}</small></td><td>${esc(ASSUNTOS[q.assunto] || '')}</td>
+      <td>${esc(q.texto)}</td><td class="resp-ml">${esc(q.resposta_origem === 'automatica' ? q.resposta : q.sugestao || q.resposta_pendente || '')}${enviada(q)}</td><td>${situacao(q)}</td><td>${rev(q)}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
 
 // revisão do administrador (quem estava certo quando o vendedor mudou a sugestão)
 function ligarRevisao() {
