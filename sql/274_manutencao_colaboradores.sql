@@ -7,7 +7,7 @@
 --    data de desligamento já passada com o colaborador ainda ativo.
 --  · Recado automático ao RH com a lista (toda segunda às 8h10); nos outros dias a lista do recado se atualiza
 --    e, quando tudo estiver em ordem, o recado se fecha sozinho.
---  · "Desligar colaborador" (funcionario_desligar): data e motivo → marca desligado, bloqueia o login no sistema,
+--  · "Desligar colaborador" (funcionario_desligar, nível Tudo em Colaboradores): data e motivo → marca desligado, bloqueia o login,
 --    tira da escala, anota nas observações e manda recado ao financeiro para pagar a rescisão (prazo: 10 dias).
 --  · Cobrança: recado enviado em nome do administrador principal (inclusive os automáticos) que passou 3 dias
 --    do prazo sem ser concluído vira um resumo diário para ele (9h20), cada recado uma vez só.
@@ -18,14 +18,6 @@ alter table public.funcionarios add column if not exists dispensa_ponto boolean 
 comment on column public.funcionarios.dispensa_ponto is 'Não bate ponto (sócio, cargo de confiança, externo): fora das pendências de ponto';
 alter table public.recados add column if not exists cobrado_em timestamptz;
 comment on column public.recados.cobrado_em is 'Quando o atraso deste recado foi avisado ao administrador (SQL 274)';
-
--- Última batida de cada colaborador (tela Colaboradores; respeita as regras de acesso do Ponto)
-create or replace function public.rh_ultima_batida()
-returns table (funcionario_id bigint, ultima date) language sql stable set search_path = public as $$
-  select m.funcionario_id, max(m.data) from public.rh_marcacoes m where not coalesce(m.desconsiderada, false) group by 1
-$$;
-revoke execute on function public.rh_ultima_batida() from public, anon;
-grant execute on function public.rh_ultima_batida() to authenticated;
 
 -- ---------- Pendências do cadastro ----------
 create or replace function public.funcionarios_pendencias()
@@ -42,8 +34,9 @@ begin
     cross join lateral (values
       -- ponto: só quando o ponto do relógio está chegando (alguém bateu nos últimos dias)
       (case when f.situacao = 'ativo' and not f.dispensa_ponto and v_ult is not null and v_ult >= current_date - 14
+                 and (auth.uid() is null or public.pode('ponto'))
                  and coalesce(f.data_admissao, date '1900-01-01') <= v_ult - 10
-                 and not exists (select 1 from public.rh_ferias r where r.funcionario_id = f.id and r.situacao <> 'cancelado'
+                 and not exists (select 1 from public.rh_ferias r where r.funcionario_id = f.id and r.situacao <> 'cancelada'
                                    and r.gozo_inicio <= v_ult and r.gozo_fim >= coalesce(b.ultima, v_ult - 10))
             then case when b.ultima is null then 'Nunca bateu ponto (se não bate ponto, marque "Dispensado do ponto")'
                       when b.ultima < v_ult - 10 then 'Sem batida no ponto desde ' || to_char(b.ultima, 'DD/MM') || ': demitido, afastado ou de férias?' end end),
@@ -94,11 +87,14 @@ revoke execute on function public.rh_cadastro_lembrete() from public, anon, auth
 -- ---------- Desligar colaborador em um passo ----------
 create or replace function public.funcionario_desligar(p_id bigint, p_data date, p_motivo text, p_obs text default null)
 returns text language plpgsql security definer set search_path = public as $$
-declare f public.funcionarios; v_nome text; v_n int := 0;
+declare f public.funcionarios; v_nome text; v_n int := 0; v_bloq boolean := false; v_adm uuid;
 begin
-  if not public.pode('funcionarios', 'editar') then raise exception 'Sem permissão para desligar colaborador'; end if;
+  -- mesma regra do cadastro (047): passar para desligado exige o nível Tudo em Colaboradores
+  if not public.pode('funcionarios', 'total') then raise exception 'Sem permissão para desligar colaborador'; end if;
   select * into f from public.funcionarios where id = p_id for update;
   if not found then raise exception 'Colaborador não encontrado'; end if;
+  if f.situacao = 'desligado' then raise exception 'Este colaborador já está desligado'; end if;
+  if length(coalesce(p_motivo, '')) > 100 or length(coalesce(p_obs, '')) > 300 then raise exception 'Motivo ou observação longos demais'; end if;
   if p_data is null then raise exception 'Informe a data do desligamento'; end if;
   if f.data_admissao is not null and p_data < f.data_admissao then raise exception 'O desligamento não pode ser antes da admissão'; end if;
   if coalesce(btrim(p_motivo), '') = '' then raise exception 'Informe o motivo do desligamento'; end if;
@@ -107,8 +103,13 @@ begin
          observacoes = concat_ws(chr(10), nullif(observacoes, ''), 'Desligado em ' || to_char(p_data, 'DD/MM/YYYY') || ' · ' || btrim(p_motivo)
                                  || coalesce(' · ' || nullif(btrim(p_obs), ''), ''))
    where id = p_id;
-  -- login no sistema: bloqueado
-  if f.usuario_id is not null then update public.usuarios set ativo = false where id = f.usuario_id and perfil_id <> 'admin'; end if;
+  -- login no sistema: bloqueado (a trava de inativar usuário aceita este caminho; login de administrador fica como está)
+  if f.usuario_id is not null then
+    perform set_config('nox.desligando', '1', true);
+    update public.usuarios set ativo = false where id = f.usuario_id and perfil_id <> 'admin' and ativo;
+    v_bloq := found;
+    perform set_config('nox.desligando', '', true);
+  end if;
   -- financeiro: pagar a rescisão (CLT: até 10 dias depois do término)
   insert into public.recados (de_id, para_id, texto, link, prazo, etiquetas, automatico)
   select auth.uid(), u.id,
@@ -118,27 +119,55 @@ begin
     from public.usuarios u
    where u.ativo and u.perfil_id = 'financeiro' and u.id <> auth.uid();
   get diagnostics v_n = row_count;
-  return v_nome || ' desligado em ' || to_char(p_data, 'DD/MM/YYYY') || case when f.usuario_id is not null then ' · login bloqueado' else '' end
-         || ' · aviso ao financeiro: ' || v_n || ' recado(s)';
+  -- sem ninguém no financeiro: o aviso vai para o administrador principal
+  if v_n = 0 then
+    select id into v_adm from public.usuarios where ativo and perfil_id = 'admin' order by criado_em limit 1;
+    if v_adm is not null and v_adm <> auth.uid() then
+      insert into public.recados (de_id, para_id, texto, link, prazo, etiquetas, automatico)
+      values (auth.uid(), v_adm, 'Colaborador desligado: ' || v_nome || ' em ' || to_char(p_data, 'DD/MM/YYYY') || ' (' || btrim(p_motivo) || '). '
+              || 'Programar o pagamento da rescisão e das verbas: prazo legal até ' || to_char(p_data + 10, 'DD/MM/YYYY') || '.',
+              'pages/cadastros/funcionarios.html', p_data + 10, array['financeiro','rh'], true);
+      v_n := 1;
+    end if;
+  end if;
+  return v_nome || ' desligado em ' || to_char(p_data, 'DD/MM/YYYY') || case when v_bloq then ' · login bloqueado' else '' end
+         || ' · aviso da rescisão: ' || v_n || ' recado(s)';
 end $$;
 revoke execute on function public.funcionario_desligar(bigint, date, text, text) from public, anon;
 grant execute on function public.funcionario_desligar(bigint, date, text, text) to authenticated;
 
+-- Trava de inativar usuário (185): aceita o desligamento feito por funcionario_desligar
+do $$
+declare v text := pg_get_functiondef('public.trava_inativar_usuario()'::regprocedure);
+begin
+  if position('nox.desligando' in v) = 0 then
+    v := replace(v, 'if old.ativo and not new.ativo and auth.uid() is not null',
+                    'if old.ativo and not new.ativo and auth.uid() is not null and coalesce(current_setting(''nox.desligando'', true), '''') <> ''1''');
+    if position('nox.desligando' in v) = 0 then raise exception 'trava_inativar_usuario: trecho não encontrado'; end if;
+    execute v;
+  end if;
+end $$;
+
 -- ---------- Cobrança de recados atrasados (resumo diário ao administrador principal) ----------
 create or replace function public.recados_cobrar_atrasados()
 returns int language plpgsql security definer set search_path = public as $$
-declare v_adm uuid; v_txt text; v_ids bigint[];
+declare v_adm uuid; v_txt text; v_ids bigint[]; v_resto int;
 begin
   select id into v_adm from public.usuarios where ativo and perfil_id = 'admin' order by criado_em limit 1;
   if v_adm is null then return 0; end if;
-  select array_agg(r.id), left('Recados atrasados (mais de 3 dias do prazo sem concluir):' || chr(10)
-           || string_agg('• ' || coalesce(split_part(u.nome, ' ', 1), '?') || ': ' || left(regexp_replace(r.texto, '\s+', ' ', 'g'), 110)
-                         || ' (prazo ' || to_char(coalesce(r.prazo, r.criado_em::date), 'DD/MM') || ')', chr(10) order by r.criado_em), 1990)
-    into v_ids, v_txt
-    from public.recados r join public.usuarios u on u.id = r.para_id
-   where r.feito_em is null and r.cobrado_em is null and r.de_id = v_adm and r.para_id <> v_adm and u.ativo
-     and coalesce(r.prazo, r.criado_em::date) <= current_date - 3;
+  -- até 15 por dia (os mais antigos primeiro); o restante entra nos dias seguintes
+  with atr as (
+    select r.id, r.criado_em, r.texto, r.prazo, u.nome from public.recados r join public.usuarios u on u.id = r.para_id
+     where r.feito_em is null and r.cobrado_em is null and r.de_id = v_adm and r.para_id <> v_adm and u.ativo
+       and coalesce(r.prazo, r.criado_em::date) <= current_date - 3),
+  lote as (select * from atr order by criado_em limit 15)
+  select array_agg(l.id), 'Recados atrasados (mais de 3 dias do prazo sem concluir):' || chr(10)
+           || string_agg('• ' || coalesce(split_part(l.nome, ' ', 1), '?') || ': ' || left(regexp_replace(l.texto, '\s+', ' ', 'g'), 100)
+                         || ' (prazo ' || to_char(coalesce(l.prazo, l.criado_em::date), 'DD/MM') || ')', chr(10) order by l.criado_em),
+         (select count(*) from atr) - count(*)
+    into v_ids, v_txt, v_resto from lote l;
   if v_ids is null then return 0; end if;
+  if v_resto > 0 then v_txt := v_txt || chr(10) || '+ ' || v_resto || ' outro(s) nos próximos dias'; end if;
   insert into public.recados (de_id, para_id, texto, link, prazo, etiquetas, automatico)
   values (v_adm, v_adm, v_txt, 'pages/recados.html', current_date, array['urgente'], true);
   update public.recados set cobrado_em = now() where id = any(v_ids);

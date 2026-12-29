@@ -6,32 +6,26 @@
 <title>Colaboradores · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612290358">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612290401">
 </head>
 <body data-modulo="funcionarios" data-titulo="Colaboradores" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612290358"></script>
-<script src="../../assets/js/ui.js?v=202612290358"></script>
-<script src="../../assets/js/auth.js?v=202612290358"></script>
-<script src="../../assets/js/layout.js?v=202612290358"></script>
-<script src="../../assets/js/cadastro.js?v=202612290358"></script>
+<script src="../../assets/js/supabase.js?v=202612290401"></script>
+<script src="../../assets/js/ui.js?v=202612290401"></script>
+<script src="../../assets/js/auth.js?v=202612290401"></script>
+<script src="../../assets/js/layout.js?v=202612290401"></script>
+<script src="../../assets/js/cadastro.js?v=202612290401"></script>
 <script>
 const SIT = [{ v: 'ativo', n: 'Ativo' }, { v: 'ferias', n: 'Férias' }, { v: 'afastado', n: 'Afastado' }, { v: 'desligado', n: 'Desligado' }];
 const CONTRATO = [{ v: 'clt', n: 'CLT' }, { v: 'pj', n: 'PJ' }, { v: 'estagio', n: 'Estágio' }, { v: 'temporario', n: 'Temporário' },
   { v: 'aprendiz', n: 'Aprendiz' }, { v: 'autonomo', n: 'Autônomo / freelancer' }];
 const SETORES = ['Corte', 'Dobra', 'Solda', 'Polimento / acabamento', 'Montagem', 'Usinagem', 'Pintura', 'Almoxarifado', 'Expedição',
   'Compras', 'Comercial', 'Financeiro', 'RH', 'Engenharia', 'Administração', 'Limpeza / manutenção'];
-let USUARIOS = [], ESCALAS_RH = [], ULT_BATIDA = new Map(), PONTO_ULT = null;
+let USUARIOS = [], ESCALAS_RH = [], SEM_PONTO = new Map();
 const MOTIVOS_DESL = ['Pedido de demissão', 'Dispensa sem justa causa', 'Dispensa por justa causa', 'Fim do contrato de experiência', 'Fim do contrato por prazo determinado', 'Acordo entre as partes', 'Outro'];
-// Sem batida no ponto há mais de 10 dias (só quando o ponto do relógio está chegando) → texto da pendência ou null
-function semPonto(r) {
-  if (r.situacao !== 'ativo' || r.dispensa_ponto || !PONTO_ULT) return null;
-  const lim = new Date(PONTO_ULT + 'T12:00'); lim.setDate(lim.getDate() - 10); const l = lim.toLocaleDateString('sv-SE');
-  if (r.data_admissao && r.data_admissao > l) return null;
-  const u = ULT_BATIDA.get(r.id);
-  return !u ? 'nunca bateu ponto' : u < l ? 'sem batida desde ' + u.slice(8, 10) + '/' + u.slice(5, 7) : null;
-}
+// Sem batida no ponto (mesma regra do recado ao RH, funcionarios_pendencias: considera férias e ponto parado)
+const semPonto = r => SEM_PONTO.get(r.id) || null;
 // Telas e ações do login da pessoa (só para quem cuida de usuários)
 function acessoHtml(r, e) {
   if (!e.acesso) return '';
@@ -158,17 +152,11 @@ montarCadastro({
   async carregarExtra(linhas, ctx) {
     const [{ data }, esc_] = await Promise.all([db.rpc('usuarios_nomes'), db.from('rh_escalas').select('id, nome').eq('situacao', 'ativo').order('nome')]);
     USUARIOS = (data || []).map(u => ({ v: u.id, n: u.nome }));
-    // última batida de cada um (pendência "sem ponto"); só para quem vê o Ponto
-    if (ctx.pode('ponto')) {
-      const { data: ub } = await db.rpc('rh_ultima_batida');
-      ULT_BATIDA = new Map((ub || []).map(x => [x.funcionario_id, x.ultima]));
-      PONTO_ULT = [...ULT_BATIDA.values()].sort().pop() || null;
-      // ponto parado há mais de 14 dias: não dá para saber quem sumiu
-      if (PONTO_ULT && (Date.now() - new Date(PONTO_ULT + 'T12:00')) / 864e5 > 14) PONTO_ULT = null;
-    }
+    const { data: pend } = await db.rpc('funcionarios_pendencias');
+    SEM_PONTO = new Map((pend || []).filter(p => /ponto/i.test(p.problema)).map(p => [p.funcionario_id, p.problema]));
     ESCALAS_RH = (esc_.data || []).map(e => ({ v: e.id, n: e.nome }));
     // Acesso ao sistema (telas e ações) — só para quem cuida de usuários
-    const podeDesligar = ctx.pode('funcionarios', 'editar');
+    const podeDesligar = ctx.pode('funcionarios', 'total');
     if (!ctx.pode('usuarios')) return { acesso: null, podeDesligar };
     const r = await Promise.all([db.from('usuarios').select('id, perfil_id, ativo, perfis(nome)'), db.from('permissoes_usuario').select('usuario_id, modulo_id, nivel'),
       db.from('usuario_acoes').select('usuario_id, acao_id, permitido'), db.from('acoes').select('id, nome'), db.from('modulos').select('id, nome'),
