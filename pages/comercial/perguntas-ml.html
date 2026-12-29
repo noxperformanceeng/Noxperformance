@@ -277,6 +277,8 @@ function semelhanca(a, b) { const x = palavras(a), y = palavras(b); if (!x.size 
 const resultadoIA = q => q.usou_sugestao ? 'igual' : semelhanca(q.sugestao, q.resposta) >= 0.85 ? 'ajuste' : q.revisao === 'ia' ? 'ia_certa' : 'reescrita';
 const REVISAO = { vendedor: 'Vendedor certo', ia: 'IA estava certa', nenhum: 'Os dois errados' };
 const pct = (a, b) => b ? Math.round(a * 100 / b) + '%' : '—';
+// respostas do Paulo já valem como certas (a IA usa como referência, ver ia.ts): não pedem revisão
+const PAULO = 'f4b027eb-fd32-4007-900d-701c92a3ecd1', doPaulo = q => q.respondida_por === PAULO;
 function painelIA(todas) {
   const base = todas.filter(q => q.sugestao && q.resposta && !['ml', 'automatica'].includes(q.resposta_origem)).map(q => ({ ...q, res: resultadoIA(q) }));
   const autoTxt = autoIA(todas);
@@ -294,9 +296,10 @@ function painelIA(todas) {
   const semanas = [...new Set(base.map(q => semana(q.respondida_em || q.criada_em)))].sort().reverse().slice(0, 12);
   // correções: as sem revisão primeiro (o Paulo decide quem estava certo; só a revisão vira exemplo forte para a IA)
   const correcoes = base.filter(q => q.res === 'reescrita' || q.res === 'ia_certa')
-    .sort((a, b) => (!!a.revisao - !!b.revisao) || ((b.respondida_em || '') < (a.respondida_em || '') ? -1 : 1)).slice(0, 40);
-  const pend = base.filter(q => q.res === 'reescrita' && !q.revisao).length, adm = CTX?.admin;
-  const celRev = q => q.revisao
+    .sort((a, b) => (!!(a.revisao || doPaulo(a)) - !!(b.revisao || doPaulo(b))) || ((b.respondida_em || '') < (a.respondida_em || '') ? -1 : 1)).slice(0, 40);
+  const pend = base.filter(q => q.res === 'reescrita' && !q.revisao && !doPaulo(q)).length, adm = CTX?.admin;
+  const celRev = q => !q.revisao && doPaulo(q) ? '<span class="tg ok" title="Resposta do Paulo: já é a referência da IA">Resposta do Paulo · já validada</span>'
+    : q.revisao
     ? `<span class="tg ${q.revisao === 'vendedor' ? 'ok' : 'neutro'}">${REVISAO[q.revisao]}</span>${q.revisao_texto ? `<div class="resp-ml"><small>Certa: ${esc(q.revisao_texto)}</small></div>` : ''}${adm ? ` <button class="btn discreto fino" type="button" data-rev="${q.id}" data-v="">desfazer</button>` : ''}`
     : adm ? `<div style="display:flex;flex-wrap:wrap;gap:4px"><button class="btn fino" type="button" data-rev="${q.id}" data-v="vendedor">Vendedor certo</button>
         <button class="btn fino" type="button" data-rev="${q.id}" data-v="ia">IA estava certa</button>
