@@ -51,7 +51,12 @@ export function boletoDaImagem(im: { width: number; height: number; kind: number
   return null;
 }
 
-const NOSSAS = ['31921290', '37360527'];   // raízes dos CNPJs da NOX 30 e da NOX 37 (públicos)
+const CNPJS = ['31921290000130', '37360527000137'], NOSSAS = CNPJS.map(c => c.slice(0, 8));   // CNPJs da NOX 30 e da NOX 37 (públicos)
+// Bancos e fornecedores usam o começo do CNPJ (ou do CPF) como senha do PDF: Itaú 3 números, Inter 6, BTG o CNPJ inteiro
+export const senhasPossiveis = (cpf: string | null) => [...new Set([...CNPJS.flatMap(c => [3, 4, 5, 6, 8, 14].map(n => c.slice(0, n))), ...(cpf ? [3, 4, 5, 6, 11].map(n => cpf.slice(0, n)) : [])])];
+export const cpfValido = (c: string) => { if (!/^\d{11}$/.test(c) || /^(\d)\1+$/.test(c)) return false; const d = (n: number) => { let s = 0; for (let i = 0; i < n; i++) s += Number(c[i]) * (n + 1 - i); const r = s * 10 % 11; return r === 10 ? 0 : r; }; return d(9) === Number(c[9]) && d(10) === Number(c[10]); };
+// Número da nota dentro da chave da NF-e (44 dígitos), no nome do arquivo
+export const nfDaChave = (nome: string) => { const k = nome.match(/(?<!\d)\d{44}(?!\d)/)?.[0]; return k && k.slice(20, 22) === '55' ? String(Number(k.slice(25, 34))) : null; };
 export const cnpjValido = (c: string) => { if (!/^\d{14}$/.test(c) || /^(\d)\1+$/.test(c)) return false; const d = (n: number) => { let s = 0; for (let i = 0; i < n; i++) s += Number(c[i]) * ((n - 1 - i) % 8 + 2); const r = s % 11; return r < 2 ? 0 : 11 - r; }; return d(12) === Number(c[12]) && d(13) === Number(c[13]); };
 // O que o texto do boleto diz: quem recebe (CNPJs que não são da NOX), qual empresa paga e o número do documento
 export function lerTexto(t: string) {

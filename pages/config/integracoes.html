@@ -6,7 +6,7 @@
 <title>Integrações · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612290224">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612290303">
 <style>
   .integ { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; margin-bottom: 20px; }
   .integ .cartao { padding: 14px 16px; }
@@ -33,10 +33,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612290224"></script>
-<script src="../../assets/js/ui.js?v=202612290224"></script>
-<script src="../../assets/js/auth.js?v=202612290224"></script>
-<script src="../../assets/js/layout.js?v=202612290224"></script>
+<script src="../../assets/js/supabase.js?v=202612290303"></script>
+<script src="../../assets/js/ui.js?v=202612290303"></script>
+<script src="../../assets/js/auth.js?v=202612290303"></script>
+<script src="../../assets/js/layout.js?v=202612290303"></script>
 <script>
 const RECURSOS = { contas_pagar: 'Contas a pagar', contas_receber: 'Contas a receber', pedidos: 'Pedidos', notas_entrada: 'NF de entrada', notas_saida: 'NF de saída', contatos: 'Contatos' };
 const SIT = { fila: 'Na fila', rodando: 'Lendo…', ok: 'Concluído', erro: 'Erro', parado: 'Parado' };
@@ -114,6 +114,8 @@ async function carregar() {
   document.getElementById('btgCartaoScript')?.addEventListener('click', () => scriptBtgPlanilha('cartao'));
   document.querySelectorAll('[data-leitor]').forEach(b => b.onclick = () => scriptFaturasEmail(Number(b.dataset.leitor)));
   document.getElementById('boletosScript')?.addEventListener('click', () => scriptFaturasEmail(null, 'boletos'));
+  document.getElementById('envioScript')?.addEventListener('click', () => scriptFaturasEmail(null, 'envio'));
+  document.getElementById('boletosCpf')?.addEventListener('click', cpfDasFaturas);
   document.getElementById('rhidAtivar')?.addEventListener('click', ativarRhid);
   document.getElementById('rhidBuscar')?.addEventListener('click', buscarRhid);
   document.querySelectorAll('[data-cert]').forEach(b => b.onclick = () => enviarCertificado(Number(b.dataset.cert)));
@@ -404,34 +406,56 @@ async function cartaoFaturasEmail() {
 }
 /* ---------- Boletos em PDF pelo e-mail · SQL 275 ---------- */
 async function cartaoBoletosEmail() {
-  const { data: x, error } = await db.from('leitor_boletos').select('situacao, ultima_conexao, ultimo_status').eq('id', 1).maybeSingle();
+  const { data: x, error } = await db.from('leitor_boletos').select('situacao, ultima_conexao, ultimo_status, envio_situacao, envio_ultima_conexao, envio_status, cpf_guardado_em').eq('id', 1).maybeSingle();
   if (error || !x) return '';
+  const { data: pd } = await db.from('boletos_pedidos').select('assunto, para, situacao, erro, criado_em, enviado_em, fornecedor:fornecedores(nome, nome_fantasia)').order('id', { ascending: false }).limit(5);
   const { data: ms } = await db.from('boletos_email_mensagens').select('remetente, assunto, recebido_em').gt('com_senha', 0).order('recebido_em', { ascending: false }).limit(5);
   const erro = /^Erro/.test(x.ultimo_status || ''), parado = x.situacao === 'ativo' && Date.parse(x.ultima_conexao || 0) < Date.now() - 50 * 3600e3;
   const selo = x.situacao === 'desligado' ? '<span class="selo erro">Não ligado</span>' : x.situacao === 'aguardando' ? '<span class="selo">Aguardando o script</span>' : erro ? '<span class="selo erro">Erro</span>' : parado ? '<span class="selo erro">Script sem falar</span>' : '<span class="selo ok">Ativo</span>';
+  const envioParado = x.envio_situacao === 'ativo' && Date.parse(x.envio_ultima_conexao || 0) < Date.now() - 6 * 3600e3;
+  const seloEnvio = x.envio_situacao === 'desligado' ? '<span class="selo erro">Não ligado</span>' : x.envio_situacao === 'aguardando' ? '<span class="selo">Aguardando o script</span>' : /^Erro/.test(x.envio_status || '') ? '<span class="selo erro">Erro</span>' : envioParado ? '<span class="selo erro">Script sem falar</span>' : '<span class="selo ok">Ativo</span>';
   return `<div class="cartao"><h3>Boletos pelo e-mail ${selo}</h3>
     <p class="sub">Uma vez por dia, um script na conta Google da NOX procura boletos em PDF e o sistema anexa cada um na conta certa. O que não bate fica em Contas a pagar para conferir. Ele só lê o e-mail, não paga e não cria conta.</p>
     <table>${x.ultimo_status ? `<tr><td colspan="2" style="${erro || parado ? 'color:var(--erro)' : ''}">${x.ultima_conexao ? dataHoraBR(x.ultima_conexao) + ' · ' : ''}${esc(x.ultimo_status)}</td></tr>` : ''}
       ${ms?.length ? `<tr><td colspan="2"><b>PDF com senha, não lido:</b> ${ms.map(y => `${esc(y.assunto || '')} (${esc(y.remetente || '')}, ${dataHoraBR(y.recebido_em)})`).join('; ')}</td></tr>` : ''}</table>
-    ${ctx.admin ? `<div class="acoes-integ"><button class="btn fino${x.situacao === 'ativo' ? '' : ' primario'}" type="button" id="boletosScript">Gerar script do e-mail…</button></div>` : ''}</div>`;
+    ${ctx.admin ? `<div class="acoes-integ"><button class="btn fino${x.situacao === 'ativo' ? '' : ' primario'}" type="button" id="boletosScript">Gerar script do e-mail…</button><button class="btn fino" type="button" id="boletosCpf">${x.cpf_guardado_em ? 'Trocar CPF das faturas…' : 'CPF para abrir faturas…'}</button></div>` : ''}</div>
+  <div class="cartao"><h3>Pedido de boleto ao fornecedor ${seloEnvio}</h3>
+    <p class="sub">Quando um fornecedor da lista manda a nota com o boleto só por link, o sistema pede o PDF. O e-mail sai da conta do financeiro, por um script que só envia.</p>
+    <table>${x.envio_status ? `<tr><td colspan="2" style="${/^Erro/.test(x.envio_status) || envioParado ? 'color:var(--erro)' : ''}">${x.envio_ultima_conexao ? dataHoraBR(x.envio_ultima_conexao) + ' · ' : ''}${esc(x.envio_status)}</td></tr>` : ''}
+      ${(pd || []).map(p => `<tr><td>${esc(p.fornecedor?.nome_fantasia || p.fornecedor?.nome || '')}<br><small class="sub2">${esc(p.assunto)}</small></td><td class="n">${p.situacao === 'enviado' ? 'Enviado em ' + dataHoraBR(p.enviado_em) : p.situacao === 'pendente' ? 'Na fila' : p.situacao === 'cancelado' ? 'Cancelado' : `<span style="color:var(--erro)">${p.situacao === 'erro' ? 'Não saiu: ' + esc(p.erro || '') : 'Sem confirmação de envio'}</span>`}</td></tr>`).join('')}</table>
+    ${ctx.admin ? `<div class="acoes-integ"><button class="btn fino${x.envio_situacao === 'ativo' ? '' : ' primario'}" type="button" id="envioScript">Gerar script de envio…</button></div>` : ''}</div>`;
+}
+// O CPF vai direto para o cofre e nunca volta para a tela
+function cpfDasFaturas() {
+  const m = abrirModal(`<h2>CPF para abrir faturas com senha</h2><p class="sub" style="margin:0 0 8px">Algumas faturas (como a da Claro) usam os números do CPF do titular como senha. Ele fica guardado no cofre do sistema e só serve para abrir esses PDFs.</p>
+    <label>CPF do titular<input id="cpfV" inputmode="numeric" autocomplete="off" maxlength="14"></label>
+    <div class="acoes"><button class="btn" id="cpfX" type="button">Cancelar</button><button class="btn primario" id="cpfOk" type="button">Guardar</button></div>`);
+  m.querySelector('#cpfX').onclick = () => m.remove();
+  m.querySelector('#cpfOk').onclick = async () => {
+    const bt = m.querySelector('#cpfOk'); bt.disabled = true;
+    const { data, error } = await db.functions.invoke('boletos-email', { body: { acao: 'cpf', cpf: m.querySelector('#cpfV').value } });
+    let msg = data?.erro; if (!msg && error?.context) { try { msg = (await error.context.json()).erro; } catch { /* segue */ } }
+    bt.disabled = false; if (error || msg) return aviso(msg || error.message, true);
+    m.remove(); aviso('CPF guardado: as faturas com senha serão lidas de novo na próxima leitura'); carregar();
+  };
 }
 function scriptFaturasEmail(conta, tipo) {
-  const bol = tipo === 'boletos';
-  const m = abrirModal(`<h2>${bol ? 'Boletos' : 'Conta de luz'} · script do e-mail</h2><p class="sub" style="margin:0 0 8px">Gera uma chave nova. Se já houver um script instalado, ele para até você colar o novo.</p><div id="pRes"></div>
+  const envio = tipo === 'envio', bol = tipo === 'boletos' || envio;
+  const m = abrirModal(`<h2>${envio ? 'Pedido de boleto · script de envio' : (bol ? 'Boletos' : 'Conta de luz') + ' · script do e-mail'}</h2><p class="sub" style="margin:0 0 8px">Gera uma chave nova. Se já houver um script instalado, ele para até você colar o novo.</p><div id="pRes"></div>
     <div class="acoes"><button class="btn" id="pX" type="button">Fechar</button><button class="btn primario" id="pOk" type="button">Gerar script</button></div>`);
   m.querySelector('#pX').onclick = () => m.remove();
   m.querySelector('#pOk').onclick = async () => {
     const bt = m.querySelector('#pOk'); bt.disabled = true; bt.textContent = 'Gerando…';
-    const { data, error } = await db.functions.invoke(bol ? 'boletos-email' : 'faturas-email', { body: { acao: 'script', ...(bol ? {} : { conta }) } });
+    const { data, error } = await db.functions.invoke(bol ? 'boletos-email' : 'faturas-email', { body: { acao: envio ? 'envio' : 'script', ...(bol ? {} : { conta }) } });
     let msg = data?.erro; if (!msg && error?.context) { try { msg = (await error.context.json()).erro; } catch { /* segue */ } }
     bt.disabled = false; bt.textContent = 'Gerar script';
     if (error || msg || !data?.script) return aviso(msg || error?.message || 'Não gerou', true);
     bt.style.display = 'none';
     m.querySelector('#pRes').innerHTML = `<ol style="margin:6px 0 8px 18px;padding:0;font-size:13px;line-height:1.6">
-        <li>Entre em <b>script.google.com</b> com a conta ${bol ? '<b>noxpecas@noxpecas.com.br</b>' : 'que recebe os e-mails da EDP'} e clique em <b>Novo projeto</b>.</li>
+        <li>Entre em <b>script.google.com</b> com a conta ${envio ? '<b>financeiro.noxpecas@gmail.com</b>' : bol ? '<b>noxpecas@noxpecas.com.br</b>' : 'que recebe os e-mails da EDP'} e clique em <b>Novo projeto</b>.</li>
         <li>Apague o que estiver em <b>Código.gs</b> e cole o <b>texto 1</b>.</li>
         <li>Em <b>Configurações do projeto</b> (engrenagem), marque <b>Mostrar o arquivo de manifesto "appsscript.json"</b>. Volte ao editor, abra esse arquivo, apague tudo e cole o <b>texto 2</b>.</li>
-        <li>Salve os dois, abra <b>Código.gs</b>, escolha a função <b>instalar</b>, clique em <b>Executar</b> e autorize. O Google pede só para <b>ver</b> os e-mails.</li></ol>
+        <li>Salve os dois, abra <b>Código.gs</b>, escolha a função <b>instalar</b>, clique em <b>Executar</b> e autorize. O Google pede só para <b>${envio ? 'enviar' : 'ver'}</b> os e-mails.</li></ol>
       <div class="acoes" style="justify-content:flex-start"><button class="btn primario" data-cop="script" type="button">Copiar texto 1</button><button class="btn primario" data-cop="manifesto" type="button">Copiar texto 2</button></div>`;
     m.querySelectorAll('[data-cop]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(data[b.dataset.cop]); aviso('Copiado'); } catch { aviso('O navegador não deixou copiar', true); } });
     carregar();
