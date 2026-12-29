@@ -919,3 +919,12 @@ tr:has(.tg.cartao) > td:first-child { box-shadow: inset 4px 0 0 #6d28d9; }
 .rc-qt { font-weight: 400; color: var(--texto-suave); }
 .rc-env > span:first-child { flex: 1; }
 .rc-pessoa .rc-sit { align-self: flex-start; }
+/* Busca das listas: trecho achado em amarelo, número exato em destaque e aviso do que ficou fora da empresa/filtros */
+mark.achado, td.achado { background: #ffe58a; color: inherit; border-radius: 3px; padding: 0 1px; }
+td small.onde-achou { color: var(--texto-suave); white-space: normal; max-width: 320px; overflow-wrap: anywhere; }
+tr.achado-exato td { background: #fff8dc; }
+.busca-fora { margin: 0 0 8px; padding: 8px 12px; border: 1px solid var(--linha); border-left: 3px solid var(--alerta); border-radius: 8px; background: var(--superficie); font-size: 13px; }
+.busca-fora[hidden] { display: none; }
+.busca-fora > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 3px 0; }
+.cat-sel .vazio { padding: 0; }   /* o "Todos" da categoria herdava o espaço das listas vazias e esticava o painel */
+.painel-filtros .cat-sel { min-height: 0; padding-top: 5px; padding-bottom: 5px; font-size: 12.5px; }

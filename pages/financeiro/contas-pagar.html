@@ -6,7 +6,7 @@
 <title>Contas a pagar · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612280037">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612282013">
 <style>
   .aviso-box { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 6px 0; }
   .modal-fundo:is(#mPrazo, #mNfp, #mFila) > .modal { max-width: 1040px; max-height: calc(100vh - 32px); overflow: auto; }   /* listas largas */
@@ -59,13 +59,13 @@
 <body data-modulo="pagar" data-titulo="Contas a pagar" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612280037"></script>
-<script src="../../assets/js/ui.js?v=202612280037"></script>
-<script src="../../assets/js/auth.js?v=202612280037"></script>
-<script src="../../assets/js/layout.js?v=202612280037"></script>
-<script src="../../assets/js/cadastro.js?v=202612280037"></script>
-<script src="../../assets/js/comprovante.js?v=202612280037"></script>
-<script src="../../assets/js/nf-vinculo.js?v=202612280037"></script>
+<script src="../../assets/js/supabase.js?v=202612282013"></script>
+<script src="../../assets/js/ui.js?v=202612282013"></script>
+<script src="../../assets/js/auth.js?v=202612282013"></script>
+<script src="../../assets/js/layout.js?v=202612282013"></script>
+<script src="../../assets/js/cadastro.js?v=202612282013"></script>
+<script src="../../assets/js/comprovante.js?v=202612282013"></script>
+<script src="../../assets/js/nf-vinculo.js?v=202612282013"></script>
 <script>
 /* =====================================================================
    Contas a pagar
@@ -824,7 +824,7 @@ function tagPixML(r) {
 const cfg = {
   tabela: 'titulos_pagar', modulo: 'pagar', titulo: 'Contas a pagar', singular: 'título', plural: 'títulos',
   subtitulo: 'Despesas e títulos por empresa. Compra de produto entra pelo pedido de compra / NF; aqui, manualmente, só despesas.',
-  dicaBusca: 'fornecedor, documento, OC 529, NF 1234, PC 52…', chavesBusca: true, ordem: 'data_vencimento', revisao: false, porEmpresa: true,
+  dicaBusca: 'fornecedor, valor, nº do título, NF 1234, PC 52…', chavesBusca: true, buscaNumero: true, colunaAchado: 'fornecedor_id', ordem: 'data_vencimento', revisao: false, porEmpresa: true,
   filtrosExtras: [
     { id: 'grupo', label: 'Situação', padrao: 'abertos', opcoes: [{ v: 'abertos', n: 'Em aberto (a pagar)' }, { v: 'vencidos', n: 'Vencidos' }, { v: 'hoje', n: 'Vencem hoje' }, { v: 'urgentes', n: 'Urgentes' }, { v: 'programados', n: 'Programados' },
         { v: 'parcial', n: 'Pago parcial' }, { v: 'pago', n: 'Pagos' }, { v: 'cancelado', n: 'Cancelados' }],
@@ -940,13 +940,18 @@ const cfg = {
     return extraAtual;
   },
   colunasExtras: [
+    { label: 'Nº do título', soExportar: true, texto: r => r.id },
     { label: 'Categoria', texto: (r, e) => (e.rateio[r.id] || []).length ? 'Rateio: ' + e.rateio[r.id].map(x => `${cat(x.categoria_financeira_id)?.nome || '?'} ${reais(x.valor)}`).join(' | ') : (cat(r.categoria_financeira_id)?.nome || ''),
       html: (r, e) => (e.rateio[r.id] || []).length ? `<span title="${esc(e.rateio[r.id].map(x => `${cat(x.categoria_financeira_id)?.nome}: ${reais(x.valor)}`).join('\n'))}">${esc(cat(e.rateio[r.id][0].categoria_financeira_id)?.nome || '')} <small class="sub2" style="display:inline">+${e.rateio[r.id].length - 1}</small></span>` : esc(cat(r.categoria_financeira_id)?.nome || '') },
     { label: 'Prazo', soExportar: true, texto: r => textoPrazo(r) },
     { label: 'Conta', soExportar: true, texto: (r, e) => { const p = (e.pagamentos[r.id] || []).filter(x => !x.estornado); return conta(p.length ? p.at(-1).conta_bancaria_id : r.conta_bancaria_id)?.descricao || ''; } }
   ],
   textoBuscaExtra: (r, e) => `${e.docsPc?.[r.pedido_compra_id] || ''} ${e.docsNf?.[r.nf_entrada_id] || ''} ${r.origem_ref?.pedido_compra || r.origem_ref?.pedido || ''} ${r.origem_ref?.nf ? 'NF ' + r.origem_ref.nf : ''} ${cat(r.categoria_financeira_id)?.codigo || ''} ${conta(r.conta_bancaria_id)?.descricao || ''} ${r.descricao || ''} ${r.origem_ref?.fornecedor_tiny || ''} ${r.origem_ref?.categoria_tiny || ''} ${r.origem_ref?.tiny_id || ''} ${Number(r.valor || 0).toFixed(2).replace('.', ',')}`,
-  subtituloLinha: r => [r.projecao ? 'projeção' : '', extraAtual.anexos?.[r.id]?.length ? `📎 ${extraAtual.anexos[r.id].length}` : ''].filter(Boolean).join(' · '),
+  // Onde a busca pode ter achado, quando não está à vista na lista (mesmos dados do textoBuscaExtra)
+  lugaresBusca: (r, e) => [['Pedido / NF', `${e.docsPc?.[r.pedido_compra_id] || ''} ${e.docsNf?.[r.nf_entrada_id] || ''} ${r.origem_ref?.pedido_compra || r.origem_ref?.pedido || ''} ${r.origem_ref?.nf ? 'NF ' + r.origem_ref.nf : ''}`],
+    ['Nº no Tiny', r.origem_ref?.tiny_id], ['Nome no Tiny', r.origem_ref?.fornecedor_tiny], ['Categoria no Tiny', r.origem_ref?.categoria_tiny],
+    ['Código da categoria', cat(r.categoria_financeira_id)?.codigo], ['Conta prevista', conta(r.conta_bancaria_id)?.descricao], ['Valor', Number(r.valor || 0).toFixed(2).replace('.', ',')]],
+  subtituloLinha: r => [`#${r.id}`, r.projecao ? 'projeção' : '', extraAtual.anexos?.[r.id]?.length ? `📎 ${extraAtual.anexos[r.id].length}` : ''].filter(Boolean).join(' · '),
   resumo: v => {
     window.__visiveisNox = v;
     return `<button type="button" class="btn discreto fino nao-imprimir" id="btnAging" title="Saldo a pagar por faixa de prazo, por empresa">Relatório de prazos (aging)</button>`;
@@ -1157,7 +1162,7 @@ const cfg = {
         });
       } }
   ],
-  tituloRegistro: r => [FORN.find(f => f.v === r.fornecedor_id)?.n || colaborador(r) || (rhTotal(r) ? 'RH' : ''), r.documento].filter(Boolean).join(' · ') || r.descricao || 'Título',
+  tituloRegistro: r => [r.id ? `#${r.id}` : '', FORN.find(f => f.v === r.fornecedor_id)?.n || colaborador(r) || (rhTotal(r) ? 'RH' : ''), r.documento, (r.fornecedor_id || r.documento) ? '' : r.descricao].filter(Boolean).join(' · ') || 'Título',
   chaveHistorico: r => r.documento || r.id,
   msgDuplicado: 'Título duplicado'
 };
