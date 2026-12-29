@@ -6,7 +6,7 @@
 <title>Integrações · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612290401">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612290224">
 <style>
   .integ { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; margin-bottom: 20px; }
   .integ .cartao { padding: 14px 16px; }
@@ -33,10 +33,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612290401"></script>
-<script src="../../assets/js/ui.js?v=202612290401"></script>
-<script src="../../assets/js/auth.js?v=202612290401"></script>
-<script src="../../assets/js/layout.js?v=202612290401"></script>
+<script src="../../assets/js/supabase.js?v=202612290224"></script>
+<script src="../../assets/js/ui.js?v=202612290224"></script>
+<script src="../../assets/js/auth.js?v=202612290224"></script>
+<script src="../../assets/js/layout.js?v=202612290224"></script>
 <script>
 const RECURSOS = { contas_pagar: 'Contas a pagar', contas_receber: 'Contas a receber', pedidos: 'Pedidos', notas_entrada: 'NF de entrada', notas_saida: 'NF de saída', contatos: 'Contatos' };
 const SIT = { fila: 'Na fila', rodando: 'Lendo…', ok: 'Concluído', erro: 'Erro', parado: 'Parado' };
@@ -86,6 +86,7 @@ async function carregar() {
   html += await cartaoBtgPlanilha();
   html += await cartaoBtgCredito();
   html += await cartaoFaturasEmail();
+  html += await cartaoBoletosEmail();
   html += await cartaoRhid();
   // Certificado digital A1 por empresa (SEFAZ: notas emitidas contra a NOX)
   const [{ data: certs }, { data: ctl }] = await Promise.all([db.from('sefaz_certificados').select('*'), db.from('sefaz_dfe_controle').select('*')]);
@@ -112,6 +113,7 @@ async function carregar() {
   document.getElementById('btgScript')?.addEventListener('click', () => scriptBtgPlanilha());
   document.getElementById('btgCartaoScript')?.addEventListener('click', () => scriptBtgPlanilha('cartao'));
   document.querySelectorAll('[data-leitor]').forEach(b => b.onclick = () => scriptFaturasEmail(Number(b.dataset.leitor)));
+  document.getElementById('boletosScript')?.addEventListener('click', () => scriptFaturasEmail(null, 'boletos'));
   document.getElementById('rhidAtivar')?.addEventListener('click', ativarRhid);
   document.getElementById('rhidBuscar')?.addEventListener('click', buscarRhid);
   document.querySelectorAll('[data-cert]').forEach(b => b.onclick = () => enviarCertificado(Number(b.dataset.cert)));
@@ -400,19 +402,33 @@ async function cartaoFaturasEmail() {
       return `<tr><td><b>Luz do galpão</b></td><td>${selo}</td></tr>${x.ultimo_status ? `<tr><td colspan="2" style="${erro || parado ? 'color:var(--erro)' : ''}">${x.ultima_conexao ? dataHoraBR(x.ultima_conexao) + ' · ' : ''}${esc(x.ultimo_status)}</td></tr>` : ''}`; }).join('')}</table>
     ${ctx.admin ? `<div class="acoes-integ">${st.map(x => `<button class="btn fino${x.situacao === 'ativo' ? '' : ' primario'}" type="button" data-leitor="${x.conta_variavel_id}">Gerar script do e-mail…</button>`).join('')}</div>` : ''}</div>`;
 }
-function scriptFaturasEmail(conta) {
-  const m = abrirModal(`<h2>Conta de luz · script do e-mail</h2><p class="sub" style="margin:0 0 8px">Gera uma chave nova. Se já houver um script instalado, ele para até você colar o novo.</p><div id="pRes"></div>
+/* ---------- Boletos em PDF pelo e-mail · SQL 275 ---------- */
+async function cartaoBoletosEmail() {
+  const { data: x, error } = await db.from('leitor_boletos').select('situacao, ultima_conexao, ultimo_status').eq('id', 1).maybeSingle();
+  if (error || !x) return '';
+  const { data: ms } = await db.from('boletos_email_mensagens').select('remetente, assunto, recebido_em').gt('com_senha', 0).order('recebido_em', { ascending: false }).limit(5);
+  const erro = /^Erro/.test(x.ultimo_status || ''), parado = x.situacao === 'ativo' && Date.parse(x.ultima_conexao || 0) < Date.now() - 50 * 3600e3;
+  const selo = x.situacao === 'desligado' ? '<span class="selo erro">Não ligado</span>' : x.situacao === 'aguardando' ? '<span class="selo">Aguardando o script</span>' : erro ? '<span class="selo erro">Erro</span>' : parado ? '<span class="selo erro">Script sem falar</span>' : '<span class="selo ok">Ativo</span>';
+  return `<div class="cartao"><h3>Boletos pelo e-mail ${selo}</h3>
+    <p class="sub">Uma vez por dia, um script na conta Google da NOX procura boletos em PDF e o sistema anexa cada um na conta certa. O que não bate fica em Contas a pagar para conferir. Ele só lê o e-mail, não paga e não cria conta.</p>
+    <table>${x.ultimo_status ? `<tr><td colspan="2" style="${erro || parado ? 'color:var(--erro)' : ''}">${x.ultima_conexao ? dataHoraBR(x.ultima_conexao) + ' · ' : ''}${esc(x.ultimo_status)}</td></tr>` : ''}
+      ${ms?.length ? `<tr><td colspan="2"><b>PDF com senha, não lido:</b> ${ms.map(y => `${esc(y.assunto || '')} (${esc(y.remetente || '')}, ${dataHoraBR(y.recebido_em)})`).join('; ')}</td></tr>` : ''}</table>
+    ${ctx.admin ? `<div class="acoes-integ"><button class="btn fino${x.situacao === 'ativo' ? '' : ' primario'}" type="button" id="boletosScript">Gerar script do e-mail…</button></div>` : ''}</div>`;
+}
+function scriptFaturasEmail(conta, tipo) {
+  const bol = tipo === 'boletos';
+  const m = abrirModal(`<h2>${bol ? 'Boletos' : 'Conta de luz'} · script do e-mail</h2><p class="sub" style="margin:0 0 8px">Gera uma chave nova. Se já houver um script instalado, ele para até você colar o novo.</p><div id="pRes"></div>
     <div class="acoes"><button class="btn" id="pX" type="button">Fechar</button><button class="btn primario" id="pOk" type="button">Gerar script</button></div>`);
   m.querySelector('#pX').onclick = () => m.remove();
   m.querySelector('#pOk').onclick = async () => {
     const bt = m.querySelector('#pOk'); bt.disabled = true; bt.textContent = 'Gerando…';
-    const { data, error } = await db.functions.invoke('faturas-email', { body: { acao: 'script', conta } });
+    const { data, error } = await db.functions.invoke(bol ? 'boletos-email' : 'faturas-email', { body: { acao: 'script', ...(bol ? {} : { conta }) } });
     let msg = data?.erro; if (!msg && error?.context) { try { msg = (await error.context.json()).erro; } catch { /* segue */ } }
     bt.disabled = false; bt.textContent = 'Gerar script';
     if (error || msg || !data?.script) return aviso(msg || error?.message || 'Não gerou', true);
     bt.style.display = 'none';
     m.querySelector('#pRes').innerHTML = `<ol style="margin:6px 0 8px 18px;padding:0;font-size:13px;line-height:1.6">
-        <li>Entre em <b>script.google.com</b> com a conta que recebe os e-mails da EDP e clique em <b>Novo projeto</b>.</li>
+        <li>Entre em <b>script.google.com</b> com a conta ${bol ? '<b>noxpecas@noxpecas.com.br</b>' : 'que recebe os e-mails da EDP'} e clique em <b>Novo projeto</b>.</li>
         <li>Apague o que estiver em <b>Código.gs</b> e cole o <b>texto 1</b>.</li>
         <li>Em <b>Configurações do projeto</b> (engrenagem), marque <b>Mostrar o arquivo de manifesto "appsscript.json"</b>. Volte ao editor, abra esse arquivo, apague tudo e cole o <b>texto 2</b>.</li>
         <li>Salve os dois, abra <b>Código.gs</b>, escolha a função <b>instalar</b>, clique em <b>Executar</b> e autorize. O Google pede só para <b>ver</b> os e-mails.</li></ol>
