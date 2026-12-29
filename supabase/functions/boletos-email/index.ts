@@ -8,8 +8,8 @@
 //  · acao "aceitar" (quem altera o contas a pagar): a pessoa confirmou quem recebe; tenta anexar de novo.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { chavePublica, chaveServidor } from '../_shared/chaves.ts';
-import { cpfValido, nfDaChave, senhasPossiveis } from './codigo.ts';
-import { lerPdf } from './pdf.ts';
+import { boletosDoTexto, cpfValido, lerTexto, nfDaChave, senhasPossiveis } from './codigo.ts';
+import { type Achado, lerPdf } from './pdf.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const resp = (c: unknown, s = 200) => new Response(JSON.stringify(c), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
@@ -55,6 +55,19 @@ function enviar() {
   if (falhas.length) throw new Error(falhas.length + ' e-mail(s) com erro: ' + falhas[0]);
 }
 
+// Texto do e-mail, sem formatação: alguns fornecedores escrevem o código do boleto ou o vencimento só nele
+function texto(p) {
+  let t = '';
+  (function andar(x) {
+    if (/^text\\/(plain|html)$/.test(x.mimeType || '') && !x.filename && x.body && x.body.data && t.length < 40000) {
+      const d = x.body.data, s = Utilities.newBlob(typeof d === 'string' ? Utilities.base64DecodeWebSafe(d) : d).getDataAsString('UTF-8');
+      t += '\\n' + s.replace(/<(style|script)[\\s\\S]*?<\\/\\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/[ \\t]+/g, ' ');
+    }
+    (x.parts || []).forEach(andar);
+  })(p);
+  return t.slice(0, 40000);
+}
+
 function lerMensagem(id) {
   const m = Gmail.Users.Messages.get('me', id, { format: 'full' });
   const cab = n => ((m.payload.headers || []).filter(h => h.name.toLowerCase() === n)[0] || { value: '' }).value;
@@ -70,7 +83,7 @@ function lerMensagem(id) {
     }
     (p.parts || []).forEach(andar);
   })(m.payload);
-  return { id: id, recebido: Number(m.internalDate), de: (cab('from').match(/[^<\\s]+@[^>\\s]+/) || [''])[0].toLowerCase(), assunto: cab('subject').slice(0, 300), assinatura: cab('authentication-results').slice(0, 2000), pdfs: pdfs };
+  return { id: id, recebido: Number(m.internalDate), de: (cab('from').match(/[^<\\s]+@[^>\\s]+/) || [''])[0].toLowerCase(), assunto: cab('subject').slice(0, 300), assinatura: cab('authentication-results').slice(0, 2000), texto: texto(m.payload), pdfs: pdfs };
 }
 
 function mandar(o) {
@@ -130,6 +143,7 @@ async function gerarScript(por: string) {
   if (error) throw new Error('Não guardou a chave no cofre: ' + error.message);
   const { error: e2 } = await situar({ situacao: 'aguardando', chave_gerada_em: agora(), chave_gerada_por: por, ultimo_status: 'Chave nova gerada. Falta instalar o script.' });
   if (e2) throw new Error(e2.message);
+  const { error: e3 } = await db.rpc('boletos_email_reler'); if (e3) console.error('reler', e3.message);
   return { script: montarScript(chave), manifesto: MANIFESTO };
 }
 
@@ -138,6 +152,7 @@ async function anexar(id: number, titulos: number[]) {
   const { data: b } = await db.from('boletos_email').select('linha, valor, vencimento, caminho').eq('id', id).single();
   const { data: ts } = await db.from('titulos_pagar').select('id, empresa_id, origem_ref').in('id', titulos);
   const { data: tem } = await db.from('titulos_anexos').select('titulo_id').eq('tipo', 'pagar').eq('categoria', 'boleto').in('titulo_id', titulos);
+  if (!b?.caminho) return;   // código veio escrito no e-mail, sem PDF
   const nome = `BOLETO_${b!.vencimento}_${Number(b!.valor).toFixed(2).replace('.', '-')}.pdf`;
   for (const t of ts || []) {
     if (t.origem_ref?.fonte || tem?.some(x => x.titulo_id === t.id)) continue;
@@ -154,23 +169,33 @@ async function lerMensagem(e: any) {
   const pdfs = Array.isArray(e.pdfs) ? e.pdfs.slice(0, 30) : [];
   const { data: cpf } = await db.rpc('leitor_boletos_cpf_ler'), senhas = senhasPossiveis(cpf || null);
   const ruim = /\b(dkim|dmarc)=fail\b/i.test(String(e.assinatura ?? '')) && !/\b(dkim|dmarc)=pass\b/i.test(e.assinatura);
-  let boletos = 0, senha = 0;
+  const corpo = String(e.texto ?? '').slice(0, 40000), confirmado = /\b(dkim|dmarc)=pass\b/i.test(String(e.assinatura ?? ''));
+  let boletos = 0, senha = 0, empresa: number | null = null; const vistos = new Set<string>(), chaves = new Set<string>();
+  const registrar = async (b: Achado, arquivo: string | null, bytes: Uint8Array | null, problema: string | null) => {
+    boletos++; vistos.add(b.linha);
+    let caminho = '';
+    if (bytes) {
+      caminho = `pagar/boletos-email/${b.linha}.pdf`;
+      const { data: ja } = await db.from('boletos_email').select('id, caminho').eq('linha', b.linha).maybeSingle();
+      if (!ja?.caminho) { const up = await db.storage.from('financeiro').upload(caminho, bytes, { contentType: 'application/pdf', upsert: true }); if (up.error) throw new Error(up.error.message); }
+      if (ja && !ja.caminho) { const { error } = await db.from('boletos_email').update({ caminho, arquivo }).eq('id', ja.id); if (error) throw new Error(error.message); }   // antes só tinha o código
+    }
+    const comum = { p_mensagem: e.id, p_recebido: new Date(e.recebido).toISOString(), p_remetente: curto(e.de, 200), p_arquivo: arquivo, p_caminho: caminho, p_empresa: b.empresa, p_cnpjs: b.cnpjs, p_numeros: b.numeros, p_problema: problema };
+    const { data: r, error } = b.codigo ? await db.rpc('boleto_consumo_receber', { p_codigo: b.codigo, p_valor: b.valor, p_vencimento: b.vencimento, ...comum }) : await db.rpc('boleto_email_receber', { p_linha: b.linha, ...comum });
+    if (error) throw new Error(error.message);
+    if (comPdf(r)) await anexar(r.id, r.titulos);
+  };
   for (const p of pdfs) {
     let bytes: Uint8Array; try { bytes = Uint8Array.from(atob(String(p.dados)), c => c.charCodeAt(0)); } catch { continue; }
     if (new TextDecoder('latin1').decode(bytes.slice(0, 5)) !== '%PDF-') continue;
-    const { achados, erro } = await lerPdf(bytes, senhas); if (erro === 'senha') senha++;
-    for (const b of achados) {
-      boletos++;
-      const caminho = `pagar/boletos-email/${b.linha}.pdf`;
-      const { data: ja } = await db.from('boletos_email').select('id').eq('linha', b.linha).maybeSingle();
-      if (!ja) { const up = await db.storage.from('financeiro').upload(caminho, bytes, { contentType: 'application/pdf', upsert: true }); if (up.error) throw new Error(up.error.message); }
-      const problema = ruim ? 'ATENÇÃO, o e-mail não passou na checagem de remetente (pode ser golpe)' : !b.cnpjs.length ? 'o boleto não mostra o CNPJ de quem recebe' : null;
-      const { data: r, error } = await db.rpc('boleto_email_receber', { p_linha: b.linha, p_mensagem: e.id, p_recebido: new Date(e.recebido).toISOString(), p_remetente: curto(e.de, 200), p_arquivo: curto(p.nome, 200),
-        p_caminho: caminho, p_empresa: b.empresa, p_cnpjs: b.cnpjs, p_numeros: b.numeros, p_problema: problema });
-      if (error) throw new Error(error.message);
-      if (comPdf(r)) await anexar(r.id, r.titulos);
-    }
+    const lido = await lerPdf(bytes, senhas, corpo); if (lido.erro === 'senha') senha++;
+    lido.chaves.forEach(k => chaves.add(k)); empresa ??= lido.empresa;
+    for (const b of lido.achados) await registrar(b, curto(p.nome, 200), bytes, ruim ? 'ATENÇÃO, o e-mail não passou na checagem de remetente (pode ser golpe)' : !b.cnpjs.length ? 'o boleto não mostra o CNPJ de quem recebe' : null);
   }
+  // código escrito no e-mail, sem o PDF: quem recebe vem da nota em anexo, e o remetente precisa estar confirmado
+  const t = lerTexto(corpo), cnpjs = [...new Set([...t.cnpjs, ...[...chaves].map(k => k.slice(6, 20))])], numeros = [...new Set([...[...chaves].map(k => String(Number(k.slice(25, 34)))), ...t.numeros])];
+  for (const b of boletosDoTexto(corpo).slice(0, 30)) if (!vistos.has(b.linha))
+    await registrar({ ...b, cnpjs, numeros, empresa: t.empresa ?? empresa }, null, null, !confirmado ? 'ATENÇÃO, o código veio escrito no e-mail e o remetente não foi confirmado (pode ser golpe)' : !cnpjs.length ? 'o código veio escrito no e-mail, sem o CNPJ de quem recebe' : null);
   if (!boletos && !senha && !ruim) {   // veio a nota sem o boleto em PDF: pede, se o fornecedor estiver na lista
     const nfs = [...new Set(pdfs.map((p: any) => nfDaChave(String(p.nome ?? ''))).filter(Boolean))];
     const { error } = await db.rpc('boleto_pedido_criar', { p_mensagem: e.id, p_recebido: new Date(e.recebido).toISOString(), p_remetente: curto(e.de, 200), p_assunto: curto(e.assunto, 300), p_nfs: nfs });
