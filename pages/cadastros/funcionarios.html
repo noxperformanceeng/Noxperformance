@@ -6,23 +6,73 @@
 <title>Colaboradores · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612290119">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612290358">
 </head>
 <body data-modulo="funcionarios" data-titulo="Colaboradores" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612290119"></script>
-<script src="../../assets/js/ui.js?v=202612290119"></script>
-<script src="../../assets/js/auth.js?v=202612290119"></script>
-<script src="../../assets/js/layout.js?v=202612290119"></script>
-<script src="../../assets/js/cadastro.js?v=202612290119"></script>
+<script src="../../assets/js/supabase.js?v=202612290358"></script>
+<script src="../../assets/js/ui.js?v=202612290358"></script>
+<script src="../../assets/js/auth.js?v=202612290358"></script>
+<script src="../../assets/js/layout.js?v=202612290358"></script>
+<script src="../../assets/js/cadastro.js?v=202612290358"></script>
 <script>
 const SIT = [{ v: 'ativo', n: 'Ativo' }, { v: 'ferias', n: 'Férias' }, { v: 'afastado', n: 'Afastado' }, { v: 'desligado', n: 'Desligado' }];
 const CONTRATO = [{ v: 'clt', n: 'CLT' }, { v: 'pj', n: 'PJ' }, { v: 'estagio', n: 'Estágio' }, { v: 'temporario', n: 'Temporário' },
   { v: 'aprendiz', n: 'Aprendiz' }, { v: 'autonomo', n: 'Autônomo / freelancer' }];
 const SETORES = ['Corte', 'Dobra', 'Solda', 'Polimento / acabamento', 'Montagem', 'Usinagem', 'Pintura', 'Almoxarifado', 'Expedição',
   'Compras', 'Comercial', 'Financeiro', 'RH', 'Engenharia', 'Administração', 'Limpeza / manutenção'];
-let USUARIOS = [], ESCALAS_RH = [];
+let USUARIOS = [], ESCALAS_RH = [], ULT_BATIDA = new Map(), PONTO_ULT = null;
+const MOTIVOS_DESL = ['Pedido de demissão', 'Dispensa sem justa causa', 'Dispensa por justa causa', 'Fim do contrato de experiência', 'Fim do contrato por prazo determinado', 'Acordo entre as partes', 'Outro'];
+// Sem batida no ponto há mais de 10 dias (só quando o ponto do relógio está chegando) → texto da pendência ou null
+function semPonto(r) {
+  if (r.situacao !== 'ativo' || r.dispensa_ponto || !PONTO_ULT) return null;
+  const lim = new Date(PONTO_ULT + 'T12:00'); lim.setDate(lim.getDate() - 10); const l = lim.toLocaleDateString('sv-SE');
+  if (r.data_admissao && r.data_admissao > l) return null;
+  const u = ULT_BATIDA.get(r.id);
+  return !u ? 'nunca bateu ponto' : u < l ? 'sem batida desde ' + u.slice(8, 10) + '/' + u.slice(5, 7) : null;
+}
+// Telas e ações do login da pessoa (só para quem cuida de usuários)
+function acessoHtml(r, e) {
+  if (!e.acesso) return '';
+    if (!r.usuario_id) return `<div class="secao">Telas e ações no sistema</div><div class="info">
+      <div>Sem login ligado. Para dar acesso: convide o e-mail da pessoa no Supabase (Authentication → Invite), depois escolha o login acima em <b>Usuário do sistema</b> e o perfil aqui.</div></div>`;
+    const u = e.acesso.us.find(x => x.id === r.usuario_id); if (!u) return '';
+    const nome = id => e.acesso.mo.find(m => m.id === id)?.nome || id;
+    const mais = e.acesso.aj.filter(x => x.usuario_id === u.id && x.nivel !== 'nenhum').map(x => nome(x.modulo_id));
+    const menos = e.acesso.aj.filter(x => x.usuario_id === u.id && x.nivel === 'nenhum').map(x => nome(x.modulo_id));
+    const acoes = e.acesso.ua.filter(x => x.usuario_id === u.id && x.permitido).map(x => e.acesso.ac.find(a => a.id === x.acao_id)?.nome).filter(Boolean);
+    return `<div class="secao">Telas e ações no sistema</div><div class="info">
+      <div>Perfil: ${e.acesso.admin && e.acesso.pf.length
+        ? `<select data-perfil-func="${esc(u.id)}" style="max-width:260px"><option value="">— sem perfil —</option>${e.acesso.pf.map(p => `<option value="${esc(p.id)}"${p.id === u.perfil_id ? ' selected' : ''}>${esc(p.nome)}</option>`).join('')}</select>`
+        : `<b>${esc(u.perfis?.nome || 'sem perfil')}</b>`}${u.ativo ? '' : ' · <b>login inativo</b>'}</div>
+      <div>Telas a mais: <b>${esc(mais.join(', ') || '—')}</b></div>
+      <div>Telas bloqueadas: <b>${esc(menos.join(', ') || '—')}</b></div>
+      <div>Ações liberadas: <b>${esc(u.perfil_id === 'admin' ? 'todas (gestor)' : acoes.join(', ') || 'só as do perfil')}</b></div>
+      <div><a href="${RAIZ}pages/config/usuarios.html?usuario=${encodeURIComponent(u.id)}" style="color:var(--destaque)">Ajustar telas e ações →</a></div></div>`;
+}
+// Desligar em um passo (SQL 274): data e motivo → desligado, login bloqueado, fora da escala, recado ao financeiro
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-desligar]'); if (!b) return;
+  const id = +b.dataset.desligar, nome = b.dataset.nome;
+  const m = abrirModal(`<h2>Desligar ${esc(nome)}</h2>
+    <p class="sub" style="margin:0 0 10px">Marca como desligado, bloqueia o login no sistema, tira da escala e avisa o financeiro para pagar a rescisão (prazo legal: 10 dias).</p>
+    <div class="grade-campos">
+      <div class="campo"><label>Data do desligamento</label><input type="date" id="dlData" value="${new Date().toLocaleDateString('sv-SE')}"></div>
+      <div class="campo l2"><label>Motivo</label><select id="dlMot"><option value="">Escolha…</option>${MOTIVOS_DESL.map(x => `<option>${x}</option>`).join('')}</select></div>
+      <div class="campo l4"><label>Observação (opcional)</label><input id="dlObs" maxlength="300"></div>
+    </div>
+    <div class="acoes"><button class="btn" id="dlN">Cancelar</button><button class="btn primario" id="dlOk">Desligar</button></div>`);
+  const q = s => m.querySelector(s); q('#dlN').onclick = () => m.remove();
+  q('#dlOk').onclick = async () => {
+    if (!q('#dlData').value || !q('#dlMot').value) return aviso('Informe a data e o motivo', true);
+    q('#dlOk').disabled = true;
+    const { data, error } = await db.rpc('funcionario_desligar', { p_id: id, p_data: q('#dlData').value, p_motivo: q('#dlMot').value, p_obs: q('#dlObs').value.trim() || null });
+    if (error) { q('#dlOk').disabled = false; return aviso('Não desligou: ' + error.message, true); }
+    document.querySelectorAll('.modal-fundo').forEach(x => x.remove());
+    aviso(data || 'Colaborador desligado');
+  };
+});
 // Aniversário (nascimento) e tempo de casa (admissão) no mês atual → { dia, anos, hoje } ou null
 function dataNoMes(r, campo) {
   const d = r[campo], hj = new Date().toLocaleDateString('sv-SE');
@@ -91,6 +141,7 @@ montarCadastro({
     { id: 'escala_id', label: 'Escala', tipo: 'select', col: 2, opcoes: () => ESCALAS_RH, secao: 'RH (ponto e vale-transporte)',
       ajuda: 'Dias e horários previstos. Sem escala: segunda a sexta, 8h.' },
     { id: 'codigo_ponto', label: 'Código no relógio', ajuda: 'Só se o relógio não usar PIS nem CPF.' },
+    { id: 'dispensa_ponto', label: 'Dispensado do ponto', tipo: 'bool', ajuda: 'Não bate ponto (sócio, cargo de confiança, externo): o sistema não cobra batida.' },
     { id: 'vt_valor_dia', label: 'VT por dia (R$)', tipo: 'moeda', ajuda: 'Ida e volta. Base da tela Vale-transporte.' },
     { id: 'pis', label: 'PIS', secao: 'Documentos e pagamento', ajuda: 'O relógio de ponto identifica a pessoa pelo PIS ou CPF.' },
     { id: 'ctps', label: 'CTPS' },
@@ -107,35 +158,35 @@ montarCadastro({
   async carregarExtra(linhas, ctx) {
     const [{ data }, esc_] = await Promise.all([db.rpc('usuarios_nomes'), db.from('rh_escalas').select('id, nome').eq('situacao', 'ativo').order('nome')]);
     USUARIOS = (data || []).map(u => ({ v: u.id, n: u.nome }));
+    // última batida de cada um (pendência "sem ponto"); só para quem vê o Ponto
+    if (ctx.pode('ponto')) {
+      const { data: ub } = await db.rpc('rh_ultima_batida');
+      ULT_BATIDA = new Map((ub || []).map(x => [x.funcionario_id, x.ultima]));
+      PONTO_ULT = [...ULT_BATIDA.values()].sort().pop() || null;
+      // ponto parado há mais de 14 dias: não dá para saber quem sumiu
+      if (PONTO_ULT && (Date.now() - new Date(PONTO_ULT + 'T12:00')) / 864e5 > 14) PONTO_ULT = null;
+    }
     ESCALAS_RH = (esc_.data || []).map(e => ({ v: e.id, n: e.nome }));
     // Acesso ao sistema (telas e ações) — só para quem cuida de usuários
-    if (!ctx.pode('usuarios')) return { acesso: null };
+    const podeDesligar = ctx.pode('funcionarios', 'editar');
+    if (!ctx.pode('usuarios')) return { acesso: null, podeDesligar };
     const r = await Promise.all([db.from('usuarios').select('id, perfil_id, ativo, perfis(nome)'), db.from('permissoes_usuario').select('usuario_id, modulo_id, nivel'),
       db.from('usuario_acoes').select('usuario_id, acao_id, permitido'), db.from('acoes').select('id, nome'), db.from('modulos').select('id, nome'),
       db.from('perfis').select('id, nome').order('nome')]);
     const [us, aj, ua, ac, mo, pf] = r.map(x => x.error ? [] : x.data || []);
-    return { acesso: { us, aj, ua, ac, mo, pf, admin: ctx.admin } };
+    return { acesso: { us, aj, ua, ac, mo, pf, admin: ctx.admin }, podeDesligar };
   },
   secaoExtra: (r, e) => {
-    if (!e.acesso) return '';
-    if (!r.usuario_id) return `<div class="secao">Telas e ações no sistema</div><div class="info">
-      <div>Sem login ligado. Para dar acesso: convide o e-mail da pessoa no Supabase (Authentication → Invite), depois escolha o login acima em <b>Usuário do sistema</b> e o perfil aqui.</div></div>`;
-    const u = e.acesso.us.find(x => x.id === r.usuario_id); if (!u) return '';
-    const nome = id => e.acesso.mo.find(m => m.id === id)?.nome || id;
-    const mais = e.acesso.aj.filter(x => x.usuario_id === u.id && x.nivel !== 'nenhum').map(x => nome(x.modulo_id));
-    const menos = e.acesso.aj.filter(x => x.usuario_id === u.id && x.nivel === 'nenhum').map(x => nome(x.modulo_id));
-    const acoes = e.acesso.ua.filter(x => x.usuario_id === u.id && x.permitido).map(x => e.acesso.ac.find(a => a.id === x.acao_id)?.nome).filter(Boolean);
-    return `<div class="secao">Telas e ações no sistema</div><div class="info">
-      <div>Perfil: ${e.acesso.admin && e.acesso.pf.length
-        ? `<select data-perfil-func="${esc(u.id)}" style="max-width:260px"><option value="">— sem perfil —</option>${e.acesso.pf.map(p => `<option value="${esc(p.id)}"${p.id === u.perfil_id ? ' selected' : ''}>${esc(p.nome)}</option>`).join('')}</select>`
-        : `<b>${esc(u.perfis?.nome || 'sem perfil')}</b>`}${u.ativo ? '' : ' · <b>login inativo</b>'}</div>
-      <div>Telas a mais: <b>${esc(mais.join(', ') || '—')}</b></div>
-      <div>Telas bloqueadas: <b>${esc(menos.join(', ') || '—')}</b></div>
-      <div>Ações liberadas: <b>${esc(u.perfil_id === 'admin' ? 'todas (gestor)' : acoes.join(', ') || 'só as do perfil')}</b></div>
-      <div><a href="${RAIZ}pages/config/usuarios.html?usuario=${encodeURIComponent(u.id)}" style="color:var(--destaque)">Ajustar telas e ações →</a></div></div>`;
+    const desl = r.id && r.situacao !== 'desligado' && e.podeDesligar
+      ? `<div class="secao">Desligamento</div><div class="info"><div>Saiu da empresa? Registre aqui: marca como desligado, bloqueia o login, tira da escala e avisa o financeiro da rescisão.</div>
+         <div style="margin-top:6px"><button class="btn fino" type="button" data-desligar="${r.id}" data-nome="${esc(r.nome || '')}">Desligar colaborador…</button></div></div>` : '';
+    return desl + acessoHtml(r, e);
   },
-  subtituloLinha: r => [({ clt: 'CLT', pj: 'PJ', estagio: 'Estágio', temporario: 'Temporário', aprendiz: 'Aprendiz', autonomo: 'Autônomo' })[r.tipo_contrato], datasDoMesTexto(r)].filter(Boolean).join(' · '),
+  subtituloLinha: r => [({ clt: 'CLT', pj: 'PJ', estagio: 'Estágio', temporario: 'Temporário', aprendiz: 'Aprendiz', autonomo: 'Autônomo' })[r.tipo_contrato], datasDoMesTexto(r), semPonto(r) && '⚠ ' + semPonto(r)].filter(Boolean).join(' · '),
   pendencias: [
+    { id: 'sem_ponto', nome: 'Sem batida no ponto', cor: 'alerta', teste: r => !!semPonto(r) },
+    { id: 'desl_passou', nome: 'Desligamento já passou', cor: 'erro', teste: r => r.situacao !== 'desligado' && r.data_demissao && r.data_demissao < new Date().toLocaleDateString('sv-SE') },
+
     { id: 'aniv', nome: '🎂 Aniversário no mês', cor: 'ok', teste: r => !!dataNoMes(r, 'data_nascimento') },
     { id: 'casa', nome: '🏅 Tempo de casa no mês', cor: 'ok', teste: r => !!dataNoMes(r, 'data_admissao') },
     { id: 'sem_cpf', nome: 'Sem CPF', cor: 'erro', bloqueia: true, teste: r => !r.cpf },

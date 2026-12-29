@@ -25,7 +25,11 @@ async function login(email: string, senha: string, dominio?: string | null) {
   const r = await fetch(API + '/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
   const t = await r.text();
   let j: any = {}; try { j = JSON.parse(t); } catch { /* texto */ }
-  if (!r.ok || !j.accessToken) throw new ErroLogin(`o RHiD recusou o login (HTTP ${r.status}): ${curto(j.message || j.Message || t, 200)}`);
+  // 4xx = e-mail/senha recusados (não insistir); 5xx = o RHiD está com problema (tenta de novo na próxima hora)
+  if (!r.ok || !j.accessToken) {
+    const msg = `o RHiD ${r.status >= 500 ? 'está com erro no servidor' : 'recusou o login'} (HTTP ${r.status}): ${curto(j.message || j.Message || j.error || t, 200)}`;
+    throw r.status >= 400 && r.status < 500 ? new ErroLogin(msg) : new Error(msg);
+  }
   if (j.expiredPassword) throw new ErroLogin('a senha do operador venceu no RHiD: defina uma nova lá e cadastre de novo aqui');
   return j.accessToken as string;
 }
