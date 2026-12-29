@@ -547,7 +547,7 @@ async function montarCadastro(cfg) {
       return `<span class="soma-sel-item">${esc(String(c.label).replace(/\s*\(R\$\)\s*$/, ''))} <b>${esc(mostrar(c, v))}</b></span>`; }).filter(Boolean).join('');
     el.innerHTML = `<span>${selecionados.size} selecionado(s)</span>${somaSel ? `<span class="soma-sel" title="Soma dos itens selecionados">${somaSel}</span>` : ''}
       ${cfg.revisao ? '<button class="btn primario" id="lRev">Marcar como revisados</button>' : ''}
-      ${(cfg.acoesLote || []).map((a, i) => (!podeTotal && INATIVA.test(a.nome)) ? '' : `<button class="btn" data-lote="${i}">${esc(a.nome)}</button>`).join('')}
+      ${(cfg.acoesLote || []).map((a, i) => (!podeTotal && INATIVA.test(a.nome)) || (a.serve && !a.serve(selL)) ? '' : `<button class="btn" data-lote="${i}">${esc(a.nome)}</button>`).join('')}
       <button class="btn discreto" id="lLimpa">Limpar</button>`;
     if (cfg.revisao) el.querySelector('#lRev').onclick = async () => {
       const sel = linhas.filter(r => selecionados.has(r.id));
@@ -559,7 +559,7 @@ async function montarCadastro(cfg) {
       if (error) return aviso('Não salvou: ' + error.message, true);
       aviso(`${ok.length} revisado(s)` + (fora ? ` · ${fora} com pendência ficaram de fora` : '')); selecionados.clear(); carregar();
     };
-    (cfg.acoesLote || []).forEach((a, i) => el.querySelector(`[data-lote="${i}"]`).onclick = async () => {
+    (cfg.acoesLote || []).forEach((a, i) => { const bt = el.querySelector(`[data-lote="${i}"]`); if (bt) bt.onclick = async () => {   // serve: a ação só aparece para as linhas em que funciona
       if (a.executar) {   // ação com janela própria: recebe as linhas e uma função para recarregar
         const sel = linhas.filter(r => selecionados.has(r.id));
         return a.executar(sel, () => { selecionados.clear(); carregar(); }, ctx);
@@ -568,7 +568,7 @@ async function montarCadastro(cfg) {
       const { error } = await db.from(cfg.tabela).update(a.dados).in('id', [...selecionados]);
       if (error) return aviso('Não salvou: ' + error.message, true);
       aviso('Atualizado'); selecionados.clear(); carregar();
-    });
+    }; });
     el.querySelector('#lLimpa').onclick = () => { selecionados.clear(); desenhar(); };
   }
 

@@ -6,7 +6,7 @@
 <title>Contas a pagar · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612282013">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612282112">
 <style>
   .aviso-box { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 6px 0; }
   .modal-fundo:is(#mPrazo, #mNfp, #mFila) > .modal { max-width: 1040px; max-height: calc(100vh - 32px); overflow: auto; }   /* listas largas */
@@ -59,13 +59,13 @@
 <body data-modulo="pagar" data-titulo="Contas a pagar" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612282013"></script>
-<script src="../../assets/js/ui.js?v=202612282013"></script>
-<script src="../../assets/js/auth.js?v=202612282013"></script>
-<script src="../../assets/js/layout.js?v=202612282013"></script>
-<script src="../../assets/js/cadastro.js?v=202612282013"></script>
-<script src="../../assets/js/comprovante.js?v=202612282013"></script>
-<script src="../../assets/js/nf-vinculo.js?v=202612282013"></script>
+<script src="../../assets/js/supabase.js?v=202612282112"></script>
+<script src="../../assets/js/ui.js?v=202612282112"></script>
+<script src="../../assets/js/auth.js?v=202612282112"></script>
+<script src="../../assets/js/layout.js?v=202612282112"></script>
+<script src="../../assets/js/cadastro.js?v=202612282112"></script>
+<script src="../../assets/js/comprovante.js?v=202612282112"></script>
+<script src="../../assets/js/nf-vinculo.js?v=202612282112"></script>
 <script>
 /* =====================================================================
    Contas a pagar
@@ -335,6 +335,45 @@ function htmlRastreio(r) {
     ${r.origem === 'pedido_compra' && r.projecao ? '<p class="sub" style="margin:6px 0 0;font-size:12px"><span class="tg pc">Projeção</span> Pedido aprovado aguardando a NF. Este título é ajustado pelo pedido (recebimento da NF, reabrir ou cancelar) O pagamento fica bloqueado até a NF ser registrada.</p>' : ''}`;
 }
 
+/* ---------- Estorno e "Lançado errado" (título, janela e ações da lista) ----------
+   Estornar funciona também no pagamento conciliado: a conciliação sai junto e a linha do banco volta para pendente (gatilho no banco).
+   Lançado errado = estorna o que estiver pago e cancela o título, só com o motivo. */
+const pgsVivos = r => (extraAtual.pagamentos?.[r.id] || []).filter(p => !p.estornado);
+const podeEstornar = p => ACOES.has('pagar.estornar') && (!p.conciliado || ACOES.has('pagar.conciliar'));
+const podeLancadoErrado = r => !!r.id && r.situacao !== 'cancelado' && r.origem !== 'rh' && ACOES.has('pagar.cancelar') && pgsVivos(r).every(podeEstornar);
+// Um Pix/boleto pode ter pago vários títulos: avisa quais, porque a linha do banco é uma só
+const pagosJunto = p => p.conciliado && p.identificador ? [...new Set(Object.values(extraAtual.pagamentos || {}).flat().filter(x => x.id !== p.id && !x.estornado && x.conciliado
+  && x.titulo_id !== p.titulo_id && x.identificador === p.identificador && x.conta_bancaria_id === p.conta_bancaria_id && x.data_pagamento === p.data_pagamento).map(x => '#' + x.titulo_id))] : [];
+function resumoEstorno(pgs) {
+  const junto = [...new Set(pgs.flatMap(pagosJunto))];
+  return `<ul style="margin:0 0 8px;padding-left:18px">${pgs.map(p => `<li>${reais(p.valor)} pago em ${dataCurta(p.data_pagamento)}${conta(p.conta_bancaria_id) ? ' · ' + esc(conta(p.conta_bancaria_id).descricao) : ''}</li>`).join('')}</ul>
+    ${pgs.some(p => p.conciliado) ? '<p class="aviso-box">Está conciliado com o banco. A conciliação é desfeita junto e a saída do banco volta para pendente, para ser ligada à conta certa.</p>' : ''}
+    ${junto.length ? `<p class="aviso-box"><b>Atenção:</b> a mesma saída do banco também pagou ${esc(junto.join(', '))}. Esses continuam pagos: confira a conciliação deles depois.</p>` : ''}`;
+}
+const estornarPgs = pgs => db.from('pagamentos').update({ estornado: true, conciliado: false }).in('id', pgs.map(p => p.id));
+function janelaEstornar(r, pgs, depois) {
+  const m = janela(`Estornar pagamento do #${r.id}`, `<p class="sub" style="margin:0 0 6px">${esc(cfg.tituloRegistro(r))}</p>${resumoEstorno(pgs)}<p style="margin:0">O título volta para <b>em aberto</b>. Se ele não devia existir, use "Lançado errado".</p>`, 'Estornar pagamento', async () => {
+    const { error } = await estornarPgs(pgs);
+    if (error) { aviso('Não estornou: ' + error.message, true); return false; }
+    aviso('Pagamento estornado: o título voltou para em aberto'); depois();
+  });
+  m.querySelector('#jCancelar').textContent = 'Voltar';
+}
+function janelaLancadoErrado(r, depois) {
+  const pgs = pgsVivos(r);
+  const j = janela(`Lançado errado · #${r.id}`, `<p class="sub" style="margin:0 0 6px">${esc(cfg.tituloRegistro(r))} · ${reais(r.valor)}</p>
+    ${pgs.length ? `<p style="margin:0 0 4px">Vou estornar e cancelar:</p>${resumoEstorno(pgs)}` : '<p style="margin:0 0 8px">O título vai ser cancelado.</p>'}
+    <div class="grade"><div style="grid-column: span 2"><label>Motivo *</label><input id="jMotivo" placeholder="ex.: lançado em duplicidade"></div></div>`, pgs.length ? 'Estornar e cancelar' : 'Cancelar título', async m => {
+    const motivo = m.querySelector('#jMotivo').value.trim(); if (!motivo) { aviso('Informe o motivo', true); return false; }
+    if (pgs.length) { const { error } = await estornarPgs(pgs); if (error) { aviso('Não estornou, nada mudou: ' + error.message, true); return false; } }
+    const { error } = await db.from('titulos_pagar').update({ situacao: 'cancelado', motivo_cancelamento: motivo }).eq('id', r.id);
+    if (error) aviso((pgs.length ? 'O pagamento foi estornado, mas o título ficou em aberto. Cancele de novo: ' : 'Não cancelou: ') + error.message, true);
+    else aviso(pgs.length ? 'Estornado e cancelado' : 'Título cancelado');
+    depois();
+  });
+  j.querySelector('#jCancelar').textContent = 'Voltar';
+}
+
 /* ---------- Pagamentos (baixas) do título ---------- */
 function htmlPagamentos(r) {
   const pgs = extraAtual.pagamentos[r.id] || [];
@@ -345,8 +384,9 @@ function htmlPagamentos(r) {
         <td class="num">${p.juros || p.multa ? reais(Number(p.juros) + Number(p.multa)) : ''}</td><td class="num">${p.desconto ? reais(p.desconto) : ''}</td>
         <td>${esc(conta(p.conta_bancaria_id)?.descricao || '')}</td><td>${esc(p.identificador || '')}</td>
         <td>${p.estornado ? 'estornado' : `<label class="chk"><input type="checkbox" data-conc="${p.id}" ${p.conciliado ? 'checked' : ''} ${ACOES.has('pagar.conciliar') ? '' : 'disabled'}> ${p.conciliado ? dataCurta(p.conciliado_em) : ''}</label>`}</td>
-        <td>${p.estornado || p.conciliado || !ACOES.has('pagar.estornar') ? '' : `<button type="button" class="btn discreto fino" data-estornar="${p.id}">Estornar</button>`}</td></tr>`).join('')}</tbody></table>`
+        <td>${p.estornado ? '' : `<button type="button" class="btn fino" data-estornar="${p.id}"${podeEstornar(p) ? '' : ' disabled title="Só o gestor (Paulo ou Leila) estorna"'}>Estornar pagamento</button>`}</td></tr>`).join('')}</tbody></table>`
       : '<p class="sub" style="margin:0 0 6px">Nenhum pagamento registrado.</p>'}
+    ${podeLancadoErrado(r) ? `<p class="sub" style="margin:6px 0 0">Este título não devia existir? <button type="button" class="btn fino" id="btnLancadoErrado">Lançado errado…</button></p>` : ''}
     ${ABERTOS.includes(r.situacao) ? `<div class="pg-form" id="pgForm">
       <div><label>Data do pagamento</label><input type="date" id="pgData" value="${hoje()}"></div>
       <div><label>Valor abatido (R$)</label><input id="pgValor" inputmode="decimal" value="${String(r.saldo).replace('.', ',')}"></div>
@@ -1047,12 +1087,9 @@ const cfg = {
     // Pagamentos
     if (!r.id || !pode) return;
     m.querySelector('#pgRegistrar')?.addEventListener('click', () => registrarPagamento(r));
-    m.querySelectorAll('[data-estornar]').forEach(b => b.onclick = async () => {
-      if (!confirm('Estornar este pagamento? O saldo do título volta.')) return;
-      const { error } = await db.from('pagamentos').update({ estornado: true }).eq('id', +b.dataset.estornar);
-      if (error) return aviso('Não salvou: ' + error.message, true);
-      aviso('Pagamento estornado'); m.remove(); cfg.recarregar();
-    });
+    const fechar = () => { m.remove(); cfg.recarregar(); };
+    m.querySelectorAll('[data-estornar]').forEach(b => b.onclick = () => janelaEstornar(r, pgsVivos(r).filter(p => p.id === +b.dataset.estornar), fechar));
+    m.querySelector('#btnLancadoErrado')?.addEventListener('click', () => janelaLancadoErrado(r, fechar));
     m.querySelectorAll('[data-conc]').forEach(c => c.onchange = async () => {
       const { error } = await db.from('pagamentos').update({ conciliado: c.checked }).eq('id', +c.dataset.conc);
       if (error) { c.checked = !c.checked; return aviso('Não salvou: ' + error.message, true); }
@@ -1099,7 +1136,7 @@ const cfg = {
     return data;
   },
   acoesLote: [
-    { nome: 'Programar pagamento', executar: (sel, pronto) => {
+    { nome: 'Programar pagamento', serve: sel => sel.some(r => ABERTOS.includes(r.situacao)), executar: (sel, pronto) => {
         const abertos = sel.filter(r => ABERTOS.includes(r.situacao));
         if (!abertos.length) return aviso('Selecione títulos em aberto', true);
         janela(`Programar ${abertos.length} título(s)`, `<div class="grade"><div><label>Pagar em</label><input type="date" id="jData" value="${hoje()}"></div></div>`, 'Programar', async m => {
@@ -1109,7 +1146,7 @@ const cfg = {
           aviso('Programado'); pronto();
         });
       } },
-    { nome: 'Pagar (baixa total)', executar: (sel, pronto) => {
+    { nome: 'Pagar (baixa total)', serve: sel => sel.some(r => ABERTOS.includes(r.situacao)), executar: (sel, pronto) => {
         const abertos = sel.filter(r => ABERTOS.includes(r.situacao));
         if (!abertos.length) return aviso('Selecione títulos em aberto', true);
         const semCat = abertos.filter(r => !r.categoria_financeira_id && !(extraAtual.rateio[r.id] || []).length);
@@ -1137,7 +1174,7 @@ const cfg = {
           aviso(`${abertos.length} pagamento(s) registrado(s) · comprovante anexado`); pronto();
         });
       } },
-    { nome: 'Vincular fornecedor', executar: (sel, pronto) => {
+    { nome: 'Vincular fornecedor', serve: sel => sel.some(r => !r.fornecedor_id && r.origem !== 'rh' && r.situacao !== 'cancelado'), executar: (sel, pronto) => {
         const ok = sel.filter(r => !r.fornecedor_id && r.origem !== 'rh' && (!Number(r.valor_pago) || ACOES.has('pagar.editar_pago')));
         if (!ok.length) return aviso('Selecione títulos sem fornecedor cadastrado (os já pagos precisam de permissão do gestor)', true);
         const nomes = [...new Set(ok.map(r => r.origem_ref?.fornecedor_tiny).filter(Boolean))];
@@ -1150,9 +1187,12 @@ const cfg = {
           aviso(`Fornecedor vinculado a ${ok.length} título(s)`); pronto();
         });
       } },
-    { nome: 'Cancelar título', executar: (sel, pronto) => {
+    // um título por vez: a janela mostra o pagamento que vai ser desfeito
+    { nome: 'Estornar pagamento', serve: sel => sel.length === 1 && pgsVivos(sel[0]).length > 0 && pgsVivos(sel[0]).every(podeEstornar), executar: (sel, pronto) => janelaEstornar(sel[0], pgsVivos(sel[0]), pronto) },
+    { nome: 'Lançado errado (estornar e cancelar)', serve: sel => sel.length === 1 && pgsVivos(sel[0]).length > 0 && podeLancadoErrado(sel[0]), executar: (sel, pronto) => janelaLancadoErrado(sel[0], pronto) },
+    { nome: 'Cancelar título', serve: sel => ACOES.has('pagar.cancelar') && sel.some(r => ABERTOS.includes(r.situacao) && !Number(r.valor_pago) && r.origem !== 'rh'), executar: (sel, pronto) => {
         if (!ACOES.has('pagar.cancelar')) return aviso('Cancelar título precisa de permissão do gestor', true);
-        const ok = sel.filter(r => ABERTOS.includes(r.situacao) && !Number(r.valor_pago));
+        const ok = sel.filter(r => ABERTOS.includes(r.situacao) && !Number(r.valor_pago) && r.origem !== 'rh');   // título do RH se corrige no RH
         if (!ok.length) return aviso('Só títulos em aberto e sem pagamento podem ser cancelados (estorne o pagamento antes)', true);
         janela(`Cancelar ${ok.length} título(s)`, '<div class="grade"><div style="grid-column: span 2"><label>Motivo</label><input id="jMotivo" placeholder="ex.: lançado em duplicidade"></div></div>', 'Cancelar títulos', async m => {
           const motivo = m.querySelector('#jMotivo').value.trim(); if (!motivo) { aviso('Informe o motivo', true); return false; }
