@@ -217,6 +217,7 @@ async function montarCadastro(cfg) {
   ligarBusca($('#fBusca'), desenhar);
   cont.querySelectorAll('.filtros select, .filtros input[type=date]').forEach(e => e.addEventListener('change', desenhar));
   ligarPainelFiltros(cont, cfg.tabela, desenhar);
+  if (cfg.buscaNumero) $('#cFiltBtn').addEventListener('click', () => { filtrosRecolhidos = false; });   // mexeu no botão: vale a escolha da pessoa
   if (cfg.porEmpresa) window.addEventListener('empresa', desenhar);
   // Voltou para esta aba: atualiza os dados (sem mexer em filtros) se não houver formulário aberto
   let ultimaCarga = Date.now();
@@ -313,15 +314,110 @@ async function montarCadastro(cfg) {
   const textoBusca = r => {
     let t = txtBusca.get(r);
     if (t === undefined) {
-      t = semAcento(campos.map(c => `${r[c.id] ?? ''} ${mostrar(c, r[c.id])}`).join(' ') + ' ' + (cfg.textoBuscaExtra?.(r, extra) || ''));
+      // buscaNumero: o código interno das listas (fornecedor 5133…) fica fora, para não trazer resultado sem explicação
+      t = semAcento(campos.map(c => `${cfg.buscaNumero && ['select', 'empresa'].includes(c.tipo) ? '' : r[c.id] ?? ''} ${mostrar(c, r[c.id])}`).join(' ') + ' ' + (cfg.textoBuscaExtra?.(r, extra) || ''));
       if (cfg.chavesBusca) t += chavesDocumento(t);   // "oc:529;", "nf:1234;", "pc:52;" (ver ui.js)
       txtBusca.set(r, t);
     }
     return t;
   };
+  /* Busca pelo número do registro (cfg.buscaNumero): "5133" acha também o nº 5133, que vem primeiro; "#5133" acha só ele.
+     Mostra em amarelo onde achou (ou diz o campo, quando ele não está à vista) e avisa o que ficou fora da
+     empresa escolhida ou dos filtros. */
+  function lerBusca() {
+    const busca = $('#fBusca').value.trim(), m = cfg.buscaNumero ? busca.match(/^(?:t[ií]tulo\s*)?(#?)\s*(\d+)$/i) : null;
+    return { termos: (cfg.chavesBusca ? buscaComChaves(busca) : semAcento(busca)).split(/\s+/).filter(Boolean),
+      num: m ? Number(m[2]) : null, soNum: !!m && (m[1] === '#' || /^t/i.test(busca)) };
+  }
+  const bateBusca = (r, b) => (b.num !== null && r.id === b.num) || (!b.soNum && (t => b.termos.every(p => t.includes(p)))(textoBusca(r)));
+  let filtrosRecolhidos = false;
+  // Buscando: o painel de filtros se recolhe para a lista subir; apagou a busca, volta como estava (os filtros continuam valendo)
+  function recolherFiltros(buscando) {
+    const painel = $('#cFilt'), btn = $('#cFiltBtn');
+    if (buscando && !recolherFiltros.antes && !painel.hidden) { painel.hidden = true; filtrosRecolhidos = true; }
+    else if (!buscando && filtrosRecolhidos) { painel.hidden = false; filtrosRecolhidos = false; }
+    recolherFiltros.antes = buscando;
+    btn.classList.toggle('ativo', !painel.hidden);
+  }
+  // "Não está aqui, mas está na NOX 37" / "escondido pelos filtros"
+  function avisarForaDaLista(b) {
+    let el = $('#cFora');
+    if (!el) { $('.barra-lista').insertAdjacentHTML('beforebegin', '<div class="busca-fora nao-imprimir" id="cFora"></div>'); el = $('#cFora'); }
+    const dentro = new Set(visiveis), fora = b.termos.length ? linhas.filter(r => !dentro.has(r) && bateBusca(r, b)) : [];
+    el.hidden = !fora.length;
+    if (!fora.length) { el.innerHTML = ''; return; }
+    const daEmp = r => !cfg.porEmpresa || !ctx.empresa || r.empresa_id === ctx.empresa;
+    const nomeEmp = id => String(ctx.empresas.find(e => e.id === id)?.nome || 'outra empresa').split('·')[0].trim();
+    const n = q => `${q.toLocaleString('pt-BR')} ${q === 1 ? cfg.singular : (cfg.plural || cfg.singular + 's')}`;
+    const exato = b.num !== null && fora.find(r => r.id === b.num), partes = [];
+    if (exato) partes.push(`<span>O ${esc(cfg.singular)} <b>#${exato.id}</b> existe, mas está ${daEmp(exato) ? 'escondido pelos filtros' : 'na <b>' + esc(nomeEmp(exato.empresa_id)) + '</b>'}: ${esc(cfg.tituloRegistro ? cfg.tituloRegistro(exato) : '')}</span><button type="button" class="btn fino" data-abrir-fora="${exato.id}">Abrir #${exato.id}</button>`);
+    const resto = fora.filter(r => r !== exato), aqui = resto.filter(daEmp).length, porEmp = new Map();
+    resto.filter(r => !daEmp(r)).forEach(r => porEmp.set(r.empresa_id, (porEmp.get(r.empresa_id) || 0) + 1));
+    const inicio = visiveis.length || exato ? 'Também tem' : 'Não achei nesta lista, mas tem';
+    if (aqui) partes.push(`<span>${inicio} <b>${n(aqui)}</b> fora dos filtros escolhidos</span><button type="button" class="btn fino" data-sem-filtro>Limpar filtros e mostrar</button>`);
+    porEmp.forEach((q, id) => partes.push(`<span>${inicio} <b>${n(q)}</b> na ${esc(nomeEmp(id))}</span><button type="button" class="btn fino" data-ir-emp="${id}">Ver na ${esc(nomeEmp(id))}</button>`));
+    el.innerHTML = partes.map(p => `<div>${p}</div>`).join('');
+    const limpar = () => { pendAtual = ''; $('#cLimpar').click(); };
+    el.querySelectorAll('[data-abrir-fora]').forEach(x => x.onclick = () => abrir(linhas.find(r => r.id === +x.dataset.abrirFora)));
+    el.querySelectorAll('[data-sem-filtro]').forEach(x => x.onclick = limpar);
+    el.querySelectorAll('[data-ir-emp]').forEach(x => x.onclick = () => { limpar(); window.top.postMessage({ nox: 'empresa-escolher', valor: +x.dataset.irEmp }, location.origin); });
+  }
+  // Pinta os trechos achados num elemento; devolve os termos que ficaram à vista
+  function pintarTrechos(raiz, termos, vistos) {
+    const nos = [], w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) nos.push(w.currentNode);
+    nos.forEach(no => {
+      const txt = no.nodeValue, t = semAcento(txt); if (t.length !== txt.length) return;
+      const pos = [];
+      termos.forEach(p => { for (let i = t.indexOf(p); i >= 0; i = t.indexOf(p, i + p.length)) pos.push([i, i + p.length, p]); });
+      if (!pos.length) return;
+      pos.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+      const f = document.createDocumentFragment(); let k = 0;
+      pos.forEach(([i, j, p]) => { if (i < k) { vistos?.set(p, vistos.get(p) || null); return; }
+        const m = document.createElement('mark'); m.className = 'achado'; m.textContent = txt.slice(i, j);
+        f.append(txt.slice(k, i), m); k = j; if (vistos && !vistos.get(p)) vistos.set(p, m); else if (vistos) (vistos.extras ||= []).push([p, m]); });
+      f.append(txt.slice(k)); no.replaceWith(f);
+    });
+  }
+  function marcarBusca(b) {
+    if (!b.termos.length) return;
+    // "oc:529;" vira "529" para pintar; na explicação vale o documento certo
+    const termos = b.soNum ? [] : [...new Set(b.termos)], limpo = p => p.match(/^(?:oc|nf|pc|pv):(\d+);$/)?.[1] || p;
+    const cortado = m => { const c = m.closest('.texto-curto'); return !!c && m.getBoundingClientRect().right > c.getBoundingClientRect().right + 1; };
+    const porId = new Map(visiveis.map(r => [r.id, r])), itens = [];
+    cont.querySelectorAll('#cLista tr[data-id]').forEach(tr => {
+      const r = porId.get(+tr.dataset.id); if (!r) return;
+      if (r.id === b.num) { tr.classList.add('achado-exato'); return; }
+      const vistos = new Map(); pintarTrechos(tr, termos.map(limpo).filter(p => p.length > 1), vistos);
+      itens.push([tr, r, vistos]);
+    });
+    // primeiro mede todas as linhas, depois escreve: intercalar as duas coisas deixaria a digitação lenta
+    itens.forEach(it => { const vistos = it[2];
+      it[3] = termos.filter(p => { const l = limpo(p); if (l.length < 2) return false;
+        const ms = [vistos.get(l), ...(vistos.extras || []).filter(x => x[0] === l).map(x => x[1])].filter(Boolean); return !vistos.has(l) || (ms.length > 0 && ms.every(cortado)); });
+    });
+    itens.forEach(([tr, r, , faltam]) => {
+      if (!faltam.length) return;
+      const lugares = [...campos.filter(c => !['empresa', 'select', 'bool'].includes(c.tipo)).flatMap(c => [[c.label, mostrar(c, r[c.id])], [c.label, r[c.id]]]),
+        ...campos.filter(c => ['empresa', 'select'].includes(c.tipo)).map(c => [c.label, mostrar(c, r[c.id])]), ...(cfg.lugaresBusca?.(r, extra) || [])];
+      const achou = new Map();
+      faltam.forEach(p => { const l = limpo(p);
+        const x = lugares.find(([, v]) => { const t = semAcento(v); return l !== p ? chavesDocumento(t).includes(p) : t.includes(p); });
+        if (!x) return;
+        const cv = colunas.find(c => c.tipo === 'moeda' && c.label === x[0]);   // digitou 27500 e a lista mostra 27.500,00: pinta o valor
+        if (cv) { tr.querySelector(`td[data-col="${cv.id}"]`).classList.add('achado'); return; }
+        const v = String(x[1]).replace(/\s+/g, ' '), i = Math.max(0, semAcento(v).indexOf(l));
+        achou.set(x[0], `${i > 22 ? '…' : ''}${v.slice(Math.max(0, i - 22), i + l.length + 22)}${v.length > i + l.length + 22 ? '…' : ''}`); });
+      if (!achou.size) return;
+      const s = document.createElement('small'); s.className = 'sub2 onde-achou';
+      s.innerHTML = 'Achado em ' + [...achou].map(([k, v]) => `${esc(k)}: ${esc(v)}`).join(' · ');
+      pintarTrechos(s, faltam.map(limpo));
+      (tr.querySelector(`td[data-col="${cfg.colunaAchado || colunas[0].id}"]`) || tr.cells[1]).append(s);
+    });
+  }
   function filtrar(ignorarPend, ignorarExtra) {
     const de = $('#fDe').value, ate = $('#fAte').value, pc = $('#fPerCampo').value, rev = cfg.revisao ? $('#fRev').value : '';
-    const busca = $('#fBusca').value, termos = (cfg.chavesBusca ? buscaComChaves(busca) : semAcento(busca)).split(/\s+/).filter(Boolean);
+    const b = lerBusca(), termos = b.termos;
     // valores dos filtros lidos uma vez (antes era uma consulta à tela por linha)
     const extras = (cfg.filtrosExtras || []).filter(f => f.id !== ignorarExtra)
       .map(f => [f, cont.querySelector(`[data-filtro-extra="${f.id}"]`).value]).filter(([, v]) => v);
@@ -339,7 +435,7 @@ async function montarCadastro(cfg) {
       if ((de || ate) && !dv) return false;
       if (de && String(dv).slice(0, 10) < de) return false;
       if (ate && String(dv).slice(0, 10) > ate) return false;
-      if (termos.length) { const t = textoBusca(r); if (!termos.every(p => t.includes(p))) return false; }
+      if (termos.length && !bateBusca(r, b)) return false;
       if (!ignorarPend && pendAtual && !r._pend.includes(pendAtual)) return false;
       return true;
     });
@@ -358,6 +454,8 @@ async function montarCadastro(cfg) {
     $('#cPend').innerHTML = desenharPendencias(PEND.map(p => ({ ...p, n: base.filter(r => r._pend.includes(p.id)).length })), pendAtual);
     cont.querySelectorAll('.pend').forEach(b => b.onclick = () => { pendAtual = pendAtual === b.dataset.p ? '' : b.dataset.p; desenhar(); });
 
+    const b = lerBusca();
+    if (cfg.buscaNumero) recolherFiltros(b.termos.length > 0);
     visiveis = filtrar(false);
     contarFiltros(cont);
     // Ordenação (ui.js): valor/número em ordem numérica, fornecedor/empresa/lista pelo nome que aparece, vazios no fim
@@ -373,6 +471,7 @@ async function montarCadastro(cfg) {
     const chave = r => k === '_rev' ? ({ alerta: 0, neutro: 1, ok: 2 }[statusRev(r).cls]) : cru ? cfg.ordenarPor[k](r) : chaveOrdem(ck, r[k]);
     const ch = new Map(visiveis.map(r => [r, chave(r)]));   // chave calculada uma vez por linha, não a cada comparação
     visiveis.sort((a, b) => compararOrdem(ch.get(a), ch.get(b), ordem.asc, cru));
+    if (b.num !== null) { const i = visiveis.findIndex(r => r.id === b.num); if (i > 0) visiveis.unshift(...visiveis.splice(i, 1)); }   // número exato primeiro
     let mostrados = visiveis, temFilhos = new Set();
     if (cfg.arvore) {
       linhas.forEach(r => { const p = cfg.arvore.pai(cfg.arvore.chave(r)); if (p) temFilhos.add(p); });
@@ -393,11 +492,12 @@ async function montarCadastro(cfg) {
       const pend = r._pend.filter(p => !p.startsWith('_')).map(p => { const d = PEND.find(x => x.id === p); return `<span class="tg ${d.cor}">${esc(d.nome)}</span>`; }).join('');
       return `<tr data-id="${r.id}" class="${cfg.apagado?.(r) ? 'apagado' : ''}" style="cursor:pointer">
         ${podeEditar ? `<td class="nao-imprimir"><input type="checkbox" class="sel" data-id="${r.id}" ${selecionados.has(r.id) ? 'checked' : ''}></td>` : ''}
-        ${colunas.map((c, i) => `<td class="${i === 0 ? 'forte' : ''}${['moeda', 'numero'].includes(c.tipo) ? ' num' : ''}${['data', 'moeda', 'empresa', 'mes'].includes(c.tipo) ? ' nw' : ''}">${i === 0 && cfg.arvore ? seta(r) : ''}${celula(c, r)}${i === 0 && cfg.subtituloLinha && cfg.subtituloLinha(r, extra) ? `<small class="sub2">${esc(cfg.subtituloLinha(r, extra))}</small>` : ''}</td>`).join('')}
+        ${colunas.map((c, i) => `<td data-col="${c.id}" class="${i === 0 ? 'forte' : ''}${['moeda', 'numero'].includes(c.tipo) ? ' num' : ''}${['data', 'moeda', 'empresa', 'mes'].includes(c.tipo) ? ' nw' : ''}">${i === 0 && cfg.arvore ? seta(r) : ''}${celula(c, r)}${i === 0 && cfg.subtituloLinha && cfg.subtituloLinha(r, extra) ? `<small class="sub2">${esc(cfg.subtituloLinha(r, extra))}</small>` : ''}</td>`).join('')}
         ${listaExtras.map(x => `<td>${x.html ? x.html(r, extra) : esc(x.texto(r, extra))}</td>`).join('')}
         ${rv ? `<td class="rev"><span class="tg ${rv.cls}">${rv.t}</span>${rv.cls === 'ok' ? `<small>${dataBR(r.revisado_em)} · ${esc(nomes[r.revisado_por] || '')}</small>` : rv.cls === 'alerta' ? `<small>alterado ${dataBR(r.atualizado_em)} · ${esc(nomes[r.atualizado_por] || '')}</small>` : ''}</td>` : ''}
         <td>${pend}</td></tr>`;
     }).join('') : `<tr><td colspan="${ncol}" class="vazio">Nenhum registro com esses filtros.</td></tr>`;
+    if (cfg.buscaNumero) { marcarBusca(b); avisarForaDaLista(b); }
     if (cfg.totais) {
       const tot = c => visiveis.reduce((s, r) => s + Number(cfg.valorTotal ? cfg.valorTotal(r, c.id) : r[c.id] || 0), 0);
       $('#cTotais').innerHTML = visiveis.length ? `<tr>${podeEditar ? '<td class="nao-imprimir"></td>' : ''}${colunas.map((c, i) => `<td class="${cfg.totais.includes(c.id) ? 'num' : ''}">${i === 0 ? 'Total' : cfg.totais.includes(c.id) ? esc(mostrar(c, tot(c))) : ''}</td>`).join('')}<td colspan="${listaExtras.length + (cfg.revisao ? 1 : 0) + 1}"></td></tr>` : '';
