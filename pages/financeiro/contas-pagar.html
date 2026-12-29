@@ -6,7 +6,7 @@
 <title>Contas a pagar · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612290308">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612290119">
 <style>
   .aviso-box { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 6px 0; }
   .modal-fundo:is(#mPrazo, #mNfp, #mFila) > .modal { max-width: 1040px; max-height: calc(100vh - 32px); overflow: auto; }   /* listas largas */
@@ -78,7 +78,10 @@
   .tit-valor { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; } .tit-valor b { font-size: 28px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; } .tit-valor small { color: #5b6370; }
   .pilula { border-radius: 999px; padding: 5px 13px; font-weight: 600; font-size: 13px; background: #eef0f3; color: #4b5563; } .pilula.ok { background: #e3f4e9; color: #136235; } .pilula.erro { background: #fdeceb; color: var(--erro); } .pilula.hoje { background: #fff1e0; color: #8a3f07; } .pilula.prog { background: #e3f3f6; color: #1f5f73; } .pilula.previsao { background: #f3effe; color: #5b21b6; }
   .tit-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; } .tit-acoes:empty { display: none; }
-  .tit-passos { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; border-top: 1px solid var(--linha); padding: 16px 0; } .tit-passos[hidden] { display: none; } .tit-passos > div { display: flex; gap: 10px; color: #5b6370; } .tit-passos .feito svg { color: var(--ok); flex: none; } .tit-passos i { flex: none; width: 16px; height: 16px; margin: 2px; border: 2px solid #c3c8cf; border-radius: 50%; } .tit-passos b { display: block; color: var(--texto); font-weight: 600; } .tit-passos small { font-size: 12.5px; }
+  .tit-passos { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; border-top: 1px solid var(--linha); padding: 16px 0; } .tit-passos[hidden] { display: none; } .tit-passos > div { display: flex; gap: 10px; color: #5b6370; } .tit-passos .feito svg { color: var(--ok); flex: none; } .tit-passos i { flex: none; width: 16px; height: 16px; margin: 2px; border: 2px solid #c3c8cf; border-radius: 50%; } .tit-passos b { display: block; color: var(--texto); font-weight: 600; } .tit-passos small { font-size: 12.5px; display: block; } .tit-passos .explica { margin-top: 3px; line-height: 1.4; }
+  .tit-mais { position: relative; } .tit-mais summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; } .tit-mais summary::-webkit-details-marker { display: none; } .tit-mais summary::after { content: ''; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-2px,-2px); }
+  .tit-mais > div { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; min-width: 250px; background: var(--superficie); border: 1px solid var(--linha); border-radius: 10px; box-shadow: 0 10px 34px rgba(16,24,40,.2); padding: 6px; } .tit-mais > div button { display: block; width: 100%; min-height: 42px; padding: 0 12px; border: 0; border-radius: 7px; background: none; color: var(--texto); font: 500 14px var(--fonte); text-align: left; cursor: pointer; } .tit-mais > div button:hover, .tit-mais > div button:focus-visible { background: #f3f4f6; } .tit-mais > div .perigo { color: #a92334; }
+  .tit-acoes { align-items: center; } .tit-acoes .dica { width: 24px; height: 24px; font-size: 13px; }
   .tit-cartoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin: 0 0 14px; align-items: start; } .tit-cartoes section { border: 1px solid var(--linha); border-radius: 12px; padding: 14px 18px 8px; } .tit-cartoes h3 { margin: 0 0 4px; font-size: 14.5px; font-weight: 700; }
   .modal.form .tit-cartoes table { width: 100%; font-size: 13.5px; border-collapse: collapse; } .tit-cartoes th, .tit-cartoes td { padding: 8px 0; border: 0; border-top: 1px solid var(--linha); text-align: left; vertical-align: top; background: none; } .tit-cartoes tr:first-child > * { border-top: 0; } .tit-cartoes th { font-weight: 400; color: #4b5563; padding-right: 12px; font-size: 13.5px; } .tit-cartoes td { text-align: right; font-weight: 600; overflow-wrap: anywhere; }
   .tit-parte { border: 1px solid var(--linha); border-radius: 12px; margin: 0 0 8px; } .tit-parte summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 0 18px; min-height: 48px; } .tit-parte summary::-webkit-details-marker { display: none; } .tit-parte summary b { font-size: 14.5px; font-weight: 600; } .tit-parte summary span { flex: 1; font-size: 13px; color: #5b6370; } .tit-parte summary::after { content: 'Abrir'; font-weight: 600; font-size: 13.5px; color: var(--destaque-texto); } .tit-parte[open] summary::after { content: 'Fechar'; }
@@ -108,13 +111,13 @@
 <body data-modulo="pagar" data-titulo="Contas a pagar" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612290308"></script>
-<script src="../../assets/js/ui.js?v=202612290308"></script>
-<script src="../../assets/js/auth.js?v=202612290308"></script>
-<script src="../../assets/js/layout.js?v=202612290308"></script>
-<script src="../../assets/js/cadastro.js?v=202612290308"></script>
-<script src="../../assets/js/comprovante.js?v=202612290308"></script>
-<script src="../../assets/js/nf-vinculo.js?v=202612290308"></script>
+<script src="../../assets/js/supabase.js?v=202612290119"></script>
+<script src="../../assets/js/ui.js?v=202612290119"></script>
+<script src="../../assets/js/auth.js?v=202612290119"></script>
+<script src="../../assets/js/layout.js?v=202612290119"></script>
+<script src="../../assets/js/cadastro.js?v=202612290119"></script>
+<script src="../../assets/js/comprovante.js?v=202612290119"></script>
+<script src="../../assets/js/nf-vinculo.js?v=202612290119"></script>
 <script>
 /* =====================================================================
    Contas a pagar
@@ -1272,7 +1275,7 @@ const cfg = {
   },
   acoesLote: [
     { nome: 'Programar pagamento', serve: sel => sel.some(r => ABERTOS.includes(r.situacao)), executar: (sel, pronto) => programarTitulos(sel, pronto) },
-    { nome: 'Pagar (baixa total)', serve: sel => sel.some(r => ABERTOS.includes(r.situacao) && !r.projecao), executar: (sel, pronto) => pagarTitulos(sel, pronto) },
+    { nome: 'Registrar pagamento à mão', serve: sel => sel.some(r => ABERTOS.includes(r.situacao) && !r.projecao), executar: (sel, pronto) => pagarTitulos(sel, pronto) },
     { nome: 'Vincular fornecedor', serve: sel => sel.some(r => !r.fornecedor_id && r.origem !== 'rh' && r.situacao !== 'cancelado'), executar: (sel, pronto) => {
         const ok = sel.filter(r => !r.fornecedor_id && r.origem !== 'rh' && (!Number(r.valor_pago) || ACOES.has('pagar.editar_pago')));
         if (!ok.length) return aviso('Selecione títulos sem fornecedor cadastrado (os já pagos precisam de permissão do gestor)', true);
@@ -1338,12 +1341,12 @@ function situacaoLista(r) {
   if (r.situacao === 'parcial') return ['hoje', 'Paga em parte'];
   return [d === 0 ? 'hoje' : '', quando];
 }
-// A próxima coisa a fazer com o título. Previsão nunca oferece "Pagar": a conta de verdade ainda não chegou.
+// A próxima coisa a fazer com o título. Previsão só abre: a conta de verdade ainda não chegou.
 function acaoDe(r) {
   if (ABERTOS.includes(r.situacao) && !r.projecao && ctxPode('editar')) {
     if (!temCategoria(r)) return ['categoria', 'Escolher categoria'];
     if (r.ml_pagamento === 'pago') return ['pagar', 'Dar baixa', true];
-    if (r.ml_pagamento !== 'vencido') return ['pagar', r.situacao === 'programado' ? 'Já paguei' : 'Pagar', r.situacao !== 'programado' && dias(r) <= 0];
+    if (!r.ml_pagamento && r.situacao !== 'programado') return ['programar', 'Programar', dias(r) <= 0];   // a baixa entra sozinha pelo extrato
   }
   if (r.situacao === 'pago' && r.data_pagamento >= '2026-10-23' && !temComprovante(r) && ctxPode('criar')) return ['comprovante', 'Anexar comprovante'];
   return ['abrir', 'Abrir'];
@@ -1387,7 +1390,7 @@ function linhaJuntos(rs, chave, api) {
     <td class="c-data">${dataLista(prevista(r))}</td>
     <td class="c-quem"><span class="texto-curto nome" title="${esc(nomeDe(r))}">${esc(nomeDe(r))}</span>${emp ? `<span class="tags">${emp}</span>` : ''}<small class="sub2"><button type="button" class="abre-juntos" data-juntos-abrir="${esc(chave)}" aria-expanded="${aberta}">${n} títulos juntos: ${aberta ? 'fechar' : 'ver cada um'}</button>${cats.length ? ' · ' + esc(cats.slice(0, 3).join(', ')) : ''}</small></td>
     <td class="c-sit"><span class="st ${cor}">${sit}</span></td><td class="c-valor">${reais(somaDe(rs))}</td>
-    <td class="c-acao nao-imprimir">${podePagar ? `<button type="button" class="btn-acao${dias(r) <= 0 && !rs.every(x => x.situacao === 'programado') ? ' forte' : ''}" data-acao="pagar" data-t="${rs.map(x => x.id)}">Pagar os ${n}</button>` : `<button type="button" class="btn-acao" data-juntos-abrir="${esc(chave)}">${aberta ? 'Fechar' : 'Ver os ' + n}</button>`}</td></tr>`
+    <td class="c-acao nao-imprimir">${podePagar ? `<button type="button" class="btn-acao${dias(r) <= 0 && !rs.every(x => x.situacao === 'programado') ? ' forte' : ''}" data-acao="programar" data-t="${rs.map(x => x.id)}">Programar os ${n}</button>` : `<button type="button" class="btn-acao" data-juntos-abrir="${esc(chave)}">${aberta ? 'Fechar' : 'Ver os ' + n}</button>`}</td></tr>`
     + (aberta ? rs.map(x => linhaTitulo(x, api, true)).join('') : '');
 }
 const LISTA = { juntos: new Set(), inteiros: new Set(), pend: false };   // o que a pessoa abriu nesta tela
@@ -1456,6 +1459,7 @@ function aoClicarNaLista(e) {
   if (j || linha) return alterna(LISTA.juntos, j ? j.dataset.juntosAbrir : linha.dataset.juntos);
   if (!a) return;
   const ids = a.dataset.t.split(',').map(Number), rs = LINHAS.filter(r => ids.includes(r.id)); if (!rs.length) return;
+  if (a.dataset.acao === 'programar') return programarTitulos(rs, () => cfg.recarregar());
   if (a.dataset.acao === 'pagar') return pagarTitulos(rs, () => cfg.recarregar());
   abrirEm(rs[0], { categoria: 'editar', comprovante: 'anexos' }[a.dataset.acao]);
 }
@@ -1516,27 +1520,37 @@ function montarTituloAberto(m, r, ctx, podeGravar) {
   caixa.classList.add('tit-aberto');
   const emp = ctx.empresas.find(e => e.id === r.empresa_id)?.nome?.split('·')[0].trim() || '';
   const texto = r.ml_itens || ITENS_PC[r.pedido_compra_id] || (r.descricao && r.descricao !== nomeDe(r) ? r.descricao : '') || categoriasDe(r);
-  const pilula = r.situacao === 'pago' ? 'Paga em ' + dataCurta(r.data_pagamento) : r.situacao === 'cancelado' ? 'Cancelada' : `${sit} · ${r.data_programada ? 'programada para' : 'vence em'} ${dataCurta(prevista(r))}`;
+  const pilula = r.situacao === 'pago' ? 'Paga em ' + dataCurta(r.data_pagamento) : r.situacao === 'cancelado' ? 'Cancelada' : `${sit} · ${r.data_programada ? 'programada para' : dias(r) < 0 ? 'venceu em' : 'vence em'} ${dataCurta(prevista(r))}`;
   const topo = document.createElement('div'); topo.className = 'tit-topo';
   topo.innerHTML = `<div class="tit-quem"><small>Título #${r.id} · ${esc(emp)}</small><h1>${esc(nomeDe(r))}</h1>${texto ? `<p>${esc(texto)}</p>` : ''}${etiquetas(r) ? `<div>${etiquetas(r)}</div>` : ''}</div>
     <div class="tit-valor"><b>${reais(aberto ? r.saldo : r.valor)}</b>${r.situacao === 'parcial' ? `<small>de ${reais(r.valor)} · já pago ${reais(r.valor_pago)}</small>` : ''}<span class="pilula ${cor}">${esc(pilula)}</span></div>`;
   h2.before(topo); h2.classList.add('so-leitor');
   // Ações: só as que servem para este título
   const pagavel = aberto && !r.projecao && ctxPode('editar'), acoes = [];
-  if (pagavel) acoes.push(['pagar', temCategoria(r) ? r.situacao === 'programado' ? 'Já paguei' : 'Pagar' : 'Escolher categoria', 'forte']);
+  if (pagavel && !temCategoria(r)) acoes.push(['pagar', 'Escolher categoria', 'forte']);
   if (aberto && ctxPode('editar')) acoes.push(['programar', r.data_programada ? 'Mudar a programação' : 'Programar']);
   if (ctxPode('criar') && r.situacao !== 'cancelado') acoes.push(['anexar', aberto ? 'Anexar boleto' : temComprovante(r) ? 'Anexos' : 'Anexar comprovante']);
   if (pgs.length && pgs.every(podeEstornar)) acoes.push(['estornar', 'Estornar pagamento']);
-  if (podeLancadoErrado(r) && podeGravar) acoes.push(['errado', 'Lançado errado', 'perigo']);
+  // A baixa entra sozinha pelo extrato: registrar à mão e "Lançado errado" são exceção e ficam em "Mais ações"
+  const mais = [];
+  if (pagavel && temCategoria(r)) mais.push(['pagar', 'Registrar pagamento à mão', '']);
+  if (podeLancadoErrado(r) && podeGravar) mais.push(['errado', 'Lançado errado', 'perigo']);
+  const EXPLICA = { pagar: temCategoria(r) ? 'Registrar pagamento à mão: só quando o sistema não achar o pagamento no extrato, como dinheiro vivo. Não tira dinheiro do banco.' : 'Escolher categoria: sem ela a conta não entra nos relatórios nem recebe a baixa.',
+    programar: 'Programar: marca o dia em que a conta vai ser paga e ajusta o fluxo de caixa. O pagamento é feito no banco.', anexar: aberto ? 'Anexar boleto: guarda o boleto ou a guia que o sistema não achou sozinho.' : 'Anexos: comprovante, boleto e nota desta conta.',
+    estornar: 'Estornar pagamento: desfaz a baixa e a conta volta para em aberto.', errado: 'Lançado errado: cancela uma conta que não devia existir, como uma repetida. Pede o motivo e fica no histórico.' };
   const barra = document.createElement('div'); barra.className = 'tit-acoes nao-imprimir';
-  barra.innerHTML = acoes.map(([a, n, c]) => `<button type="button" class="btn-acao ${c || ''}" data-ta="${a}">${n}</button>`).join('');
+  barra.innerHTML = acoes.map(([a, n, c]) => `<button type="button" class="btn-acao ${c || ''}" data-ta="${a}">${n}</button>`).join('')
+    + (mais.length ? `<details class="tit-mais"><summary class="btn-acao">Mais ações</summary><div>${mais.map(([a, n, c]) => `<button type="button" class="${c}" data-ta="${a}">${n}</button>`).join('')}</div></details>` : '')
+    + (acoes.length + mais.length ? `<span class="dica" tabindex="0" role="button" aria-label="Para que serve cada botão" title="${esc((pagavel ? 'A baixa entra sozinha quando o pagamento aparece no extrato do banco.\n\n' : '') + [...acoes, ...mais].map(([a]) => EXPLICA[a]).join('\n\n'))}">?</span>` : '');
   // Caminho: lançado › pago › confere com o banco
   const pg = pgs.at(-1), conc = pgs.length > 0 && pgs.every(p => p.conciliado), ok = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg>', falta = '<i aria-hidden="true"></i>';
-  const passo = (feito, n, d) => `<div class="${feito ? 'feito' : ''}">${feito ? ok : falta}<span><b>${n}</b><small>${esc(d)}</small></span></div>`;
+  const passo = (feito, n, d, x) => `<div class="${feito ? 'feito' : ''}">${feito ? ok : falta}<span><b>${n}</b><small>${esc(d)}</small><small class="explica">${x}</small></span></div>`;
   const passos = document.createElement('div'); passos.className = 'tit-passos'; passos.hidden = r.situacao === 'cancelado';
-  passos.innerHTML = passo(true, r.projecao ? 'Previsão' : 'Lançado', `${dataCurta(r.origem === 'importacao' ? r.data_emissao : String(r.criado_em || '').slice(0, 10))}, ${(ORIGENS.find(o => o.v === r.origem)?.n || 'Manual').toLowerCase().replace('tiny', 'Tiny').replace(/^nf/, 'NF').replace(/^rh/, 'RH')}`)
-    + passo(r.situacao === 'pago', r.situacao === 'pago' ? 'Pago' : r.situacao === 'parcial' ? 'Pago em parte' : 'Falta pagar', pg ? `${dataCurta(pg.data_pagamento)}${conta(pg.conta_bancaria_id) ? ', ' + conta(pg.conta_bancaria_id).descricao : ''}` : `${r.data_programada ? 'Programado para' : 'Vence em'} ${dataCurta(prevista(r))}`)
-    + passo(conc, conc ? 'Confere com o banco' : 'Falta conferir com o banco', conc ? (pg.conciliado_em ? 'Conciliado em ' + dataCurta(pg.conciliado_em) : 'Conciliado') : pgs.length ? 'Pago, sem conciliar' : 'Depois do pagamento');
+  passos.innerHTML = passo(true, r.projecao ? 'Previsão' : 'Lançado', `${dataCurta(r.origem === 'importacao' ? r.data_emissao : String(r.criado_em || '').slice(0, 10))}, ${(ORIGENS.find(o => o.v === r.origem)?.n || 'Manual').toLowerCase().replace('tiny', 'Tiny').replace(/^nf/, 'NF').replace(/^rh/, 'RH')}`, r.projecao ? 'Valor esperado: a conta de verdade ainda não chegou.' : 'A conta entrou no sistema.')
+    + passo(r.situacao === 'pago', r.situacao === 'pago' ? 'Pago' : r.situacao === 'parcial' ? 'Pago em parte' : 'Falta pagar', pg ? `${dataCurta(pg.data_pagamento)}${conta(pg.conta_bancaria_id) ? ', ' + conta(pg.conta_bancaria_id).descricao : ''}` : `${r.data_programada ? 'Programado para' : dias(r) < 0 ? 'Venceu em' : 'Vence em'} ${dataCurta(prevista(r))}`,
+      r.situacao === 'pago' ? 'O pagamento está registrado.' : r.situacao === 'parcial' ? 'Ainda falta uma parte do valor.' : r.projecao ? 'Só pode ser paga depois que a conta chegar.' : 'Ainda não há pagamento. Pague no banco: a baixa entra sozinha pelo extrato.')
+    + passo(conc, conc ? 'Confere com o banco' : 'Falta conferir com o banco', conc ? (pg.conciliado_em ? 'Conciliado em ' + dataCurta(pg.conciliado_em) : 'Conciliado') : pgs.length ? 'Pago, sem conciliar' : 'Depois do pagamento',
+      conc ? 'A saída foi achada no extrato e ligada a esta conta.' : pgs.length ? 'O pagamento ainda não foi ligado à saída no extrato.' : 'O sistema procura a saída no extrato e liga a esta conta.');
   const rt = extraAtual.rateio?.[r.id] || [], [pc, pcs] = parcelaDe(r), dado = (n, v) => v ? `<tr><th scope="row">${n}</th><td>${esc(v)}</td></tr>` : '';
   const cartoes = document.createElement('div'); cartoes.className = 'tit-cartoes';
   cartoes.innerHTML = `<section><h3>${rt.length > 1 ? `Dividido em ${rt.length} categorias` : 'Categoria'}</h3><table><tbody>${rt.length ? rt.map(x => `<tr><th scope="row">${esc(cat(x.categoria_financeira_id)?.nome || 'Sem nome')}</th><td>${reais(x.valor)}</td></tr>`).join('') : `<tr><th scope="row">${esc(cat(r.categoria_financeira_id)?.nome || 'Falta escolher a categoria')}</th><td>${reais(r.valor)}</td></tr>`}</tbody></table></section>
@@ -1568,11 +1582,15 @@ function montarTituloAberto(m, r, ctx, podeGravar) {
   const abrirParte = k => { D[k].open = true; ajustar(); setTimeout(() => D[k].scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), 30); };
   const fechar = () => { m.remove(); cfg.recarregar(); };
   barra.onclick = e => { const a = e.target.closest('[data-ta]')?.dataset.ta; if (!a) return;
+    const mn = barra.querySelector('.tit-mais'); if (mn) mn.open = false;
     if (a === 'pagar') return temCategoria(r) ? pagarTitulos([r], fechar, () => abrirParte('pagamentos')) : abrirParte('editar');
     if (a === 'programar') return programarTitulos([r], fechar);
     if (a === 'anexar') return abrirParte('anexos');
     if (a === 'estornar') return janelaEstornar(r, pgs, fechar);
     if (a === 'errado') return janelaLancadoErrado(r, fechar); };
+  const menu = barra.querySelector('.tit-mais');
+  if (menu) { caixa.addEventListener('click', e => { if (!menu.contains(e.target)) menu.open = false; });
+    menu.addEventListener('keydown', e => { if (e.key === 'Escape' && menu.open) { e.stopPropagation(); menu.open = false; menu.firstElementChild.focus(); } }); }
   m.querySelector('#btnLancadoErrado')?.closest('p').remove();   // já está nas ações de cima
   ajustar(); if (secao0) abrirParte(secao0);
 }
