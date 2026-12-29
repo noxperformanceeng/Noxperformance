@@ -6,7 +6,7 @@
 <title>Contas a pagar · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612272010">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612280037">
 <style>
   .aviso-box { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 6px 0; }
   .modal-fundo:is(#mPrazo, #mNfp, #mFila) > .modal { max-width: 1040px; max-height: calc(100vh - 32px); overflow: auto; }   /* listas largas */
@@ -59,13 +59,13 @@
 <body data-modulo="pagar" data-titulo="Contas a pagar" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612272010"></script>
-<script src="../../assets/js/ui.js?v=202612272010"></script>
-<script src="../../assets/js/auth.js?v=202612272010"></script>
-<script src="../../assets/js/layout.js?v=202612272010"></script>
-<script src="../../assets/js/cadastro.js?v=202612272010"></script>
-<script src="../../assets/js/comprovante.js?v=202612272010"></script>
-<script src="../../assets/js/nf-vinculo.js?v=202612272010"></script>
+<script src="../../assets/js/supabase.js?v=202612280037"></script>
+<script src="../../assets/js/ui.js?v=202612280037"></script>
+<script src="../../assets/js/auth.js?v=202612280037"></script>
+<script src="../../assets/js/layout.js?v=202612280037"></script>
+<script src="../../assets/js/cadastro.js?v=202612280037"></script>
+<script src="../../assets/js/comprovante.js?v=202612280037"></script>
+<script src="../../assets/js/nf-vinculo.js?v=202612280037"></script>
 <script>
 /* =====================================================================
    Contas a pagar
@@ -864,6 +864,7 @@ const cfg = {
         + (r.origem_ref?.antecipado ? '<span class="tg alerta" title="Pedido de compra com pagamento antecipado: pagar antes da mercadoria chegar">PC · antecipado</span> ' : '')
         + tagPixML(r)
         + (r.origem === 'pedido_compra' && r.projecao ? '<span class="tg pc" title="Pedido de compra aprovado: previsão até chegar a NF">PC · aguardando NF</span> ' : '')
+        + (r.projecao && r.origem_ref?.conta_variavel && ABERTOS.includes(r.situacao) ? '<span class="tg pc" title="Previsão pela média dos últimos meses. Quando a conta chegar, troque o valor: ela vira conta de verdade sozinha.">previsão pela média</span> ' : '')
         + (r.documento ? `<span class="texto-curto" style="max-width:150px" title="${esc(r.documento)}">${esc(r.documento)}</span>` : '') },
     { id: 'descricao', label: 'Descrição / histórico', col: 2, ajuda: 'Nos títulos do Tiny: o histórico de lá.' },
     { id: 'categoria_financeira_id', label: 'Categoria financeira', tipo: 'select', col: 2, filtro: true, filtroVazio: true,
@@ -887,7 +888,7 @@ const cfg = {
     { id: 'data_programada', label: 'Programado para', tipo: 'data', secao: 'Como vai ser pago', ajuda: 'Dia em que o financeiro vai pagar (entra na previsão de caixa).' },
     { id: 'conta_bancaria_id', label: 'Conta prevista', tipo: 'select', filtro: true, opcoes: () => CONTAS.map(c => ({ v: c.id, n: c.descricao })) },
     { id: 'forma_pagamento_id', label: 'Forma de pagamento', tipo: 'select', filtro: true, opcoes: () => FORMAS.map(f => ({ v: f.id, n: f.nome })) },
-    { id: 'projecao', label: 'Projeção', tipo: 'bool', textoBool: 'Valor estimado', ajuda: 'Valor ainda estimado (ex.: conta de luz antes de chegar). Desmarque quando chegar a conta/boleto real.' },
+    { id: 'projecao', label: 'Projeção', tipo: 'bool', textoBool: 'Valor estimado', ajuda: 'Valor ainda estimado (ex.: conta de luz antes de chegar). Desmarque quando chegar a conta/boleto real. Na luz e no gás, basta trocar o valor.' },
     { id: 'vencimento_estimado', label: 'Vencimento', tipo: 'bool', textoBool: 'Data estimada', ajuda: 'Desmarque depois de confirmar a data no boleto.', oculto: r => !r.vencimento_estimado },
     { id: 'codigo_barras', label: 'Código de barras / linha digitável', col: 4, ajuda: 'Com o código do boleto, o vencimento se acerta sozinho ao salvar (se o valor for o mesmo).' },
     { id: 'pix', label: 'Pix (chave ou copia e cola)', col: 2, ajuda: 'Compra do Mercado Livre: o código chega sozinho e vale só 24 h (a hora aparece na lista, em "Pix vence").' },
