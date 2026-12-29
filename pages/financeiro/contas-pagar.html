@@ -6,7 +6,7 @@
 <title>Contas a pagar · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612282112">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612290023">
 <style>
   .aviso-box { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 6px 0; }
   .modal-fundo:is(#mPrazo, #mNfp, #mFila) > .modal { max-width: 1040px; max-height: calc(100vh - 32px); overflow: auto; }   /* listas largas */
@@ -23,17 +23,66 @@
   .pg-form .acao { display: flex; align-items: flex-end; }
   .mini-modal .grade { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin: 12px 0; }
   tr.estornado td { text-decoration: line-through; color: var(--texto-suave); }
-  /* Botões de situação (contagem e total) e período rápido — lista única */
-  .situ-bar { display: flex; gap: 8px; flex-wrap: wrap; margin: 2px 0 10px; }
-  .situ { border: 1px solid var(--linha); background: var(--superficie); border-radius: 10px; padding: 8px 14px; min-width: 128px; text-align: left; cursor: pointer; font: 500 12.5px var(--fonte); color: var(--texto-suave); }
-  .situ b { display: block; font-size: 15px; font-weight: 600; color: var(--texto); margin-top: 2px; white-space: nowrap; }
-  .situ small { font-weight: 400; font-size: 11.5px; }
-  .situ:hover { border-color: #c9ccd2; }
-  .situ.ativa { border-color: var(--destaque); box-shadow: 0 0 0 1px var(--destaque); color: var(--texto); }
-  .situ.vermelho b { color: var(--erro); } .situ.laranja b { color: var(--alerta); } .situ.verde b { color: var(--ok); }
-  .situ.zero { opacity: .5; }
-  .periodo-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0 0 10px; font-size: 12.5px; color: var(--texto-suave); }
-  .periodo-bar select { width: auto; padding: 4px 8px; font-size: 12.5px; }
+  /* Tela nova: totais, busca em uma linha, lista em grupos */
+  .cp-nova .cab-tela { margin-bottom: 14px; align-items: center; } .cp-nova .cab-tela .sub { display: none; }
+  .cp-nova .cab-tela .btn { min-height: 40px; }
+  .cp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 0 0 14px; } .cp-cards[hidden] { display: none; }
+  .cp-card { text-align: left; border: 1px solid var(--linha); background: var(--superficie); border-radius: 12px; padding: 12px 16px; cursor: pointer; font: 400 13px var(--fonte); color: var(--texto); display: flex; flex-direction: column; gap: 3px; }
+  .cp-card span { font-weight: 600; color: #4b5563; } .cp-card b { font-size: 20px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; } .cp-card small { font-size: 12px; color: var(--texto-suave); }
+  .cp-card.erro span { color: var(--erro); } .cp-card.hoje span { color: #a14a08; }
+  .cp-card:hover { border-color: #c9ccd2; } .cp-card.ativa { border-color: var(--destaque); box-shadow: 0 0 0 1px var(--destaque); }
+  .cp-nova .barra-ferr { margin-bottom: 10px; } .cp-nova .barra-ferr > div:first-child:not(.ferr) { display: none; }
+  .cp-nova .barra-ferr .ferr { flex: 1; gap: 10px; } .cp-nova .barra-ferr .busca { flex: 1 1 300px; width: auto; height: 42px; font-size: 14.5px; padding: 0 14px; }
+  .cp-nova .barra-ferr .btn.fino { height: 42px; padding: 0 14px; font-size: 13.5px; }
+  .cp-abas { display: flex; background: #e4e7ec; border-radius: 9px; padding: 3px; }
+  .cp-abas button { border: 0; background: none; border-radius: 7px; height: 36px; padding: 0 14px; font: 600 13.5px var(--fonte); color: #4b5563; cursor: pointer; } .cp-abas button[aria-pressed=true] { background: var(--superficie); color: var(--texto); }
+  .cp-data { position: relative; } .cp-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 290px; background: var(--superficie); border: 1px solid var(--linha); border-radius: 12px; box-shadow: 0 10px 30px rgba(16,24,40,.14); padding: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .cp-pop[hidden] { display: none; } .cp-pop > div, .cp-pop > label { width: 100%; } .cp-mes, .cp-dias { display: flex; gap: 6px; } .cp-dias label { flex: 1; min-width: 0; } .cp-mes .chip:nth-child(2) { flex: 1; }
+  .cp-aviso { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 13px; color: #8a3f07; padding: 2px 0; } #pgAvisos:not(:empty) { margin: 0 0 8px; }
+  .cp-link { border: 0; background: none; padding: 4px 0; font: 600 13px var(--fonte); color: var(--destaque-texto); text-decoration: underline; cursor: pointer; } .cp-aviso .cp-link { color: #8a3f07; }
+  .cp-nova .barra-lista { flex-wrap: wrap; font-size: 13px; } .cp-dir { margin-left: auto; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; } .cp-dir .relatorio-acoes { margin: 0; }
+  .cp-ordem { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; } .cp-ordem select { width: auto; padding: 4px 8px; font-size: 12.5px; } #cPend[hidden] { display: none; }
+  .cp-nova .barra-lista .lote:not([hidden]) { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 30; background: var(--superficie); border: 1px solid var(--linha); border-radius: 12px; box-shadow: 0 10px 34px rgba(16,24,40,.2); padding: 10px 14px; max-width: calc(100vw - 32px); width: max-content; }
+  .cp-nova:has(.lote:not([hidden])) { padding-bottom: 110px; } .cp-nova .lote .btn { min-height: 36px; }
+  .cp-nova .tabela-rolagem { background: none; border: 0; box-shadow: none; padding: 0; max-height: none; overflow: visible; }
+  .cp-nova .tabela-rolagem table { table-layout: fixed; border-collapse: separate; border-spacing: 0; width: 100%; font-size: 14px; } .cp-nova .tabela-rolagem thead { display: none; }
+  .cp-nova .tabela-rolagem td.vazio { background: var(--superficie); border: 1px solid var(--linha); border-radius: 12px; }
+  tr.grupo td { background: none !important; border: 0; padding: 18px 2px 8px; cursor: default; } tr.grupo:first-child td { padding-top: 6px; } tr.grupo.so-total + tr.grupo td { padding-top: 6px; }
+  .cp-nova tr.grupo, .cp-nova tr.grupo:hover, .cp-nova tr.ver-mais, .cp-nova tr.ver-mais:hover { background: none; }
+  tr.grupo td > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; } tr.grupo h2 { margin: 0; font-size: 15.5px; font-weight: 700; } tr.grupo h2.erro { color: var(--erro); } tr.grupo span { font-size: 13px; color: #5b6370; }
+  .ver-grupo { border: 0; background: none; padding: 6px 2px; font: 600 13.5px var(--fonte); color: var(--destaque-texto); cursor: pointer; } tr.ver-mais td { background: none !important; border: 0; padding: 4px 2px 0; font-size: 13px; color: #5b6370; }
+  tr.tit { cursor: pointer; } tr.tit td { background: var(--superficie); border: 0; border-bottom: 1px solid var(--linha); padding: 10px 12px; vertical-align: middle; overflow: hidden; }
+  tr.tit:hover td { background: #fafbfc; } tr.tit td:first-child { border-left: 1px solid var(--linha); } tr.tit td:last-child { border-right: 1px solid var(--linha); }
+  tr.grupo + tr.tit td { border-top: 1px solid var(--linha); } tr.grupo + tr.tit td:first-child { border-top-left-radius: 12px; } tr.grupo + tr.tit td:last-child { border-top-right-radius: 12px; }
+  tr.tit:has(+ tr:not(.tit)) td:first-child, tr.tit:last-child td:first-child { border-bottom-left-radius: 12px; } tr.tit:has(+ tr:not(.tit)) td:last-child, tr.tit:last-child td:last-child { border-bottom-right-radius: 12px; }
+  .cp-nova .c-sel { width: 42px; padding-right: 0 !important; } .cp-nova .c-data { width: 78px; white-space: nowrap; } .cp-nova .c-sit { width: 150px; } .cp-nova .c-valor { width: 138px; text-align: right; font-weight: 700; font-size: 14.5px; white-space: nowrap; font-variant-numeric: tabular-nums; } .cp-nova .c-acao { width: 184px; text-align: right; }
+  .c-quem .texto-curto { max-width: 100%; } .c-quem .nome { font-weight: 600; vertical-align: middle; } .c-quem .tags { margin-left: 8px; } .c-quem .tags .tg { font-size: 11.5px; } .c-quem small.sub2.texto-curto { display: block; } .c-quem small.sub2 { font-size: 12.5px; color: #5b6370; }
+  tr.tit.filha td { background: #fafbfc; } tr.tit.filha .c-quem { padding-left: 30px; } tr.tit.cancelada td { color: var(--texto-suave); } tr.cancelada .nome { text-decoration: line-through; }
+  tr.tit:has(.tg.cartao) > td:first-child { box-shadow: none; }
+  .abre-juntos { border: 0; background: none; padding: 2px 0; font: 600 12.5px var(--fonte); color: var(--destaque-texto); cursor: pointer; }
+  .st { font-weight: 600; font-size: 13.5px; color: #4b5563; } .st.erro { color: var(--erro); } .st.hoje { color: #a14a08; } .st.prog { color: #1f5f73; } .st.ok { color: #15703a; } .st.previsao { color: #6d28d9; }
+  .btn-acao { border: 1px solid #d5d9e0; background: var(--superficie); color: var(--texto); border-radius: 8px; min-height: 38px; padding: 0 14px; font: 600 13.5px var(--fonte); cursor: pointer; white-space: nowrap; }
+  .btn-acao:hover { border-color: #aeb4be; } .btn-acao.forte { background: var(--destaque); border-color: var(--destaque); color: #fff; } .btn-acao.forte:hover { background: var(--destaque-forte); } .btn-acao.perigo { border-color: #e7b3b9; color: #a92334; }
+  @media (max-width: 760px) {
+    .cp-nova .tabela-rolagem table, .cp-nova .tabela-rolagem tbody { display: block; } tr.grupo, tr.ver-mais { display: block; } tr.grupo td, tr.ver-mais td { display: block; }
+    tr.tit { display: grid; grid-template-columns: 34px 1fr auto; background: var(--superficie); border: 1px solid var(--linha); border-radius: 12px; margin-bottom: 8px; padding: 6px 4px; }
+    tr.tit td { border: 0 !important; width: auto !important; padding: 4px 8px !important; background: none !important; } .c-sel { grid-row: 1 / 4; } .c-quem { grid-column: 2 / 4; grid-row: 1; } .c-data { grid-column: 2; grid-row: 2; } .c-valor { grid-column: 3; grid-row: 2; } .c-sit { grid-column: 2; grid-row: 3; } .c-acao { grid-column: 3; grid-row: 3; }
+    .cp-cards { grid-template-columns: 1fr 1fr; gap: 8px; } .cp-card { padding: 10px 12px; } .cp-card b { font-size: 16px; }
+    .cp-dir { margin-left: 0; } .cp-pop { right: auto; left: 0; }
+  }
+  @media print { .cp-nova .tabela-rolagem td { padding: 4px 6px; } }
+  /* Título aberto */
+  .so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .modal.form.tit-aberto { padding: 22px 26px 18px; } .tit-aberto .btn[hidden] { display: none; }
+  .tit-topo { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: flex-start; } .tit-quem { flex: 1 1 340px; min-width: 0; } .tit-quem small { font-size: 13px; color: #5b6370; } .tit-quem h1 { font-size: 22px; font-weight: 700; margin: 2px 0; overflow-wrap: anywhere; } .tit-quem p { margin: 0 0 4px; font-size: 14px; color: #4b5563; overflow-wrap: anywhere; }
+  .tit-valor { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; } .tit-valor b { font-size: 28px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; } .tit-valor small { color: #5b6370; }
+  .pilula { border-radius: 999px; padding: 5px 13px; font-weight: 600; font-size: 13px; background: #eef0f3; color: #4b5563; } .pilula.ok { background: #e3f4e9; color: #136235; } .pilula.erro { background: #fdeceb; color: var(--erro); } .pilula.hoje { background: #fff1e0; color: #8a3f07; } .pilula.prog { background: #e3f3f6; color: #1f5f73; } .pilula.previsao { background: #f3effe; color: #5b21b6; }
+  .tit-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; } .tit-acoes:empty { display: none; }
+  .tit-passos { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; border-top: 1px solid var(--linha); padding: 16px 0; } .tit-passos[hidden] { display: none; } .tit-passos > div { display: flex; gap: 10px; color: #5b6370; } .tit-passos .feito svg { color: var(--ok); flex: none; } .tit-passos i { flex: none; width: 16px; height: 16px; margin: 2px; border: 2px solid #c3c8cf; border-radius: 50%; } .tit-passos b { display: block; color: var(--texto); font-weight: 600; } .tit-passos small { font-size: 12.5px; }
+  .tit-cartoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin: 0 0 14px; align-items: start; } .tit-cartoes section { border: 1px solid var(--linha); border-radius: 12px; padding: 14px 18px 8px; } .tit-cartoes h3 { margin: 0 0 4px; font-size: 14.5px; font-weight: 700; }
+  .modal.form .tit-cartoes table { width: 100%; font-size: 13.5px; border-collapse: collapse; } .tit-cartoes th, .tit-cartoes td { padding: 8px 0; border: 0; border-top: 1px solid var(--linha); text-align: left; vertical-align: top; background: none; } .tit-cartoes tr:first-child > * { border-top: 0; } .tit-cartoes th { font-weight: 400; color: #4b5563; padding-right: 12px; font-size: 13.5px; } .tit-cartoes td { text-align: right; font-weight: 600; overflow-wrap: anywhere; }
+  .tit-parte { border: 1px solid var(--linha); border-radius: 12px; margin: 0 0 8px; } .tit-parte summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 0 18px; min-height: 48px; } .tit-parte summary::-webkit-details-marker { display: none; } .tit-parte summary b { font-size: 14.5px; font-weight: 600; } .tit-parte summary span { flex: 1; font-size: 13px; color: #5b6370; } .tit-parte summary::after { content: 'Abrir'; font-weight: 600; font-size: 13.5px; color: var(--destaque-texto); } .tit-parte[open] summary::after { content: 'Fechar'; }
+  .tit-parte .corpo { padding: 2px 18px 16px; overflow-x: auto; } .tit-parte .corpo > .secao:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
   .chip { border: 1px solid var(--linha); background: var(--superficie); border-radius: 20px; padding: 4px 12px; font: 500 12.5px var(--fonte); color: var(--texto); cursor: pointer; white-space: nowrap; }
   .chip:hover { border-color: #c9ccd2; }
   .chip.ativa { background: var(--destaque-suave); border-color: var(--destaque); color: var(--destaque-texto); }
@@ -59,13 +108,13 @@
 <body data-modulo="pagar" data-titulo="Contas a pagar" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612282112"></script>
-<script src="../../assets/js/ui.js?v=202612282112"></script>
-<script src="../../assets/js/auth.js?v=202612282112"></script>
-<script src="../../assets/js/layout.js?v=202612282112"></script>
-<script src="../../assets/js/cadastro.js?v=202612282112"></script>
-<script src="../../assets/js/comprovante.js?v=202612282112"></script>
-<script src="../../assets/js/nf-vinculo.js?v=202612282112"></script>
+<script src="../../assets/js/supabase.js?v=202612290023"></script>
+<script src="../../assets/js/ui.js?v=202612290023"></script>
+<script src="../../assets/js/auth.js?v=202612290023"></script>
+<script src="../../assets/js/layout.js?v=202612290023"></script>
+<script src="../../assets/js/cadastro.js?v=202612290023"></script>
+<script src="../../assets/js/comprovante.js?v=202612290023"></script>
+<script src="../../assets/js/nf-vinculo.js?v=202612290023"></script>
 <script>
 /* =====================================================================
    Contas a pagar
@@ -375,6 +424,53 @@ function htmlRastreio(r) {
     ${r.origem === 'pedido_compra' && r.projecao ? '<p class="sub" style="margin:6px 0 0;font-size:12px"><span class="tg pc">Projeção</span> Pedido aprovado aguardando a NF. Este título é ajustado pelo pedido (recebimento da NF, reabrir ou cancelar) O pagamento fica bloqueado até a NF ser registrada.</p>' : ''}`;
 }
 
+/* ---------- Programar e pagar (lista, linha juntada e título aberto usam as mesmas janelas) ---------- */
+function programarTitulos(sel, pronto) {
+    const abertos = sel.filter(r => ABERTOS.includes(r.situacao));
+    if (!abertos.length) return aviso('Selecione títulos em aberto', true);
+    janela(abertos.length === 1 ? 'Programar o pagamento' : `Programar ${abertos.length} pagamentos`, `<div class="grade"><div><label>Pagar em</label><input type="date" id="jData" value="${abertos[0].data_programada || (abertos[0].data_vencimento > hoje() ? abertos[0].data_vencimento : hoje())}"></div></div>`, 'Programar', async m => {
+      const data = m.querySelector('#jData').value; if (!data) { aviso('Informe a data', true); return false; }
+      const { error } = await db.from('titulos_pagar').update({ data_programada: data }).in('id', abertos.map(r => r.id));
+      if (error) { aviso('Não salvou: ' + error.message, true); return false; }
+      aviso('Programado'); pronto();
+    });
+}
+// emParte: o que fazer em "Informar os valores" (no título já aberto, abre a parte Pagamentos)
+function pagarTitulos(sel, pronto, emParte) {
+    const abertos = sel.filter(r => ABERTOS.includes(r.situacao) && !r.projecao);
+    if (!abertos.length) return aviso('Selecione títulos em aberto (previsão não se paga: espere a conta chegar)', true);
+    const semCat = abertos.filter(r => !r.categoria_financeira_id && !(extraAtual.rateio[r.id] || []).length);
+    if (semCat.length) return aviso(`${semCat.length} título(s) sem categoria financeira (${semCat.slice(0, 3).map(r => r.documento || '#' + r.id).join(', ')}…): informe a categoria antes de pagar`, true);
+    const emp = [...new Set(abertos.map(r => r.empresa_id))];
+    if (emp.length > 1) return aviso('Selecione títulos de uma empresa só (as contas são por empresa)', true);
+    const total = abertos.reduce((s, r) => s + Number(r.saldo), 0);
+    const um = abertos.length === 1 ? abertos[0] : null, quem = [...new Set(abertos.map(nomeDe))], cts = [...new Set(abertos.map(r => r.conta_bancaria_id))], fms = [...new Set(abertos.map(r => r.forma_pagamento_id))];
+  const cod = um && (um.codigo_barras ? ['código do boleto', um.codigo_barras] : um.pix ? ['Pix', um.pix] : null);
+  const jan = janela(`Registrar pagamento · ${reais(total)}`, `<p class="sub" style="margin:0">${esc(quem.length === 1 ? quem[0] : quem.length + ' fornecedores')}${um ? '' : ` · ${abertos.length} títulos`}</p>
+        <p class="sub" style="margin:4px 0 0">Aqui você registra o que foi pago. O dinheiro sai pelo banco.</p>
+        ${cod ? `<p style="margin:8px 0 0"><button type="button" class="btn fino" id="jCopiar">Copiar o ${cod[0]}</button></p>` : ''}<div class="grade">
+        <div><label>Data do pagamento</label><input type="date" id="jData" value="${hoje()}"></div>
+        <div><label>Conta *</label><select id="jConta"><option value="">— escolha a conta —</option>${CONTAS.filter(c => c.empresa_id === emp[0] && c.situacao === 'ativo' && c.tipo !== 'historico').map(c => `<option value="${c.id}"${cts.length === 1 && cts[0] === c.id ? ' selected' : ''}>${esc(c.descricao)}</option>`).join('')}</select></div>
+        <div><label>Forma</label><select id="jForma"><option value="">—</option>${FORMAS.map(f => `<option value="${f.id}"${fms.length === 1 && fms[0] === f.id ? ' selected' : ''}>${esc(f.nome)}</option>`).join('')}</select></div></div>
+        <div style="margin-top:8px"><label>Comprovante *${um ? '' : ' (um arquivo para todos: o valor conferido é o total)'}</label><input type="file" id="jComp" accept="application/pdf,image/*"></div>
+        <p class="sub" style="margin:6px 0 0">${um ? 'Teve juros, desconto ou foi só uma parte? <button type="button" class="cp-link" id="jParte">Informar os valores</button>' : 'Cada título é baixado pelo saldo. Se teve juros, desconto ou pagamento em parte, abra o título.'}</p>`, um ? 'Registrar pagamento' : 'Registrar pagamentos', async m => {
+      const data = m.querySelector('#jData').value, contaId = Number(m.querySelector('#jConta').value), formaId = Number(m.querySelector('#jForma').value) || null;
+      if (!data || !contaId) { aviso('Informe data e conta', true); return false; }
+      const arq = m.querySelector('#jComp').files[0]; if (!arq) { aviso('Anexe o comprovante (obrigatório)', true); return false; }
+      const fs = [...new Set(abertos.map(r => r.fornecedor_id))], f1 = fs.length === 1 ? FORN.find(f => f.v === fs[0]) : null;
+      const cs = [...new Set(abertos.map(colaborador))], c1 = !f1 && cs.length === 1 ? cs[0] : '';
+      const conf = await conferirComTela(arq, { valor: total, data, nome: f1?.nome || c1, fantasia: f1?.fantasia, doc: f1?.doc, apelidos: apelidosDe(APELIDOS, f1?.v) });
+      if (!conf) return false;
+      const { data: pgs, error } = await db.from('pagamentos').insert(abertos.map(r => ({ titulo_id: r.id, data_pagamento: data, valor: Number(r.saldo), conta_bancaria_id: contaId,
+        forma_pagamento_id: formaId, observacoes: conf.justificativa ? 'Comprovante com divergência: ' + conf.justificativa : 'Pago em lote com ' + abertos.length + ' título(s)' }))).select('id, titulo_id');
+      if (error) { aviso('Não salvou: ' + error.message, true); return false; }
+      for (const r of abertos) await anexarArquivos(r, [arq], 'comprovante', (pgs || []).find(x => x.titulo_id === r.id)?.id, conf);
+      aviso(`${abertos.length} pagamento(s) registrado(s) · comprovante anexado`); pronto();
+    });
+  jan.querySelector('#jCopiar')?.addEventListener('click', async () => { try { await navigator.clipboard.writeText(cod[1]); aviso('Copiado'); } catch { aviso('Não copiou: abra o título e copie o código', true); } });
+  jan.querySelector('#jParte')?.addEventListener('click', () => { jan.remove(); emParte ? emParte() : abrirEm(um, 'pagamentos'); });
+}
+
 /* ---------- Estorno e "Lançado errado" (título, janela e ações da lista) ----------
    Estornar funciona também no pagamento conciliado: a conciliação sai junto e a linha do banco volta para pendente (gatilho no banco).
    Lançado errado = estorna o que estiver pago e cancela o título, só com o motivo. */
@@ -633,11 +729,9 @@ function desenharNfPendentes() {
   let box = document.getElementById('filaNfp');
   const vencidas = NFP.filter(x => x.vencida);
   if (!window.__ctxNox?.pode('pagar', 'criar') || !NFP.length) { box?.remove(); document.getElementById('mNfp')?.remove(); return; }
-  if (!box) { box = document.createElement('div'); box.id = 'filaNfp'; box.className = 'aviso-box'; box.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px';
-    document.querySelector('#conteudo .barra-ferr')?.before(box); }
-  box.style.borderColor = vencidas.length ? 'var(--erro)' : '';
-  box.innerHTML = `<b>NF pendentes:</b> ${NFP.length} material(is) conferido(s) sem NF${vencidas.length ? ` · <span class="tg erro">${vencidas.length} para cobrar agora</span>` : ' · dentro do prazo'}
-    <button type="button" class="btn fino${vencidas.length ? ' primario' : ''}" id="btnNfp">Abrir NF pendentes</button>`;
+  if (!box) { box = document.createElement('div'); box.id = 'filaNfp'; box.className = 'cp-aviso'; porAviso(box); }
+  box.innerHTML = `<span>${NFP.length === 1 ? '1 material conferido ainda está sem nota fiscal' : NFP.length + ' materiais conferidos ainda estão sem nota fiscal'}${vencidas.length ? `, ${vencidas.length} para cobrar agora` : ', dentro do prazo'}.</span>
+    <button type="button" class="cp-link" id="btnNfp">${vencidas.length ? 'Cobrar as notas' : 'Ver'}</button>`;
   box.querySelector('#btnNfp').onclick = abrirNfPendentes;
   if (document.getElementById('mNfp')) abrirNfPendentes();
 }
@@ -706,10 +800,9 @@ function mensagemPrazo(x) {
 function desenharPrazos() {
   let box = document.getElementById('filaPrazo');
   if (!PRAZOS.length) { box?.remove(); document.getElementById('mPrazo')?.remove(); return; }
-  if (!box) { box = document.createElement('div'); box.id = 'filaPrazo'; box.className = 'aviso-box'; box.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px';
-    document.querySelector('#conteudo .barra-ferr')?.before(box); }
-  box.innerHTML = `<b>Prazo diferente do combinado:</b> ${PRAZOS.length} pedido(s) com boleto vencendo antes do que está na ordem de compra
-    <button type="button" class="btn fino primario" id="btnPrazo">Ver e pedir correção</button>`;
+  if (!box) { box = document.createElement('div'); box.id = 'filaPrazo'; box.className = 'cp-aviso'; porAviso(box); }
+  box.innerHTML = `<span>${plural(PRAZOS.length, 'pedido tem', 'pedidos têm')} boleto vencendo antes do prazo combinado na ordem de compra.</span>
+    <button type="button" class="cp-link" id="btnPrazo">Ver e pedir correção</button>`;
   box.querySelector('#btnPrazo').onclick = abrirPrazos;
   if (document.getElementById('mPrazo')) abrirPrazos();
 }
@@ -743,10 +836,9 @@ function desenharFila() {
   let box = document.getElementById('filaNF');
   const podeLancar = window.__ctxNox?.pode('pagar', 'criar'), ag = FILA.filter(x => x.situacao === 'aguardando'), dev = FILA.filter(x => x.situacao === 'devolvido');
   if (!podeLancar || !FILA.length) { box?.remove(); document.getElementById('mFila')?.remove(); return; }
-  if (!box) { box = document.createElement('div'); box.id = 'filaNF'; box.className = 'aviso-box'; box.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px';
-    document.querySelector('#conteudo .barra-ferr')?.before(box); }
-  box.innerHTML = `<b>NF recebidas para lançar:</b> ${ag.length} aguardando conferência · ${reais(ag.reduce((s, x) => s + Number(x.valor || 0), 0))}${dev.length ? ` · <span class="tg erro">${dev.length} devolvida(s)</span>` : ''}
-    <button type="button" class="btn fino primario" id="btnFila">Abrir a fila</button>`;
+  if (!box) { box = document.createElement('div'); box.id = 'filaNF'; box.className = 'cp-aviso'; porAviso(box); }
+  box.innerHTML = `<span>${plural(ag.length, 'nota recebida espera', 'notas recebidas esperam')} lançamento (${reais(ag.reduce((s, x) => s + Number(x.valor || 0), 0))})${dev.length ? ` e ${plural(dev.length, 'foi devolvida', 'foram devolvidas')}` : ''}.</span>
+    <button type="button" class="cp-link" id="btnFila">Conferir e lançar</button>`;
   box.querySelector('#btnFila').onclick = abrirFila;
   if (document.getElementById('mFila')) abrirFila();   // fila aberta: redesenha com o que mudou (tempo real)
 }
@@ -902,13 +994,13 @@ function tagPixML(r) {
 }
 
 const cfg = {
-  tabela: 'titulos_pagar', modulo: 'pagar', titulo: 'Contas a pagar', singular: 'título', plural: 'títulos',
+  tabela: 'titulos_pagar', modulo: 'pagar', titulo: 'Contas a pagar', singular: 'título', plural: 'títulos', textoNovo: 'Novo título',
   subtitulo: 'Despesas e títulos por empresa. Compra de produto entra pelo pedido de compra / NF; aqui, manualmente, só despesas.',
-  dicaBusca: 'fornecedor, valor, nº do título, NF 1234, PC 52…', chavesBusca: true, buscaNumero: true, colunaAchado: 'fornecedor_id', ordem: 'data_vencimento', revisao: false, porEmpresa: true,
+  dicaBusca: 'nome, valor, número do título ou nota', chavesBusca: true, buscaNumero: true, colunaAchado: 'fornecedor_id', ordem: 'data_vencimento', revisao: false, porEmpresa: true,
   filtrosExtras: [
-    { id: 'grupo', label: 'Situação', padrao: 'abertos', opcoes: [{ v: 'abertos', n: 'Em aberto (a pagar)' }, { v: 'vencidos', n: 'Vencidos' }, { v: 'hoje', n: 'Vencem hoje' }, { v: 'urgentes', n: 'Urgentes' }, { v: 'programados', n: 'Programados' },
+    { id: 'grupo', label: 'Situação', padrao: 'abertos', opcoes: [{ v: 'abertos', n: 'Em aberto (a pagar)' }, { v: 'vencidos', n: 'Vencidos' }, { v: 'hoje', n: 'Vencem hoje' }, { v: 'prox7', n: 'Próximos 7 dias' }, { v: 'prox30', n: 'De 8 a 30 dias' }, { v: 'urgentes', n: 'Urgentes' }, { v: 'programados', n: 'Programados' },
         { v: 'parcial', n: 'Pago parcial' }, { v: 'pago', n: 'Pagos' }, { v: 'cancelado', n: 'Cancelados' }],
-      teste: (r, v) => v === 'abertos' ? ABERTOS.includes(r.situacao) : v === 'vencidos' ? vencido(r) : v === 'hoje' ? ABERTOS.includes(r.situacao) && dias(r) === 0 : v === 'urgentes' ? ABERTOS.includes(r.situacao) && r.urgente : v === 'programados' ? r.situacao === 'programado' : r.situacao === v },
+      teste: (r, v) => v === 'abertos' ? ABERTOS.includes(r.situacao) : v === 'vencidos' ? vencido(r) : v === 'hoje' ? ABERTOS.includes(r.situacao) && dias(r) === 0 : v === 'prox7' ? ABERTOS.includes(r.situacao) && dias(r) >= 1 && dias(r) <= 7 : v === 'prox30' ? ABERTOS.includes(r.situacao) && dias(r) >= 8 && dias(r) <= 30 : v === 'urgentes' ? ABERTOS.includes(r.situacao) && r.urgente : v === 'programados' ? r.situacao === 'programado' : r.situacao === v },
     { id: 'prazo', label: 'Prazo (data prevista)', opcoes: FAIXAS.map(f => ({ v: f.v, n: f.n })), teste: (r, v) => faixa(r) === v },
     { id: 'cartao', label: 'Cartão de crédito', opcoes: [{ v: 'sim', n: 'Só compras no cartão' }, { v: 'nao', n: 'Sem cartão' }], teste: (r, v) => (v === 'sim') === ehCartao(r) },
     { id: 'tipo', label: 'Real ou projeção', opcoes: [{ v: 'real', n: 'Só reais' }, { v: 'projecao', n: 'Só projeções' }], teste: (r, v) => (v === 'projecao') === !!r.projecao },
@@ -960,7 +1052,7 @@ const cfg = {
     { id: 'parcelas', label: 'de (total de parcelas)', tipo: 'numero', oculto: r => !r.id },
     { id: 'data_competencia', label: 'Competência', tipo: 'data', somenteLeitura: true, oculto: r => !r.id, ajuda: 'Automática: igual à data de emissão.' },
     { id: 'saldo', label: 'Saldo (R$)', tipo: 'moeda', somenteLeitura: true, lista: true, oculto: r => !r.id },
-    { id: 'situacao', label: 'Situação', tipo: 'select', opcoes: SIT, somenteLeitura: true, lista: true, filtro: true, padrao: 'aberto', oculto: r => !r.id,
+    { id: 'situacao', label: 'Situação', tipo: 'select', opcoes: SIT, somenteLeitura: true, lista: true, padrao: 'aberto', oculto: r => !r.id,
       listaHtml: r => { const c = { aberto: vencido(r) ? 'erro' : 'neutro', programado: 'alerta', parcial: 'alerta', pago: 'ok', cancelado: 'neutro' }[r.situacao] || 'neutro';
         const t = r.situacao === 'pago' ? 'Pago ' + dataCurta(r.data_pagamento) : r.situacao === 'programado' ? 'Programado ' + dataCurta(r.data_programada)
           : r.situacao === 'aberto' && vencido(r) ? 'Vencido' : SIT.find(x => x.v === r.situacao)?.n || r.situacao;
@@ -1034,8 +1126,10 @@ const cfg = {
   subtituloLinha: r => [`#${r.id}`, r.projecao ? 'projeção' : '', extraAtual.anexos?.[r.id]?.length ? `📎 ${extraAtual.anexos[r.id].length}` : ''].filter(Boolean).join(' · '),
   resumo: v => {
     window.__visiveisNox = v;
-    return `<button type="button" class="btn discreto fino nao-imprimir" id="btnAging" title="Saldo a pagar por faixa de prazo, por empresa">Relatório de prazos (aging)</button>`;
+    return v.length ? `<b>${reais(somaDe(v))}</b>` : '';
   },
+  linhasHtml,
+  depoisAbrir: montarTituloAberto,
   pendencias: [
     { id: 'sem_forn', nome: 'Fornecedor sem cadastro', cor: 'alerta', teste: r => ABERTOS.includes(r.situacao) && !r.fornecedor_id && !!r.origem_ref?.fornecedor_tiny },
     { id: 'sem_cat', nome: 'Sem categoria (importado)', cor: 'erro', teste: (r, e) => r.situacao !== 'cancelado' && !r.categoria_financeira_id && !(e.rateio[r.id] || []).length },
@@ -1177,44 +1271,8 @@ const cfg = {
     return data;
   },
   acoesLote: [
-    { nome: 'Programar pagamento', serve: sel => sel.some(r => ABERTOS.includes(r.situacao)), executar: (sel, pronto) => {
-        const abertos = sel.filter(r => ABERTOS.includes(r.situacao));
-        if (!abertos.length) return aviso('Selecione títulos em aberto', true);
-        janela(`Programar ${abertos.length} título(s)`, `<div class="grade"><div><label>Pagar em</label><input type="date" id="jData" value="${hoje()}"></div></div>`, 'Programar', async m => {
-          const data = m.querySelector('#jData').value; if (!data) { aviso('Informe a data', true); return false; }
-          const { error } = await db.from('titulos_pagar').update({ data_programada: data }).in('id', abertos.map(r => r.id));
-          if (error) { aviso('Não salvou: ' + error.message, true); return false; }
-          aviso('Programado'); pronto();
-        });
-      } },
-    { nome: 'Pagar (baixa total)', serve: sel => sel.some(r => ABERTOS.includes(r.situacao)), executar: (sel, pronto) => {
-        const abertos = sel.filter(r => ABERTOS.includes(r.situacao));
-        if (!abertos.length) return aviso('Selecione títulos em aberto', true);
-        const semCat = abertos.filter(r => !r.categoria_financeira_id && !(extraAtual.rateio[r.id] || []).length);
-        if (semCat.length) return aviso(`${semCat.length} título(s) sem categoria financeira (${semCat.slice(0, 3).map(r => r.documento || '#' + r.id).join(', ')}…): informe a categoria antes de pagar`, true);
-        const emp = [...new Set(abertos.map(r => r.empresa_id))];
-        if (emp.length > 1) return aviso('Selecione títulos de uma empresa só (as contas são por empresa)', true);
-        const total = abertos.reduce((s, r) => s + Number(r.saldo), 0);
-        janela(`Pagar ${abertos.length} título(s) · ${reais(total)}`, `<div class="grade">
-            <div><label>Data do pagamento</label><input type="date" id="jData" value="${hoje()}"></div>
-            <div><label>Conta *</label><select id="jConta"><option value="">— escolha a conta —</option>${CONTAS.filter(c => c.empresa_id === emp[0] && c.situacao === 'ativo' && c.tipo !== 'historico').map(c => `<option value="${c.id}">${esc(c.descricao)}</option>`).join('')}</select></div>
-            <div><label>Forma</label><select id="jForma"><option value="">—</option>${FORMAS.map(f => `<option value="${f.id}">${esc(f.nome)}</option>`).join('')}</select></div></div>
-            <div style="margin-top:8px"><label>Comprovante * (um arquivo para o lote: o valor conferido é o total)</label><input type="file" id="jComp" accept="application/pdf,image/*"></div>
-            <p class="sub" style="margin:0">Cada título é baixado pelo saldo, sem juros/desconto. Para juros ou pagamento parcial, abra o título.</p>`, 'Registrar pagamentos', async m => {
-          const data = m.querySelector('#jData').value, contaId = Number(m.querySelector('#jConta').value), formaId = Number(m.querySelector('#jForma').value) || null;
-          if (!data || !contaId) { aviso('Informe data e conta', true); return false; }
-          const arq = m.querySelector('#jComp').files[0]; if (!arq) { aviso('Anexe o comprovante (obrigatório)', true); return false; }
-          const fs = [...new Set(abertos.map(r => r.fornecedor_id))], f1 = fs.length === 1 ? FORN.find(f => f.v === fs[0]) : null;
-          const cs = [...new Set(abertos.map(colaborador))], c1 = !f1 && cs.length === 1 ? cs[0] : '';
-          const conf = await conferirComTela(arq, { valor: total, data, nome: f1?.nome || c1, fantasia: f1?.fantasia, doc: f1?.doc, apelidos: apelidosDe(APELIDOS, f1?.v) });
-          if (!conf) return false;
-          const { data: pgs, error } = await db.from('pagamentos').insert(abertos.map(r => ({ titulo_id: r.id, data_pagamento: data, valor: Number(r.saldo), conta_bancaria_id: contaId,
-            forma_pagamento_id: formaId, observacoes: conf.justificativa ? 'Comprovante com divergência: ' + conf.justificativa : 'Pago em lote com ' + abertos.length + ' título(s)' }))).select('id, titulo_id');
-          if (error) { aviso('Não salvou: ' + error.message, true); return false; }
-          for (const r of abertos) await anexarArquivos(r, [arq], 'comprovante', (pgs || []).find(x => x.titulo_id === r.id)?.id, conf);
-          aviso(`${abertos.length} pagamento(s) registrado(s) · comprovante anexado`); pronto();
-        });
-      } },
+    { nome: 'Programar pagamento', serve: sel => sel.some(r => ABERTOS.includes(r.situacao)), executar: (sel, pronto) => programarTitulos(sel, pronto) },
+    { nome: 'Pagar (baixa total)', serve: sel => sel.some(r => ABERTOS.includes(r.situacao) && !r.projecao), executar: (sel, pronto) => pagarTitulos(sel, pronto) },
     { nome: 'Vincular fornecedor', serve: sel => sel.some(r => !r.fornecedor_id && r.origem !== 'rh' && r.situacao !== 'cancelado'), executar: (sel, pronto) => {
         const ok = sel.filter(r => !r.fornecedor_id && r.origem !== 'rh' && (!Number(r.valor_pago) || ACOES.has('pagar.editar_pago')));
         if (!ok.length) return aviso('Selecione títulos sem fornecedor cadastrado (os já pagos precisam de permissão do gestor)', true);
@@ -1247,50 +1305,276 @@ const cfg = {
   chaveHistorico: r => r.documento || r.id,
   msgDuplicado: 'Título duplicado'
 };
-/* ---------- Lista única: botões de situação (contagem e total) e período rápido ----------
-   Os botões só mexem nos filtros do painel (Situação / Período por / De / Até): o "Filtros" continua valendo
-   e os atalhos da página inicial (?f_grupo=…&per=…&de=…&ate=…) caem no botão certo. */
-const BOTOES = [
-  { v: 'abertos', n: 'Em aberto' }, { v: 'vencidos', n: 'Vencidos', cor: 'vermelho' }, { v: 'hoje', n: 'Vencem hoje', cor: 'laranja' },
-  { v: 'programados', n: 'Programados' }, { v: 'pago', n: 'Pagos', cor: 'verde', soma: r => Number(r.valor_pago) },
-  { v: 'cancelado', n: 'Cancelados', soma: r => Number(r.valor) }, { v: '', n: 'Todos', soma: r => r.situacao === 'cancelado' ? 0 : Number(r.saldo) }];
+/* ---------- Tela nova (desenho aprovado pelo Paulo em 29/12/2026) ----------
+   Quatro totais, uma linha de busca e os títulos em grupos (Vencidas, Hoje, Próximos 7 dias, meses). Cada linha traz a
+   próxima ação. Do mesmo fornecedor no mesmo dia: uma linha só, que abre. Os botões só mexem nos filtros do painel
+   ("Mais filtros"), então os atalhos da página inicial (?f_grupo=…&per=…&de=…&ate=…) continuam valendo. */
 const fimMes = iso => somaDias(somaMeses(iso.slice(0, 8) + '01', 1), -1);
 function periodos() {
   const h = hoje(), dw = (new Date(h + 'T12:00:00').getDay() + 6) % 7, ini = somaDias(h, -dw);
-  return [{ v: 'todo', n: 'Todo o período', de: '', ate: '' }, { v: 'hoje', n: 'Hoje', de: h, ate: h },
+  return [{ v: 'todo', n: 'Qualquer data', de: '', ate: '' }, { v: 'hoje', n: 'Hoje', de: h, ate: h },
     { v: 'semana', n: 'Esta semana', de: ini, ate: somaDias(ini, 6) }, { v: 'prox30', n: 'Próximos 30 dias', de: h, ate: somaDias(h, 30) }];
 }
-function desenharBarras(api) {
+const diaMes = iso => iso ? dataCurta(iso).slice(0, 5) : '';
+// Ano só quando ajuda: outro ano e longe de hoje
+const dataLista = iso => !iso ? '' : iso.slice(0, 4) === hoje().slice(0, 4) || (iso > hoje() && iso <= somaDias(hoje(), 90)) ? diaMes(iso) : `${diaMes(iso)}/${iso.slice(2, 4)}`;
+const nomeMes = iso => { const t = new Date(iso.slice(0, 7) + '-15T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }); return t[0].toUpperCase() + t.slice(1); };
+const ctxPode = nivel => !!window.__ctxNox?.pode('pagar', nivel);
+const nomeDe = r => FORN.find(f => f.v === r.fornecedor_id)?.n || colaborador(r) || (rhTotal(r) ? 'RH · Diretoria' : '') || r.origem_ref?.fornecedor_tiny || r.descricao || 'Sem fornecedor';
+const semForn = r => !r.fornecedor_id && r.origem !== 'rh' && !!r.origem_ref?.fornecedor_tiny;
+const categoriasDe = r => { const rt = extraAtual.rateio?.[r.id] || []; return rt.length ? `${cat(rt[0].categoria_financeira_id)?.nome || 'Categoria'}${rt.length > 1 ? ` +${rt.length - 1}` : ''}` : cat(r.categoria_financeira_id)?.nome || ''; };
+const temCategoria = r => !!r.categoria_financeira_id || (extraAtual.rateio?.[r.id] || []).length > 0;
+const temComprovante = r => (extraAtual.anexos?.[r.id] || []).some(a => a.categoria === 'comprovante');
+const somaDe = rs => rs.reduce((s, r) => s + (r.situacao === 'cancelado' ? 0 : r.situacao === 'pago' ? Number(r.valor_pago || r.valor) : Number(r.saldo)), 0);
+const plural = (n, um, varios) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
+
+function situacaoLista(r) {
+  if (r.situacao === 'pago') return ['ok', 'Paga'];
+  if (r.situacao === 'cancelado') return ['neutro', 'Cancelada'];
+  const d = dias(r), quando = d < 0 ? `Há ${-d} dia${d === -1 ? '' : 's'}` : d === 0 ? 'Vence hoje' : d === 1 ? 'Amanhã' : `Em ${d} dias`;
+  if (r.projecao) return [d < 0 ? 'erro' : 'previsao', d < 0 ? `Previsão, ${quando.toLowerCase()}` : 'Previsão'];
+  if (d < 0) return ['erro', quando];
+  if (r.situacao === 'programado') return ['prog', d === 0 ? 'Programada para hoje' : 'Programada'];
+  if (r.situacao === 'parcial') return ['hoje', 'Paga em parte'];
+  return [d === 0 ? 'hoje' : '', quando];
+}
+// A próxima coisa a fazer com o título. Previsão nunca oferece "Pagar": a conta de verdade ainda não chegou.
+function acaoDe(r) {
+  if (ABERTOS.includes(r.situacao) && !r.projecao && ctxPode('editar')) {
+    if (!temCategoria(r)) return ['categoria', 'Escolher categoria'];
+    if (r.ml_pagamento === 'pago') return ['pagar', 'Dar baixa', true];
+    if (r.ml_pagamento !== 'vencido') return ['pagar', r.situacao === 'programado' ? 'Já paguei' : 'Pagar', r.situacao !== 'programado' && dias(r) <= 0];
+  }
+  if (r.situacao === 'pago' && r.data_pagamento >= '2026-10-23' && !temComprovante(r) && ctxPode('criar')) return ['comprovante', 'Anexar comprovante'];
+  return ['abrir', 'Abrir'];
+}
+const botaoAcao = r => { const [a, n, forte] = acaoDe(r); return `<button type="button" class="btn-acao${forte ? ' forte' : ''}" data-acao="${a}" data-t="${r.id}">${n}</button>`; };
+// Etiquetas que mudam a decisão de pagar (urgente, Pix com hora, cartão, aguardando NF)
+const etiquetas = r => (ehCartao(r) && r.situacao !== 'cancelado' ? `<span class="tg pc" title="${esc(textoCartao(r))}">${esc(nomeCartao(r).replace(/^./, c => c.toUpperCase()))}</span> ` : '')
+  + (r.urgente && ABERTOS.includes(r.situacao) ? '<span class="tg erro pisca" title="Marcado como urgente pelo comprador">URGENTE</span> ' : '')
+  + (r.origem_ref?.antecipado && ABERTOS.includes(r.situacao) ? '<span class="tg alerta" title="Pedido de compra com pagamento antecipado: pagar antes da mercadoria chegar">pagar antes da entrega</span> ' : '')
+  + tagPixML(r)
+  + (r.origem === 'pedido_compra' && r.projecao ? '<span class="tg pc" title="Pedido de compra aprovado: previsão até chegar a NF">aguardando NF</span> ' : '')
+  + (r.vencimento_estimado && ABERTOS.includes(r.situacao) ? '<span class="tg alerta" title="Data calculada pelo prazo do pedido, sem boleto nem nota eletrônica">data estimada</span> ' : '')
+  + (semForn(r) && ABERTOS.includes(r.situacao) ? '<span class="tg alerta" title="Nome que veio do Tiny, sem cadastro de fornecedor">sem cadastro</span> ' : '')
+  + ((extraAtual.anexos?.[r.id] || []).some(divergente) ? '<span class="tg erro">comprovante divergente</span> ' : '');
+function detalheDe(r) {
+  const it = r.ml_itens || ITENS_PC[r.pedido_compra_id], c = categoriasDe(r), [p, n] = parcelaDe(r), d = String(r.descricao || '').replace(/\s+/g, ' ').trim(), nome = nomeDe(r);
+  const doc = String(r.documento || '').trim(), auto = /^(ref\. a (a )?(nf|ordem)|nf \S+ · pc)/i.test(d);   // histórico automático: repete NF e parcela
+  return [`#${r.id}`, it || c, it && c ? c : '', doc, n > 1 ? `parcela ${p} de ${n}` : '', d && !auto && d !== doc && d !== c && d !== nome && !/^(parcela )?\(?\d+\s*[\/-]\s*\d+\)?$/i.test(d) ? d : auto && !doc ? (d.match(/(NF|ordem de compra)\s*n?º?\s*(\d+)/i) || []).slice(1).join(' ').replace(/^ordem de compra/i, 'OC') : '',
+    (extraAtual.anexos?.[r.id] || []).length ? plural(extraAtual.anexos[r.id].length, 'anexo', 'anexos') : '', r.observacoes ? 'Obs.: ' + String(r.observacoes).replace(/\s+/g, ' ') : ''].filter(Boolean).join(' · ');
+}
+function linhaTitulo(r, api, filha) {
+  const [cor, sit] = situacaoLista(r), pago = r.situacao === 'pago', data = pago ? r.data_pagamento || r.data_vencimento : prevista(r);
+  const det = detalheDe(r), tags = etiquetas(r), emp = api.ctx.empresa ? '' : etiquetaEmpresa(r.empresa_id, api.ctx.empresas.find(e => e.id === r.empresa_id)?.nome) + ' ';
+  return `<tr data-id="${r.id}" class="tit${filha ? ' filha' : ''}${r.situacao === 'cancelado' ? ' cancelada' : ''}">
+    <td class="c-sel nao-imprimir">${api.podeEditar ? `<input type="checkbox" class="sel" data-id="${r.id}" aria-label="Marcar título ${r.id}" ${api.selecionados.has(r.id) ? 'checked' : ''}>` : ''}</td>
+    <td class="c-data" data-col="data_vencimento" title="${pago ? 'Pago em ' : r.data_programada ? 'Programado para ' : 'Vence em '}${dataCurta(data)}${data !== r.data_vencimento ? ' · vencimento ' + dataCurta(r.data_vencimento) : ''}">${dataLista(data)}</td>
+    <td class="c-quem" data-col="fornecedor_id"><span class="texto-curto nome" title="${esc(nomeDe(r))}">${esc(nomeDe(r))}</span>${emp || tags ? `<span class="tags">${emp}${tags}</span>` : ''}<small class="sub2 texto-curto" title="${esc(det)}">${esc(det)}</small></td>
+    <td class="c-sit" data-col="situacao"><span class="st ${cor}">${sit}</span></td>
+    <td class="c-valor" data-col="valor">${reais(pago ? r.valor : r.situacao === 'cancelado' ? r.valor : r.saldo)}${r.situacao === 'parcial' ? `<small class="sub2">de ${reais(r.valor)}</small>` : ''}</td>
+    <td class="c-acao nao-imprimir">${botaoAcao(r)}</td></tr>`;
+}
+// Mesmo fornecedor, mesma empresa e mesmo dia: uma linha só. O que tem prazo próprio (urgente, Pix do ML) fica separado.
+const chaveJuntos = r => ABERTOS.includes(r.situacao) && !r.projecao && r.origem !== 'rh' && !r.urgente && !r.pix_expira && !r.ml_pagamento && (r.fornecedor_id || r.origem_ref?.fornecedor_tiny)
+  ? [r.empresa_id, r.fornecedor_id || r.origem_ref.fornecedor_tiny, prevista(r), ehCartao(r)].join('|') : null;
+function linhaJuntos(rs, chave, api) {
+  const r = rs[0], aberta = LISTA.juntos.has(chave), [cor] = situacaoLista(r), sit = dias(r) < 0 || dias(r) === 0 ? situacaoLista({ ...r, situacao: 'aberto' })[1] : rs.every(x => x.situacao === 'programado') ? 'Programada' : situacaoLista({ ...r, situacao: 'aberto' })[1];
+  const cats = [...new Set(rs.map(categoriasDe).filter(Boolean))], n = rs.length, emp = api.ctx.empresa ? '' : etiquetaEmpresa(r.empresa_id, api.ctx.empresas.find(e => e.id === r.empresa_id)?.nome);
+  const marcados = rs.filter(x => api.selecionados.has(x.id)).length, podePagar = ctxPode('editar') && rs.every(temCategoria);
+  return `<tr class="tit junto${aberta ? ' aberta' : ''}" data-juntos="${esc(chave)}">
+    <td class="c-sel nao-imprimir">${api.podeEditar ? `<input type="checkbox" class="sel-juntos" data-ids="${rs.map(x => x.id)}" aria-label="Marcar os ${n} títulos" ${marcados === n ? 'checked' : ''}>` : ''}</td>
+    <td class="c-data">${dataLista(prevista(r))}</td>
+    <td class="c-quem"><span class="texto-curto nome" title="${esc(nomeDe(r))}">${esc(nomeDe(r))}</span>${emp ? `<span class="tags">${emp}</span>` : ''}<small class="sub2"><button type="button" class="abre-juntos" data-juntos-abrir="${esc(chave)}" aria-expanded="${aberta}">${n} títulos juntos: ${aberta ? 'fechar' : 'ver cada um'}</button>${cats.length ? ' · ' + esc(cats.slice(0, 3).join(', ')) : ''}</small></td>
+    <td class="c-sit"><span class="st ${cor}">${sit}</span></td><td class="c-valor">${reais(somaDe(rs))}</td>
+    <td class="c-acao nao-imprimir">${podePagar ? `<button type="button" class="btn-acao${dias(r) <= 0 && !rs.every(x => x.situacao === 'programado') ? ' forte' : ''}" data-acao="pagar" data-t="${rs.map(x => x.id)}">Pagar os ${n}</button>` : `<button type="button" class="btn-acao" data-juntos-abrir="${esc(chave)}">${aberta ? 'Fechar' : 'Ver os ' + n}</button>`}</td></tr>`
+    + (aberta ? rs.map(x => linhaTitulo(x, api, true)).join('') : '');
+}
+const LISTA = { juntos: new Set(), inteiros: new Set(), pend: false };   // o que a pessoa abriu nesta tela
+function grupoDe(r) {
+  if (r.situacao === 'cancelado') return ['c', 'Canceladas'];
+  if (r.situacao === 'pago') { const m = String(r.data_pagamento || r.data_vencimento).slice(0, 7); return ['p' + m, 'Pagas em ' + nomeMes(m).toLowerCase()]; }
+  const d = dias(r);
+  return d < 0 ? ['v', 'Vencidas', 'erro'] : d === 0 ? ['h', 'Hoje, ' + diaMes(hoje())] : d <= 7 ? ['s', 'Próximos 7 dias'] : ['m' + prevista(r).slice(0, 7), nomeMes(prevista(r))];
+}
+function linhasHtml(rs, api) {
+  const buscando = api.busca.termos.length > 0, porData = api.ordem.campo === 'data_vencimento' && api.ordem.asc, grupos = new Map();
+  const add = (k, n, r, cor) => (grupos.get(k) || grupos.set(k, { k, n, cor, rs: [] }).get(k)).rs.push(r);
+  rs.forEach((r, i) => { if (i === 0 && api.busca.num === r.id) add('exato', 'Título #' + r.id, r);
+    else if (!porData) add('t', 'Títulos', r); else { const [k, n, cor] = grupoDe(r); add(k, n, r, cor); } });
+  // vencidas, hoje, 7 dias, meses, pagas, canceladas (a urgência mudaria a ordem dos grupos)
+  const peso = k => k === 'exato' ? '0' : k === 'v' ? '1' : k === 'h' ? '2' : k === 's' ? '3' : k[0] === 'm' ? '4' + k : k[0] === 'p' ? '5' + (9999999 - Number(k.slice(1).replace('-', ''))) : k === 'c' ? '6' : '3';
+  const lista = [...grupos.values()].sort((a, b) => peso(a.k) < peso(b.k) ? -1 : 1), filtrado = buscando || !!document.querySelector('#fDe')?.value || !!document.querySelector('#fAte')?.value;
+  const cont = { m: 0, p: 0 };
+  return lista.map(g => {
+    const tipo = g.k[0], ordem = 'mp'.includes(tipo) && g.k.length > 1 ? cont[tipo]++ : 0;
+    // meses adiante e meses antigos ficam só com o total; um clique abre
+    let lim = filtrado || g.k === 't' ? 60 : g.k === 'v' ? 5 : ordem === 0 ? (tipo === 'm' || tipo === 'p' ? 12 : 60) : 0;
+    if (LISTA.inteiros.has(g.k)) lim = 400;
+    const blocos = []; const por = new Map();
+    g.rs.forEach(r => { const c = buscando || !porData ? null : chaveJuntos(r); if (c && por.has(c)) por.get(c).rs.push(r); else { const b = { c, rs: [r] }; blocos.push(b); if (c) por.set(c, b); } });
+    const mostra = blocos.slice(0, lim), faltam = blocos.slice(lim).reduce((s, b) => s + b.rs.length, 0), aberto = LISTA.inteiros.has(g.k);
+    const prev = g.rs.filter(r => r.projecao && ABERTOS.includes(r.situacao)), botao = (t) => `<button type="button" class="ver-grupo" data-grupo="${g.k}">${t}</button>`;
+    return `<tr class="grupo${mostra.length ? '' : ' so-total'}"><td colspan="6"><div><h2 class="${g.cor || ''}">${esc(g.n)}</h2><span>${plural(g.rs.length, 'título', 'títulos')} · ${reais(somaDe(g.rs))}${prev.length && prev.length < g.rs.length ? ` (${reais(somaDe(prev))} é previsão)` : prev.length ? ' (previsão)' : ''}</span>${mostra.length ? '' : botao('Ver')}</div></td></tr>`
+      + mostra.map(b => b.rs.length > 1 ? linhaJuntos(b.rs, b.c, api) : linhaTitulo(b.rs[0], api)).join('')
+      + (mostra.length && (faltam || (aberto && !filtrado && (g.k === 'v' || 'mp'.includes(tipo)))) ? `<tr class="ver-mais nao-imprimir"><td colspan="6">${faltam ? (aberto ? `Mostrando os primeiros. Faltam ${faltam}: use a busca ou os filtros.` : botao(faltam === 1 ? 'Ver a outra' : `Ver as outras ${faltam.toLocaleString('pt-BR')}`)) : botao('Mostrar menos')}</td></tr>` : '');
+  }).join('');
+}
+
+/* Topo: totais, busca, A pagar / Pagas / Todas, data e avisos. Monta uma vez e atualiza a cada mudança. */
+function montarTopo() {
   const cont = document.getElementById('conteudo'), $ = s => cont.querySelector(s);
-  if (!$('#pgSitu')) $('#cPend').insertAdjacentHTML('beforebegin', '<div class="situ-bar nao-imprimir" id="pgSitu"></div><div class="periodo-bar nao-imprimir" id="pgPer"></div>');
+  if ($('#pgCards') || !$('.barra-ferr')) return;
+  cont.classList.add('cp-nova');
+  const ferr = $('.barra-ferr .ferr');
+  $('.barra-ferr').insertAdjacentHTML('beforebegin', '<div class="cp-cards nao-imprimir" id="pgCards"></div>');
+  $('#fBusca').insertAdjacentHTML('afterend', `<div class="cp-abas" id="pgAbas" role="group" aria-label="Situação"></div>
+    <div class="cp-data"><button type="button" class="btn fino" id="pgData" aria-expanded="false"></button><div class="cp-pop" id="pgPer" hidden></div></div>`);
+  $('#cFiltBtn').firstChild.nodeValue = 'Mais filtros';
+  $('#cFilt').hidden = true; $('#cFiltBtn').classList.remove('ativo');   // começa sempre fechado
+  $('#cPend').insertAdjacentHTML('beforebegin', '<div id="pgAvisos"></div>');
+  $('.barra-lista').insertAdjacentHTML('beforeend', `<span class="cp-dir nao-imprimir"><button type="button" class="btn discreto fino" id="pgPend"></button>
+    <label class="cp-ordem">Ordem <select id="pgOrdem" data-simples><option value="data_vencimento:1">Data</option><option value="saldo:0">Maior valor</option><option value="fornecedor_id:1">Fornecedor</option></select></label>
+    <button type="button" class="btn discreto fino" id="btnAging" title="Saldo a pagar por faixa de prazo, por empresa">Relatório de prazos</button></span>`);
+  $('.cp-dir').append($('#cRel'));
+  $('#cLista').closest('table').insertAdjacentHTML('afterbegin', '<colgroup><col style="width:44px"><col style="width:84px"><col><col style="width:166px"><col style="width:140px"><col style="width:190px"></colgroup>');   // a 1ª linha é um grupo: as larguras vêm daqui
+  $('#pgPend').onclick = () => { LISTA.pend = !LISTA.pend; TOPO.api.redesenhar(); };
+  $('#pgOrdem').onchange = e => { const [c, a] = e.target.value.split(':'); TOPO.api.ordenar(c, a === '1'); };
+  $('#pgData').onclick = () => { const p = $('#pgPer'); p.hidden = !p.hidden; $('#pgData').setAttribute('aria-expanded', !p.hidden); };
+  document.addEventListener('click', e => { if (!e.target.closest('.cp-data') && e.target.isConnected) { $('#pgPer').hidden = true; $('#pgData').setAttribute('aria-expanded', 'false'); } });
+  $('#cLista').addEventListener('click', aoClicarNaLista);
+  $('#cLista').addEventListener('change', e => { if (e.target.matches('.sel-juntos')) TOPO.api.selecionar(e.target.dataset.ids.split(',').map(Number), e.target.checked); });
+}
+// Avisos (fila de NF, NF pendentes, prazos): uma linha fina cada, embaixo da busca
+function porAviso(box) { montarTopo(); document.getElementById('pgAvisos')?.append(box); }
+const TOPO = { api: null };
+function aoClicarNaLista(e) {
+  const g = e.target.closest('[data-grupo]'), j = e.target.closest('[data-juntos-abrir]'), a = e.target.closest('[data-acao]');
+  const linha = !g && !j && !a && !e.target.closest('input') && e.target.closest('tr.junto');
+  const alterna = (s, k) => { s.has(k) ? s.delete(k) : s.add(k); TOPO.api.redesenhar(); };
+  if (g) return alterna(LISTA.inteiros, g.dataset.grupo);
+  if (j || linha) return alterna(LISTA.juntos, j ? j.dataset.juntosAbrir : linha.dataset.juntos);
+  if (!a) return;
+  const ids = a.dataset.t.split(',').map(Number), rs = LINHAS.filter(r => ids.includes(r.id)); if (!rs.length) return;
+  if (a.dataset.acao === 'pagar') return pagarTitulos(rs, () => cfg.recarregar());
+  abrirEm(rs[0], { categoria: 'editar', comprovante: 'anexos' }[a.dataset.acao]);
+}
+const abrirEm = (r, secao) => { SECAO_ABRIR = secao || null; cfg.abrirRegistro(r); };
+let SECAO_ABRIR = null;
+
+const CARDS = [{ v: 'vencidos', n: () => 'Vencidas', cor: 'erro' }, { v: 'hoje', n: () => 'Vencem hoje', cor: 'hoje' },
+  { v: 'prox7', n: () => 'Próximos 7 dias' }, { v: 'prox30', n: () => `De ${diaMes(somaDias(hoje(), 8))} a ${diaMes(somaDias(hoje(), 30))}` }];
+function desenharBarras(api) {
+  montarTopo(); TOPO.api = api;
+  const cont = document.getElementById('conteudo'), $ = s => cont.querySelector(s);
   const sel = $('[data-filtro-extra=grupo]'), per = $('#fPerCampo'), de = $('#fDe'), ate = $('#fAte');
   const teste = cfg.filtrosExtras.find(f => f.id === 'grupo').teste, base = api.semFiltro('grupo');
-  // Situação
-  $('#pgSitu').innerHTML = BOTOES.map(b => {
-    const rs = b.v ? base.filter(r => teste(r, b.v)) : base, tot = rs.reduce((s, r) => s + (b.soma ? b.soma(r) : Number(r.saldo)), 0);
-    return `<button type="button" class="situ ${b.cor || ''}${sel.value === b.v ? ' ativa' : ''}${rs.length ? '' : ' zero'}" data-situ="${b.v}">${b.n} <small>· ${rs.length}</small><b>${reais(tot)}</b></button>`;
-  }).join('');
-  cont.querySelectorAll('[data-situ]').forEach(b => b.onclick = () => {
-    sel.value = b.dataset.situ;
+  const escolher = v => {
+    sel.value = v;
     // filtro inteligente: pagos olham a data do pagamento; o resto, o vencimento
-    if (sel.value === 'pago' && per.value === 'data_vencimento') per.value = 'data_pagamento';
-    else if (sel.value !== 'pago' && sel.value !== '' && per.value === 'data_pagamento') per.value = 'data_vencimento';
+    if (v === 'pago' && per.value === 'data_vencimento') per.value = 'data_pagamento';
+    else if (v !== 'pago' && v !== '' && per.value === 'data_pagamento') per.value = 'data_vencimento';
     sel.dispatchEvent(new Event('change'));
-  });
-  // Período
+  };
+  $('#pgCards').hidden = api.busca.termos.length > 0;   // buscando: a lista sobe
+  $('#pgCards').innerHTML = CARDS.map(c => { const rs = base.filter(r => teste(r, c.v)), prev = somaDe(rs.filter(r => r.projecao)), ativa = sel.value === c.v;
+    return `<button type="button" class="cp-card ${c.cor || ''}${ativa ? ' ativa' : ''}" data-card="${c.v}" aria-pressed="${ativa}"><span>${c.n()} · ${rs.length.toLocaleString('pt-BR')}</span><b>${reais(somaDe(rs))}</b>${prev > 0.009 ? `<small>${reais(prev)} é previsão</small>` : ''}</button>`; }).join('');
+  cont.querySelectorAll('[data-card]').forEach(b => b.onclick = () => escolher(sel.value === b.dataset.card ? 'abertos' : b.dataset.card));
+  const aba = sel.value === 'pago' ? 'pago' : sel.value === '' ? '' : sel.value === 'cancelado' ? null : 'abertos';
+  $('#pgAbas').innerHTML = [['abertos', 'A pagar'], ['pago', 'Pagas'], ['', 'Todas']].map(([v, n]) => `<button type="button" data-aba="${v}" aria-pressed="${aba === v}">${n}</button>`).join('');
+  cont.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => escolher(b.dataset.aba));
+  // "Mais filtros" conta só o que está além de A pagar / Pagas / Todas
+  const nf = [...$('#cFilt').querySelectorAll('select')].filter(s => s !== sel && !s.dataset.fixo && s.value).length;
+  $('#cFiltN').textContent = nf ? ` · ${nf}` : ''; $('#cFiltBtn').classList.toggle('com-filtro', nf > 0);
+  // Data
   const ps = periodos(), atual = ps.find(p => p.de === de.value && p.ate === ate.value)?.v;
-  const mesBase = de.value && de.value.endsWith('-01') && ate.value === fimMes(de.value) ? de.value : null;
-  const mesRef = mesBase || hoje().slice(0, 8) + '01';
-  const nomeMes = iso => new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' }).replace('.', '').replace(' de ', '/');
-  $('#pgPer').innerHTML = `<span>Período por</span><select id="pgPerCampo" data-simples>${[...per.options].map(o => `<option value="${o.value}"${o.value === per.value ? ' selected' : ''}>${esc(o.text)}</option>`).join('')}</select>
-    ${ps.map(p => `<button type="button" class="chip${atual === p.v ? ' ativa' : ''}" data-per="${p.v}">${p.n}</button>`).join('')}
-    <button type="button" class="chip seta" data-mes="-1" title="Mês anterior">‹</button><button type="button" class="chip${mesBase ? ' ativa' : ''}" data-mes="0" title="Mês inteiro">${nomeMes(mesRef)}</button><button type="button" class="chip seta" data-mes="1" title="Próximo mês">›</button>
-    <button type="button" class="chip${!atual && !mesBase ? ' ativa' : ''}" id="pgPerOutro">${!atual && !mesBase ? `${dataCurta(de.value) || '…'} a ${dataCurta(ate.value) || '…'}` : 'Outro período…'}</button>`;
+  const mesBase = de.value && de.value.endsWith('-01') && ate.value === fimMes(de.value) ? de.value : null, mesRef = mesBase || hoje().slice(0, 8) + '01';
+  const texto = mesBase ? nomeMes(mesBase) : atual ? ps.find(p => p.v === atual).n : `${dataCurta(de.value) || '…'} a ${dataCurta(ate.value) || '…'}`;
+  $('#pgData').textContent = texto; $('#pgData').classList.toggle('com-filtro', atual !== 'todo');
+  $('#pgPer').innerHTML = `${ps.map(p => `<button type="button" class="chip${atual === p.v ? ' ativa' : ''}" data-per="${p.v}">${p.n}</button>`).join('')}
+    <div class="cp-mes"><button type="button" class="chip seta" data-mes="-1" aria-label="Mês anterior">‹</button><button type="button" class="chip${mesBase ? ' ativa' : ''}" data-mes="0">${nomeMes(mesRef)}</button><button type="button" class="chip seta" data-mes="1" aria-label="Próximo mês">›</button></div>
+    <div class="cp-dias"><label>De<input type="date" id="pgDe" value="${de.value}"></label><label>Até<input type="date" id="pgAte" value="${ate.value}"></label></div>
+    <label>Olhar a data de<select id="pgPerCampo" data-simples>${[...per.options].map(o => `<option value="${o.value}"${o.value === per.value ? ' selected' : ''}>${esc(o.text)}</option>`).join('')}</select></label>`;
   const aplicar = (d, a) => { de.value = d; ate.value = a; de.dispatchEvent(new Event('change')); };
   $('#pgPerCampo').onchange = e => { per.value = e.target.value; per.dispatchEvent(new Event('change')); };
+  $('#pgDe').onchange = $('#pgAte').onchange = () => aplicar($('#pgDe').value, $('#pgAte').value);
   cont.querySelectorAll('[data-per]').forEach(b => b.onclick = () => { const p = ps.find(x => x.v === b.dataset.per); aplicar(p.de, p.ate); });
   cont.querySelectorAll('[data-mes]').forEach(b => b.onclick = () => { const m = somaMeses(mesRef, +b.dataset.mes); aplicar(m, fimMes(m)); });
-  $('#pgPerOutro').onclick = () => { const btn = $('#cFiltBtn'); if ($('#cFilt').hidden) btn.click(); de.focus(); };
+  // Pendências de cadastro: escondidas até a pessoa pedir (ou se uma estiver escolhida)
+  const tipos = cont.querySelectorAll('#cPend .pend').length, ativa = !!$('#cPend .pend.ativa');
+  $('#cPend').hidden = !(LISTA.pend || ativa); $('#pgPend').hidden = !tipos;
+  $('#pgPend').textContent = `Pendências (${tipos})`; $('#pgPend').setAttribute('aria-expanded', LISTA.pend || ativa);
+  $('#pgOrdem').value = [...$('#pgOrdem').options].find(o => o.value === `${api.ordem.campo}:${api.ordem.asc ? 1 : 0}`)?.value || 'data_vencimento:1';
+  // caixinha das linhas juntas: marcada pela metade quando só alguns estão marcados
+  cont.querySelectorAll('.sel-juntos').forEach(c => { const ids = c.dataset.ids.split(',').map(Number), n = ids.filter(i => api.selecionados.has(i)).length; c.indeterminate = n > 0 && n < ids.length; });
+}
+
+/* ---------- Título aberto: resumo e ações em cima; o resto em partes que abrem ---------- */
+function montarTituloAberto(m, r, ctx, podeGravar) {
+  if (!r?.id) return;
+  const caixa = m.querySelector('.modal'), h2 = caixa.querySelector('h2'), pgs = pgsVivos(r), aberto = ABERTOS.includes(r.situacao), [cor, sit] = situacaoLista(r), secao0 = SECAO_ABRIR; SECAO_ABRIR = null;
+  caixa.classList.add('tit-aberto');
+  const emp = ctx.empresas.find(e => e.id === r.empresa_id)?.nome?.split('·')[0].trim() || '';
+  const texto = r.ml_itens || ITENS_PC[r.pedido_compra_id] || (r.descricao && r.descricao !== nomeDe(r) ? r.descricao : '') || categoriasDe(r);
+  const pilula = r.situacao === 'pago' ? 'Paga em ' + dataCurta(r.data_pagamento) : r.situacao === 'cancelado' ? 'Cancelada' : `${sit} · ${r.data_programada ? 'programada para' : 'vence em'} ${dataCurta(prevista(r))}`;
+  const topo = document.createElement('div'); topo.className = 'tit-topo';
+  topo.innerHTML = `<div class="tit-quem"><small>Título #${r.id} · ${esc(emp)}</small><h1>${esc(nomeDe(r))}</h1>${texto ? `<p>${esc(texto)}</p>` : ''}${etiquetas(r) ? `<div>${etiquetas(r)}</div>` : ''}</div>
+    <div class="tit-valor"><b>${reais(aberto ? r.saldo : r.valor)}</b>${r.situacao === 'parcial' ? `<small>de ${reais(r.valor)} · já pago ${reais(r.valor_pago)}</small>` : ''}<span class="pilula ${cor}">${esc(pilula)}</span></div>`;
+  h2.before(topo); h2.classList.add('so-leitor');
+  // Ações: só as que servem para este título
+  const pagavel = aberto && !r.projecao && ctxPode('editar'), acoes = [];
+  if (pagavel) acoes.push(['pagar', temCategoria(r) ? r.situacao === 'programado' ? 'Já paguei' : 'Pagar' : 'Escolher categoria', 'forte']);
+  if (aberto && ctxPode('editar')) acoes.push(['programar', r.data_programada ? 'Mudar a programação' : 'Programar']);
+  if (ctxPode('criar') && r.situacao !== 'cancelado') acoes.push(['anexar', aberto ? 'Anexar boleto' : temComprovante(r) ? 'Anexos' : 'Anexar comprovante']);
+  if (pgs.length && pgs.every(podeEstornar)) acoes.push(['estornar', 'Estornar pagamento']);
+  if (podeLancadoErrado(r) && podeGravar) acoes.push(['errado', 'Lançado errado', 'perigo']);
+  const barra = document.createElement('div'); barra.className = 'tit-acoes nao-imprimir';
+  barra.innerHTML = acoes.map(([a, n, c]) => `<button type="button" class="btn-acao ${c || ''}" data-ta="${a}">${n}</button>`).join('');
+  // Caminho: lançado › pago › confere com o banco
+  const pg = pgs.at(-1), conc = pgs.length > 0 && pgs.every(p => p.conciliado), ok = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg>', falta = '<i aria-hidden="true"></i>';
+  const passo = (feito, n, d) => `<div class="${feito ? 'feito' : ''}">${feito ? ok : falta}<span><b>${n}</b><small>${esc(d)}</small></span></div>`;
+  const passos = document.createElement('div'); passos.className = 'tit-passos'; passos.hidden = r.situacao === 'cancelado';
+  passos.innerHTML = passo(true, r.projecao ? 'Previsão' : 'Lançado', `${dataCurta(r.origem === 'importacao' ? r.data_emissao : String(r.criado_em || '').slice(0, 10))}, ${(ORIGENS.find(o => o.v === r.origem)?.n || 'Manual').toLowerCase().replace('tiny', 'Tiny').replace(/^nf/, 'NF').replace(/^rh/, 'RH')}`)
+    + passo(r.situacao === 'pago', r.situacao === 'pago' ? 'Pago' : r.situacao === 'parcial' ? 'Pago em parte' : 'Falta pagar', pg ? `${dataCurta(pg.data_pagamento)}${conta(pg.conta_bancaria_id) ? ', ' + conta(pg.conta_bancaria_id).descricao : ''}` : `${r.data_programada ? 'Programado para' : 'Vence em'} ${dataCurta(prevista(r))}`)
+    + passo(conc, conc ? 'Confere com o banco' : 'Falta conferir com o banco', conc ? (pg.conciliado_em ? 'Conciliado em ' + dataCurta(pg.conciliado_em) : 'Conciliado') : pgs.length ? 'Pago, sem conciliar' : 'Depois do pagamento');
+  const rt = extraAtual.rateio?.[r.id] || [], [pc, pcs] = parcelaDe(r), dado = (n, v) => v ? `<tr><th scope="row">${n}</th><td>${esc(v)}</td></tr>` : '';
+  const cartoes = document.createElement('div'); cartoes.className = 'tit-cartoes';
+  cartoes.innerHTML = `<section><h3>${rt.length > 1 ? `Dividido em ${rt.length} categorias` : 'Categoria'}</h3><table><tbody>${rt.length ? rt.map(x => `<tr><th scope="row">${esc(cat(x.categoria_financeira_id)?.nome || 'Sem nome')}</th><td>${reais(x.valor)}</td></tr>`).join('') : `<tr><th scope="row">${esc(cat(r.categoria_financeira_id)?.nome || 'Falta escolher a categoria')}</th><td>${reais(r.valor)}</td></tr>`}</tbody></table></section>
+    <section><h3>Dados do título</h3><table><tbody>${dado('Documento', r.documento)}${dado('Emissão', dataCurta(r.data_emissao))}${dado('Vencimento', dataCurta(r.data_vencimento))}${dado('Parcela', pcs > 1 ? `${pc} de ${pcs}` : '')}${dado('Conta', conta(pg?.conta_bancaria_id || r.conta_bancaria_id)?.descricao)}${dado('Forma', forma(pg?.forma_pagamento_id || r.forma_pagamento_id)?.nome)}${dado('Motivo do cancelamento', r.situacao === 'cancelado' ? r.motivo_cancelamento : '')}${dado('Observações', r.observacoes)}</tbody></table></section>`;
+  // Partes: cada bloco de hoje vai para dentro de uma parte fechada
+  const anx = extraAtual.anexos?.[r.id] || [], PARTES = [
+    ['parcelas', 'Parcelas desta compra', pcs > 1 ? `${irmasDe(r).length} títulos` : ''],
+    ['pagamentos', 'Pagamentos', pgs.length ? plural(pgs.length, 'pagamento', 'pagamentos') : aberto ? 'Pagamento em parte, juros ou desconto' : 'Nenhum'],
+    ['anexos', 'Anexos', anx.length ? plural(anx.length, 'arquivo', 'arquivos') : 'Nenhum arquivo ainda'],
+    ['editar', podeGravar ? 'Editar os dados' : 'Todos os dados', 'Fornecedor, datas, categoria, código do boleto e observações'],
+    ['historico', 'Histórico', 'De onde veio, quem lançou e quem alterou']];
+  const D = {}; PARTES.forEach(([k, n, s]) => { const d = document.createElement('details'); d.className = 'tit-parte'; d.dataset.parte = k; d.innerHTML = `<summary><b>${n}</b><span>${esc(s)}</span></summary><div class="corpo"></div>`; D[k] = d; });
+  const fim = caixa.querySelector(':scope > .acoes'); let atual = null; const soltos = [];
+  for (let el = h2.nextElementSibling; el && el !== fim;) {
+    const prox = el.nextElementSibling;
+    if (el.classList.contains('secao')) { const t = el.textContent; atual = t.startsWith('Parcelas desta') ? 'parcelas' : t.startsWith('Pagamentos') ? 'pagamentos' : t.startsWith('Anexos') ? 'anexos' : t.startsWith('Rastreio') || t.startsWith('Histórico') ? 'historico' : 'editar';
+      if (['anexos', 'parcelas'].includes(atual)) { if (atual === 'parcelas') D.parcelas.querySelector('summary span').textContent = t.split(' · ').slice(1).join(' · '); el.remove(); el = prox; continue; } }
+    else if (el.id === 'rateio' || el.classList.contains('grade-campos')) atual = 'editar';
+    else if (el.tagName === 'DATALIST') { el = prox; continue; }
+    if (atual) D[atual].querySelector('.corpo').append(el); else soltos.push(el);   // avisos (origem, cartão, o que está sendo pago) ficam em cima
+    el = prox;
+  }
+  topo.after(barra); passos.hidden || fim.before(passos); fim.before(cartoes);
+  PARTES.forEach(([k]) => { if (D[k].querySelector('.corpo').childNodes.length) fim.before(D[k]); });
+  // Salvar só aparece com "Editar os dados" aberto
+  const fecharBt = fim.querySelector('#mFechar'), salvarBt = fim.querySelector('#mSalvar');
+  const ajustar = () => { const e = D.editar.open && !!salvarBt; if (salvarBt) { salvarBt.hidden = !e; salvarBt.classList.add('primario'); } fecharBt.textContent = e ? 'Cancelar' : 'Fechar'; };
+  D.editar.addEventListener('toggle', ajustar);
+  const abrirParte = k => { D[k].open = true; ajustar(); setTimeout(() => D[k].scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), 30); };
+  const fechar = () => { m.remove(); cfg.recarregar(); };
+  barra.onclick = e => { const a = e.target.closest('[data-ta]')?.dataset.ta; if (!a) return;
+    if (a === 'pagar') return temCategoria(r) ? pagarTitulos([r], fechar, () => abrirParte('pagamentos')) : abrirParte('editar');
+    if (a === 'programar') return programarTitulos([r], fechar);
+    if (a === 'anexar') return abrirParte('anexos');
+    if (a === 'estornar') return janelaEstornar(r, pgs, fechar);
+    if (a === 'errado') return janelaLancadoErrado(r, fechar); };
+  m.querySelector('#btnLancadoErrado')?.closest('p').remove();   // já está nas ações de cima
+  ajustar(); if (secao0) abrirParte(secao0);
 }
 
 /* ---------- Projeção: títulos estimados de uma vez (ex.: aluguel até dezembro) ---------- */
@@ -1341,7 +1625,7 @@ montarCadastro(cfg).then(() => {
   const novo = document.getElementById('cNovo');
   if (novo) {
     const caixa = document.createElement('div'); caixa.style.cssText = 'display:flex;gap:6px;align-items:center';
-    novo.replaceWith(caixa); caixa.innerHTML = '<button class="btn fino" id="cProjecao" title="Criar títulos estimados de uma vez (ex.: aluguel até dezembro)">+ Projeção</button>'; caixa.appendChild(novo);
+    novo.replaceWith(caixa); caixa.innerHTML = '<button class="btn fino" id="cProjecao" title="Criar títulos estimados de uma vez (ex.: aluguel até dezembro)">Nova projeção</button>'; caixa.appendChild(novo);
     document.getElementById('cProjecao').onclick = () => abrirProjecao(window.__ctxNox);
   }
   document.addEventListener('click', e => { if (e.target.id === 'btnAging') relatorioAging(window.__visiveisNox || [], window.__ctxNox); });

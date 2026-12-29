@@ -231,7 +231,7 @@ th.ord::after { content: ' ⇅'; opacity: .3; font-size: 10px; } th.ord:hover::a
 th.ord.ord-asc::after { content: ' ▲'; opacity: 1; } th.ord.ord-desc::after { content: ' ▼'; opacity: 1; }
 @media print { th.ord::after { content: none; } th.ord.ord-asc::after, th.ord.ord-desc::after { content: none; } }
 td input[type=checkbox], th input[type=checkbox] { width: 16px; height: 16px; }
-.lote { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.lote { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .lote[hidden] { display: none; }
 .lote span { font-weight: 500; }
 .modal.form { max-width: 860px; max-height: calc(100vh - 32px); overflow: auto; }
 .grade-campos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 14px; }

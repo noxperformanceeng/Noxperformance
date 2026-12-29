@@ -405,7 +405,8 @@ async function montarCadastro(cfg) {
         const x = lugares.find(([, v]) => { const t = semAcento(v); return l !== p ? chavesDocumento(t).includes(p) : t.includes(p); });
         if (!x) return;
         const cv = colunas.find(c => c.tipo === 'moeda' && c.label === x[0]);   // digitou 27500 e a lista mostra 27.500,00: pinta o valor
-        if (cv) { tr.querySelector(`td[data-col="${cv.id}"]`).classList.add('achado'); return; }
+        const tdv = cv && tr.querySelector(`td[data-col="${cv.id}"]`);
+        if (tdv) { tdv.classList.add('achado'); return; }
         const v = String(x[1]).replace(/\s+/g, ' '), i = Math.max(0, semAcento(v).indexOf(l));
         achou.set(x[0], `${i > 22 ? '…' : ''}${v.slice(Math.max(0, i - 22), i + l.length + 22)}${v.length > i + l.length + 22 ? '…' : ''}`); });
       if (!achou.size) return;
@@ -487,7 +488,11 @@ async function montarCadastro(cfg) {
     cont.querySelectorAll('th.ord').forEach(th => th.onclick = () => { ordem = { campo: th.dataset.ord, asc: ordem.campo === th.dataset.ord ? !ordem.asc : true }; desenhar(); });
 
     const LIM = 400, ncol = colunas.length + listaExtras.length + (cfg.revisao ? 1 : 0) + 1 + (podeEditar ? 1 : 0);
-    $('#cLista').innerHTML = mostrados.length ? mostrados.slice(0, LIM).map(r => {
+    const api = { semFiltro: id => filtrar(false, id), extra, ctx, selecionados, podeEditar, ncol, busca: b, ordem,
+      selecionar: (ids, sim) => { ids.forEach(id => sim ? selecionados.add(id) : selecionados.delete(id)); desenhar(); },
+      ordenar: (campo, asc) => { ordem = { campo, asc }; desenhar(); }, redesenhar: desenhar };
+    // linhasHtml: a tela desenha o corpo da lista do jeito dela (grupos, linhas juntas); clique, seleção e busca continuam aqui
+    $('#cLista').innerHTML = mostrados.length && cfg.linhasHtml ? cfg.linhasHtml(mostrados, api) : mostrados.length ? mostrados.slice(0, LIM).map(r => {
       const rv = statusRev(r);
       const pend = r._pend.filter(p => !p.startsWith('_')).map(p => { const d = PEND.find(x => x.id === p); return `<span class="tg ${d.cor}">${esc(d.nome)}</span>`; }).join('');
       return `<tr data-id="${r.id}" class="${cfg.apagado?.(r) ? 'apagado' : ''}" style="cursor:pointer">
@@ -498,7 +503,7 @@ async function montarCadastro(cfg) {
         <td>${pend}</td></tr>`;
     }).join('') : `<tr><td colspan="${ncol}" class="vazio">Nenhum registro com esses filtros.</td></tr>`;
     if (cfg.buscaNumero) { marcarBusca(b); avisarForaDaLista(b); }
-    if (cfg.totais) {
+    if (cfg.totais && !cfg.linhasHtml) {
       const tot = c => visiveis.reduce((s, r) => s + Number(cfg.valorTotal ? cfg.valorTotal(r, c.id) : r[c.id] || 0), 0);
       $('#cTotais').innerHTML = visiveis.length ? `<tr>${podeEditar ? '<td class="nao-imprimir"></td>' : ''}${colunas.map((c, i) => `<td class="${cfg.totais.includes(c.id) ? 'num' : ''}">${i === 0 ? 'Total' : cfg.totais.includes(c.id) ? esc(mostrar(c, tot(c))) : ''}</td>`).join('')}<td colspan="${listaExtras.length + (cfg.revisao ? 1 : 0) + 1}"></td></tr>` : '';
     }
@@ -506,13 +511,13 @@ async function montarCadastro(cfg) {
     $('#cContCab').textContent = `${visiveis.length.toLocaleString('pt-BR')} ${visiveis.length === 1 ? cfg.singular : (cfg.plural || cfg.singular + 's')}${cfg.subtitulo ? ' · ' : ''}`;
     if (cfg.resumo) { let el = $('#cResumo'); if (!el) { $('#cCont').insertAdjacentHTML('afterend', '<span class="resumo" id="cResumo"></span>'); el = $('#cResumo'); } el.innerHTML = cfg.resumo(visiveis, extra); }
     if (cfg.arvore) $('#cCont').textContent += mostrados.length < visiveis.length ? ` · ${mostrados.length} à vista (grupos recolhidos)` : '';
-    $('#cRodape').textContent = mostrados.length > LIM ? `Mostrando os ${LIM} primeiros. Use os filtros para refinar (o Exportar Excel leva todos).` : '';
+    $('#cRodape').textContent = mostrados.length > LIM && !cfg.linhasHtml ? `Mostrando os ${LIM} primeiros. Use os filtros para refinar (o Exportar Excel leva todos).` : '';
     cont.querySelectorAll('#cLista .seta').forEach(b => b.onclick = e => {
       e.stopPropagation(); const k = b.dataset.k;
       fechados.has(k) ? fechados.delete(k) : fechados.add(k); gravarArvore(); desenhar();
     });
     cont.querySelectorAll('#cLista tr[data-id]').forEach(tr => tr.onclick = e => {
-      if (e.target.classList.contains('sel')) return;
+      if (e.target.classList.contains('sel') || (cfg.linhasHtml && e.target.closest('button, a, label'))) return;
       abrir(linhas.find(r => r.id === +tr.dataset.id));
     });
     if (podeEditar) {
@@ -521,7 +526,7 @@ async function montarCadastro(cfg) {
       cont.querySelectorAll('#cLista .sel').forEach(c => c.onchange = () => { c.checked ? selecionados.add(+c.dataset.id) : selecionados.delete(+c.dataset.id); desenharLote(); });
     }
     desenharLote();
-    cfg.depoisDesenhar?.(visiveis, { semFiltro: id => filtrar(false, id), extra, ctx });
+    cfg.depoisDesenhar?.(visiveis, api);
   }
 
   function seta(r) {
@@ -626,7 +631,7 @@ async function montarCadastro(cfg) {
     const q = s => m.querySelector(s);
     q('#mFechar').onclick = () => m.remove();
     // só leitura: a tela pode pedir para montar o resto mesmo assim (itens, botões de ação como PDF e entrada da NF)
-    if (!podeGravar) { if (cfg.aoAbrirSemEdicao) { try { cfg.aoAbrir?.(m, r, ctx); } catch (e) { console.error(e); } } return; }
+    if (!podeGravar) { if (cfg.aoAbrirSemEdicao) { try { cfg.aoAbrir?.(m, r, ctx); } catch (e) { console.error(e); } } cfg.depoisAbrir?.(m, r, ctx, false); return; }
 
     // Cadastro rápido (cfg.rapido = ids dos campos): o formulário novo abre só com o essencial
     if (novo && cfg.rapido) {
@@ -684,6 +689,7 @@ async function montarCadastro(cfg) {
     }));
     cfg.aoAbrir?.(m, r, ctx);
     ligarOutroCadastro(cfg, m, novo ? null : r, ctx);
+    cfg.depoisAbrir?.(m, r, ctx, true);
 
     const salvar = async revisar => {
       const dados = {};
@@ -787,6 +793,7 @@ async function montarCadastro(cfg) {
   }
 
   cfg.recarregar = carregar;
+  cfg.abrirRegistro = abrir;
   await carregar();
   // Filtros vindos no endereço (ex.: atalhos da página inicial):
   // ?aba=v  ?pend=id  ?f_<campo ou filtro extra>=v  ?per=campo&de=AAAA-MM-DD&ate=AAAA-MM-DD  ?busca=texto
@@ -802,7 +809,7 @@ async function montarCadastro(cfg) {
     if (qs.has('de')) { $('#fDe').value = qs.get('de'); mudou = true; }
     if (qs.has('ate')) { $('#fAte').value = qs.get('ate'); mudou = true; }
     if (qs.has('busca')) { $('#fBusca').value = qs.get('busca'); mudou = true; }
-    if (mudou) { if ([...qs.keys()].some(k => k.startsWith('f_') || ['per', 'de', 'ate'].includes(k))) $('#cFilt').hidden = false; desenhar(); } }
+    if (mudou) { if (!cfg.linhasHtml && [...qs.keys()].some(k => k.startsWith('f_') || ['per', 'de', 'ate'].includes(k))) $('#cFilt').hidden = false; desenhar(); } }
   // Endereço com ?abrir=ID (vindo do fluxo de caixa, de outra tela…): abre o registro direto, mesmo fora da lista visível
   const abrirId = new URLSearchParams(location.search).get('abrir');
   if (abrirId) { const r = linhas.find(x => String(x.id) === abrirId); if (r) abrir(r); else aviso('Registro não encontrado nesta tela', true); }
