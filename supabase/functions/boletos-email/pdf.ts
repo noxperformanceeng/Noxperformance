@@ -2,7 +2,8 @@
 import { extractText, getDocumentProxy, getResolvedPDFJS } from 'npm:unpdf@0.12.1';
 import { type Boleto, boletoDaImagem, boletosDoTexto, lerTexto } from './codigo.ts';
 
-const PAGINAS = 12, PESADO = 2_000_000;   // PDF grande (manual, apresentação): só o texto, porque abrir as imagens derruba a função
+// Abrir imagens gasta muito: só em PDF pequeno, sem código escrito no texto (nem código sem valor, como o do cartão) e em até 3 páginas
+const PAGINAS = 12, PESADO = 2_000_000, COM_IMAGEM = 3, CODIGO = /\d{5}\.?\d{5}\s*\d{5}\.?\d{6}\s*\d{5}\.?\d{6}\s*\d\s*\d{14}/;
 export type Achado = Boleto & ReturnType<typeof lerTexto>;
 export async function lerPdf(bytes: Uint8Array, senhas: string[] = []): Promise<{ achados: Achado[]; erro: string | null }> {
   let pdf: any;
@@ -12,10 +13,11 @@ export async function lerPdf(bytes: Uint8Array, senhas: string[] = []): Promise<
   }
   if (!pdf) return { achados: [], erro: 'senha' };
   const textos = (await extractText(pdf, { mergePages: false })).text as string[], achados = new Map<string, Achado>();
-  const { OPS } = await getResolvedPDFJS();
+  const { OPS } = await getResolvedPDFJS(); let imagens = bytes.length > PESADO || textos.some(t => CODIGO.test(t)) ? 0 : COM_IMAGEM;
   for (let n = 1; n <= Math.min(pdf.numPages, PAGINAS); n++) {
     const t = textos[n - 1] || ''; let lista = boletosDoTexto(t);
-    if (!lista.length && bytes.length <= PESADO && (!t.trim() || /vencimento|benefici|boleto|pagador/i.test(t))) {
+    if (!lista.length && imagens > 0 && (!t.trim() || /vencimento|benefici|boleto|pagador/i.test(t))) {
+      imagens--;
       const p = await pdf.getPage(n), o = await p.getOperatorList(), vistas = new Set<string>();
       for (let i = 0; i < o.fnArray.length && !lista.length; i++) {
         let im: any = null;
