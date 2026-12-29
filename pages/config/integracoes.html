@@ -85,6 +85,7 @@ async function carregar() {
   html += await cartaoInter();
   html += await cartaoBtgPlanilha();
   html += await cartaoBtgCredito();
+  html += await cartaoFaturasEmail();
   html += await cartaoRhid();
   // Certificado digital A1 por empresa (SEFAZ: notas emitidas contra a NOX)
   const [{ data: certs }, { data: ctl }] = await Promise.all([db.from('sefaz_certificados').select('*'), db.from('sefaz_dfe_controle').select('*')]);
@@ -110,6 +111,7 @@ async function carregar() {
   document.getElementById('interBuscar')?.addEventListener('click', buscarInter);
   document.getElementById('btgScript')?.addEventListener('click', () => scriptBtgPlanilha());
   document.getElementById('btgCartaoScript')?.addEventListener('click', () => scriptBtgPlanilha('cartao'));
+  document.querySelectorAll('[data-leitor]').forEach(b => b.onclick = () => scriptFaturasEmail(Number(b.dataset.leitor)));
   document.getElementById('rhidAtivar')?.addEventListener('click', ativarRhid);
   document.getElementById('rhidBuscar')?.addEventListener('click', buscarRhid);
   document.querySelectorAll('[data-cert]').forEach(b => b.onclick = () => enviarCertificado(Number(b.dataset.cert)));
@@ -383,6 +385,39 @@ async function scriptBtgPlanilha(tipo = 'corrente') {
       <div class="acoes" style="justify-content:flex-start"><button class="btn primario" id="pCop" type="button">Copiar script</button></div>`;
     const ta = m.querySelector('#pTxt'); ta.value = data.script;
     m.querySelector('#pCop').onclick = async () => { try { await navigator.clipboard.writeText(ta.value); aviso('Script copiado'); } catch { ta.select(); document.execCommand('copy'); aviso('Script copiado'); } };
+    carregar();
+  };
+}
+
+/* ---------- Conta de luz pelo e-mail da EDP · SQL 272 ---------- */
+async function cartaoFaturasEmail() {
+  const { data: st, error } = await db.from('leitor_faturas').select('conta_variavel_id, situacao, ultima_conexao, ultimo_status');
+  if (error || !st?.length) return '';
+  return `<div class="cartao"><h3>Conta de luz pelo e-mail <span class="selo">EDP</span></h3>
+    <p class="sub">Uma vez por dia, um script na conta Google da NOX procura a fatura da EDP no e-mail. Quando chega, a conta entra no contas a pagar com valor, vencimento, Pix e o PDF. Ele só lê o e-mail e não paga nada.</p>
+    <table>${st.map(x => { const erro = /^Erro/.test(x.ultimo_status || ''), parado = x.situacao === 'ativo' && Date.parse(x.ultima_conexao || 0) < Date.now() - 50 * 3600e3;
+      const selo = x.situacao === 'desligado' ? '<span class="selo erro">Não ligado</span>' : x.situacao === 'aguardando' ? '<span class="selo">Aguardando o script</span>' : erro ? '<span class="selo erro">Erro</span>' : parado ? '<span class="selo erro">Script sem falar</span>' : '<span class="selo ok">Ativo</span>';
+      return `<tr><td><b>Luz do galpão</b></td><td>${selo}</td></tr>${x.ultimo_status ? `<tr><td colspan="2" style="${erro || parado ? 'color:var(--erro)' : ''}">${x.ultima_conexao ? dataHoraBR(x.ultima_conexao) + ' · ' : ''}${esc(x.ultimo_status)}</td></tr>` : ''}`; }).join('')}</table>
+    ${ctx.admin ? `<div class="acoes-integ">${st.map(x => `<button class="btn fino${x.situacao === 'ativo' ? '' : ' primario'}" type="button" data-leitor="${x.conta_variavel_id}">Gerar script do e-mail…</button>`).join('')}</div>` : ''}</div>`;
+}
+function scriptFaturasEmail(conta) {
+  const m = abrirModal(`<h2>Conta de luz · script do e-mail</h2><p class="sub" style="margin:0 0 8px">Gera uma chave nova. Se já houver um script instalado, ele para até você colar o novo.</p><div id="pRes"></div>
+    <div class="acoes"><button class="btn" id="pX" type="button">Fechar</button><button class="btn primario" id="pOk" type="button">Gerar script</button></div>`);
+  m.querySelector('#pX').onclick = () => m.remove();
+  m.querySelector('#pOk').onclick = async () => {
+    const bt = m.querySelector('#pOk'); bt.disabled = true; bt.textContent = 'Gerando…';
+    const { data, error } = await db.functions.invoke('faturas-email', { body: { acao: 'script', conta } });
+    let msg = data?.erro; if (!msg && error?.context) { try { msg = (await error.context.json()).erro; } catch { /* segue */ } }
+    bt.disabled = false; bt.textContent = 'Gerar script';
+    if (error || msg || !data?.script) return aviso(msg || error?.message || 'Não gerou', true);
+    bt.style.display = 'none';
+    m.querySelector('#pRes').innerHTML = `<ol style="margin:6px 0 8px 18px;padding:0;font-size:13px;line-height:1.6">
+        <li>Entre em <b>script.google.com</b> com a conta que recebe os e-mails da EDP e clique em <b>Novo projeto</b>.</li>
+        <li>Apague o que estiver em <b>Código.gs</b> e cole o <b>texto 1</b>.</li>
+        <li>Em <b>Configurações do projeto</b> (engrenagem), marque <b>Mostrar o arquivo de manifesto "appsscript.json"</b>. Volte ao editor, abra esse arquivo, apague tudo e cole o <b>texto 2</b>.</li>
+        <li>Salve os dois, abra <b>Código.gs</b>, escolha a função <b>instalar</b>, clique em <b>Executar</b> e autorize. O Google pede só para <b>ver</b> os e-mails.</li></ol>
+      <div class="acoes" style="justify-content:flex-start"><button class="btn primario" data-cop="script" type="button">Copiar texto 1</button><button class="btn primario" data-cop="manifesto" type="button">Copiar texto 2</button></div>`;
+    m.querySelectorAll('[data-cop]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(data[b.dataset.cop]); aviso('Copiado'); } catch { aviso('O navegador não deixou copiar', true); } });
     carregar();
   };
 }

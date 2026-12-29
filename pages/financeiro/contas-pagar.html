@@ -308,6 +308,46 @@ async function mostrarOQuePaga(m, r) {
   (m.querySelector('.cartao-banner') || m.querySelector('h2'))?.insertAdjacentElement('afterend', box);
 }
 
+/* ---------- De onde veio a conta, em vermelho no alto (SQL 271/272): fatura do e-mail, guia do Onvio, RH ou quem digitou ---------- */
+const FONTES_CONTA = {
+  email_edp: { titulo: 'A PARTIR DA FATURA RECEBIDA POR E-MAIL', doc: 'fatura da EDP recebida por e-mail' },
+  onvio: { titulo: 'COM BASE NA GUIA COLETADA NO PORTAL ONVIO', doc: 'guia da contabilidade coletada no portal Onvio' },
+  email_contabil: { titulo: 'COM BASE NA GUIA RECEBIDA POR E-MAIL DA CONTABILIDADE', doc: 'guia recebida por e-mail da contabilidade' } };
+const fonteConta = r => FONTES_CONTA[r?.origem_ref?.fonte?.tipo] || null;
+const textoFonte = f => `${f.documento ? 'Documento ' + esc(f.documento) : 'Fatura ' + esc(f.mes)} · recebido em ${esc(f.recebido)} · ${reais(f.valor)} · vence ${dataCurta(f.vencimento)}.`;
+const CSS_AVISO = 'border:2px solid var(--erro);color:var(--erro);margin:0 0 10px;padding:10px 12px;border-radius:8px;background:#fff5f5';
+function avisoOrigemConta(m, r) {
+  const ref = r?.origem_ref || {}, f = ref.fonte, F = fonteConta(r), quem = ref.lancado_por, prev = r?.projecao && ref.conta_variavel, rh = r?.origem === 'rh', ext = !!ref.extrato_id;
+  if (!r?.id || r.situacao === 'cancelado' || !(F || prev || quem || rh || ext)) return;
+  const auto = F || rh || ext, c = f?.conferencia, dif = f?.media ? Math.round((f.valor / f.media - 1) * 100) : 0;
+  const historico = (f?.alteracoes || []).map(a => `<br><b>Corrigida pelo sistema</b> em ${esc(a.em)}: ${a.mudou.map(x => `${esc(x.campo)} de ${esc(x.de)} para ${esc(x.para)}`).join(', ')} (${esc(a.motivo)}).`).join('');
+  const b = document.createElement('div'); b.className = 'aviso-box'; b.id = 'avisoOrigem'; b.setAttribute('role', 'note'); b.style.cssText = CSS_AVISO;
+  b.innerHTML = prev ? '<b>AINDA É PREVISÃO. NÃO PAGAR.</b><br>Este valor é só a média dos últimos meses. A conta de verdade ainda não chegou.'
+    : F ? `<b>${f.conferida && quem ? `CONTA LANÇADA POR ${esc(quem.nome)} EM ${esc(quem.em)} E CONFERIDA PELO SISTEMA.` : `CONTA LANÇADA AUTOMATICAMENTE PELO SISTEMA, ${F.titulo}.`}</b><br>${textoFonte(f)} O documento está em anexo.${historico}${
+        Math.abs(dif) >= 40 ? `<br><b>O valor está ${Math.abs(dif)}% ${dif > 0 ? 'acima' : 'abaixo'} da média.</b>` : ''}`
+    : rh ? `<b>CONTA LANÇADA AUTOMATICAMENTE PELO RH${esc(TELAS_RH_FIN[ref.origem] ? ' (' + TELAS_RH_FIN[ref.origem][0].toUpperCase() + ')' : '')}.</b><br><span data-rh></span>O total é a soma dos lançamentos feitos no RH. Se estiver errado, corrija no RH.`
+    : ext ? '<b>CONTA LANÇADA AUTOMATICAMENTE PELO SISTEMA, COM BASE NO EXTRATO DO BANCO.</b><br>O valor e a data são os da linha do banco.'
+    : `<b>CONTA LANÇADA POR ${esc(quem.nome)} EM ${esc(quem.em)}.</b><br>O valor foi digitado por essa pessoa no lugar da previsão. A fatura do e-mail não foi lida para esta conta: confira com o boleto antes de pagar.`;
+  if (auto && !prev) {
+    b.insertAdjacentHTML('beforeend', `<br>Ninguém altera esta conta por aqui. Na dúvida, peça ao sistema para conferir.${c ? `<br><b>Última conferência</b> em ${esc(c.em)}${c.por ? `, pedida por ${esc(c.por)}` : ''}: ${esc(c.texto)}` : ''}
+      <div style="margin-top:8px"><button type="button" class="btn fino" data-conferir>Conferir se está certo</button></div><div data-res role="status" style="margin-top:6px;font-weight:600"></div>`);
+    b.querySelector('[data-conferir]').onclick = e => conferirConta(r, !!F, e.target, b.querySelector('[data-res]'));
+    [...['valor', 'data_vencimento', 'empresa_id'], ...(F ? ['pix', 'codigo_barras', 'link_pagamento', 'fornecedor_id', 'projecao'] : [])].forEach(k =>
+      m.querySelector(`[data-campo="${k}"]`)?.querySelectorAll('input, select, textarea, button').forEach(e => { e.disabled = true; e.title = 'Lançado automaticamente: ninguém altera'; }));
+  }
+  m.querySelector('h2')?.insertAdjacentElement('afterend', b);
+  if (rh && r.criado_por) db.rpc('usuarios_nomes').then(({ data }) => { const n = (data || []).find(x => x.id === r.criado_por)?.nome, e = b.querySelector('[data-rh]'); if (n && e) e.textContent = `Enviada ao financeiro por ${n} em ${dataCurta(String(r.criado_em).slice(0, 10))}. `; });
+}
+// O sistema compara de novo com o documento (PDF e código de barras), com o RH ou com a linha do banco. Se achar erro, ele mesmo corrige.
+async function conferirConta(r, temDoc, bt, res) {
+  bt.disabled = true; bt.textContent = 'Conferindo…'; res.textContent = '';
+  const { data, error } = temDoc ? await db.functions.invoke('faturas-email', { body: { acao: 'conferir', titulo: r.id } }) : await db.rpc('titulo_conferir_interno', { p_titulo: r.id });
+  let msg = data?.erro; if (!msg && error) { msg = error.message; try { msg = (await error.context.json()).erro || msg; } catch { /* segue */ } }
+  bt.disabled = false; bt.textContent = 'Conferir de novo';
+  res.style.color = msg || !data?.ok ? 'var(--erro)' : 'var(--ok)';
+  res.textContent = msg ? 'Não consegui conferir: ' + msg : (data.ok ? '✓ ' : '⚠ ') + data.texto + (data.ok || !temDoc ? '' : ' Os administradores foram avisados.');
+}
+
 /* ---------- Rastreio da compra até o pagamento ---------- */
 // Títulos do RH: tela de origem › lançamento na folha › título
 const TELAS_RH_FIN = { adiantamento: ['Adiantamento salarial', 'adiantamento.html'], vale_transporte: ['Vale-transporte', 'vale-transporte.html'],
@@ -1019,6 +1059,7 @@ const cfg = {
       const b = document.createElement('div'); b.className = 'cartao-banner'; b.innerHTML = `<b>💳 ${esc(textoCartao(r))}</b>`;
       m.querySelector('h2')?.insertAdjacentElement('afterend', b);
     }
+    avisoOrigemConta(m, r);
     mostrarOQuePaga(m, r);
     const pode = ctx.pode('pagar', 'editar');
     // Conta prevista: só as contas ativas da empresa escolhida no título
