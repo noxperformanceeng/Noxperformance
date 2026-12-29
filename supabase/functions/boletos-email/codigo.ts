@@ -1,7 +1,7 @@
 // Código de barras do boleto (sem rede nem banco): linha digitável no texto ou barras desenhadas numa imagem do PDF.
 const m10 = (s: string) => { let t = 0, p = 2; for (let i = s.length - 1; i >= 0; i--) { const x = Number(s[i]) * p; t += x > 9 ? x - 9 : x; p = p === 2 ? 1 : 2; } return (10 - t % 10) % 10; };
 const dvGeral = (b: string) => { const c = b.slice(0, 4) + b.slice(5); let s = 0; for (let i = 0; i < 43; i++) s += Number(c[i]) * (2 + (42 - i) % 8); const d = 11 - s % 11; return d > 9 ? 1 : d; };
-export type Boleto = { linha: string; valor: number; vencimento: string };
+export type Boleto = { linha: string; valor: number; vencimento: string; codigo?: string };   // codigo: só na conta de consumo (48 números)
 
 // 44 dígitos das barras → linha digitável de 47
 const linhaDe = (b: string) => { const a = b.slice(0, 4) + b.slice(19, 24), c = b.slice(24, 34), d = b.slice(34, 44); return a + m10(a) + c + m10(c) + d + m10(d) + b[4] + b.slice(5, 19); };
@@ -18,6 +18,29 @@ export function lerLinha(txt: string): Boleto | null {
 export function boletosDoTexto(t: string): Boleto[] {
   const a = [...t.matchAll(/\d{5}\.?\d{5}\s*\d{5}\.?\d{6}\s*\d{5}\.?\d{6}\s*\d\s*\d{14}/g)].map(m => lerLinha(m[0])).filter(Boolean) as Boleto[];
   return [...new Map(a.map(x => [x.linha, x])).values()];
+}
+
+// Conta de consumo (água, luz e gás, telefone): 4 blocos de 11 números + dígito. Guia de imposto (segundo número 1, 5 ou 7) fica de fora.
+// O código não traz o vencimento: vale a data escrita logo depois de "vencimento" na fatura ou no e-mail.
+const m11 = (s: string) => { let t = 0, p = 2; for (let i = s.length - 1; i >= 0; i--) { t += Number(s[i]) * p; p = p === 9 ? 2 : p + 1; } const r = t % 11; return r < 2 ? 0 : r === 10 ? 1 : 11 - r; };
+export function lerConsumo(txt: string): { codigo: string; valor: number } | null {
+  const l = String(txt ?? '').replace(/\D/g, ''); if (!/^8[234][68]\d{45}$/.test(l)) return null;
+  const dv = l[2] === '6' ? m10 : m11, b = [0, 12, 24, 36].map(i => l.slice(i, i + 12));
+  if (b.some(x => dv(x.slice(0, 11)) !== Number(x[11]))) return null;
+  const c = b.map(x => x.slice(0, 11)).join(''), valor = Number(c.slice(4, 15)) / 100;
+  return dv(c.slice(0, 3) + c.slice(4)) === Number(c[3]) && valor > 0 ? { codigo: l, valor } : null;
+}
+export function dataDeVencimento(t: string): string | null {
+  for (const m of t.matchAll(/vencimento/gi)) {
+    const d = t.slice(m.index!, m.index! + 160).match(/(?<!\d)(\d{2})\/(\d{2})\/(20\d{2})(?!\d)/); if (!d) continue;
+    const iso = `${d[3]}-${d[2]}-${d[1]}`, x = new Date(iso + 'T00:00:00Z'); if (!isNaN(+x) && x.toISOString().slice(0, 10) === iso) return iso;
+  }
+  return null;
+}
+export function consumosDoTexto(t: string, reserva = ''): Boleto[] {
+  const a = [...t.matchAll(/(?<!\d)8[234][68]\d{8}[\s.-]*\d(?:\s*\d{11}[\s.-]*\d){3}(?!\d)/g)].map(m => lerConsumo(m[0])).filter(Boolean) as { codigo: string; valor: number }[];
+  const vencimento = a.length ? dataDeVencimento(t) || dataDeVencimento(reserva) : null; if (!vencimento) return [];
+  return [...new Map(a.map(x => [x.codigo, { linha: x.codigo.slice(0, 47), codigo: x.codigo, valor: x.valor, vencimento }])).values()];
 }
 
 // Barras "2 de 5 intercalado": 227 faixas claras e escuras; larga = 1, estreita = 0
@@ -56,6 +79,8 @@ const CNPJS = ['31921290000130', '37360527000137'], NOSSAS = CNPJS.map(c => c.sl
 export const senhasPossiveis = (cpf: string | null) => [...new Set([...CNPJS.flatMap(c => [3, 4, 5, 6, 8, 14].map(n => c.slice(0, n))), ...(cpf ? [3, 4, 5, 6, 11].map(n => cpf.slice(0, n)) : [])])];
 export const cpfValido = (c: string) => { if (!/^\d{11}$/.test(c) || /^(\d)\1+$/.test(c)) return false; const d = (n: number) => { let s = 0; for (let i = 0; i < n; i++) s += Number(c[i]) * (n + 1 - i); const r = s * 10 % 11; return r === 10 ? 0 : r; }; return d(9) === Number(c[9]) && d(10) === Number(c[10]); };
 // Número da nota dentro da chave da NF-e (44 dígitos), no nome do arquivo
+// Chave escrita na nota (DANFE): quem emitiu e o número da nota
+export const chavesDoTexto = (t: string) => [...new Set((t.match(/(?<!\d)\d{4}(?:\s?\d{4}){10}(?!\d)/g) || []).map(x => x.replace(/\s/g, '')))].filter(k => k.slice(20, 22) === '55' && cnpjValido(k.slice(6, 20)));
 export const nfDaChave = (nome: string) => { const k = nome.match(/(?<!\d)\d{44}(?!\d)/)?.[0]; return k && k.slice(20, 22) === '55' ? String(Number(k.slice(25, 34))) : null; };
 export const cnpjValido = (c: string) => { if (!/^\d{14}$/.test(c) || /^(\d)\1+$/.test(c)) return false; const d = (n: number) => { let s = 0; for (let i = 0; i < n; i++) s += Number(c[i]) * ((n - 1 - i) % 8 + 2); const r = s % 11; return r < 2 ? 0 : 11 - r; }; return d(12) === Number(c[12]) && d(13) === Number(c[13]); };
 // O que o texto do boleto diz: quem recebe (CNPJs que não são da NOX), qual empresa paga e o número do documento
