@@ -2,11 +2,13 @@
 -- 278 · Baixa automática do pagamento em cheque
 --  · A conta a pagar ganha o campo "Número do cheque". No extrato o cheque vem só com o número, sem o nome de quem
 --    recebeu; com o número anotado, a conta baixa sozinha quando o cheque cai (mesma empresa, mesmo número, valor exato).
+--  · Trava: escolheu a forma "Cheque", o número é obrigatório para salvar a conta e para registrar o pagamento.
+--    Conta que nasce de pedido de compra em cheque entra sem número e fica na pendência "Cheque sem número".
 --  · Cheque pré-datado: aceita cair até 180 dias depois do vencimento ou 60 dias antes.
 --  · Sem número anotado nada baixa sozinho: vira sugestão para o Paulo ou a Leila confirmar, ou aviso pedindo o número.
 --  · Avisa quando o cheque saiu de uma empresa e a conta está na outra, ou quando o valor não é o mesmo.
 --  · Não muda a baixa de Pix, boleto e transferência. Não altera nenhuma conta já lançada.
---  Para voltar atrás: basta não preencher o campo (sem número, o cheque nunca baixa sozinho).
+--  Para voltar atrás: a trava do pagamento sai com  alter table public.pagamentos disable trigger exige_cheque;
 -- =====================================================================
 
 alter table public.titulos_pagar add column if not exists cheque_numero text check (cheque_numero ~ '^[1-9][0-9]{0,9}$');
@@ -41,6 +43,9 @@ begin
     where t.id = v_id;
     if not found then raise exception 'Título % não encontrado ou sem permissão', v_id; end if;
   end if;
+  if exists (select 1 from public.titulos_pagar t join public.formas_pagamento f on f.id = t.forma_pagamento_id
+              where t.id = v_id and upper(f.nome) = 'CHEQUE' and t.cheque_numero is null and t.situacao in ('aberto', 'programado', 'parcial')) then
+    raise exception 'Pagamento em cheque: anote o número do cheque'; end if;
   if p_rateio is not null then
     delete from public.titulos_pagar_rateio where titulo_id = v_id;
     insert into public.titulos_pagar_rateio (titulo_id, categoria_financeira_id, valor, observacao)
@@ -195,3 +200,16 @@ begin
 end $$;
 revoke execute on function public.extrato_estranhos(date) from public, anon;
 grant execute on function public.extrato_estranhos(date) to authenticated;
+
+---------------------------------------------------------------- trava: pagamento em cheque só com o número
+-- Vale para o que é registrado à mão. O que vem do extrato (já conciliado) traz o número do próprio banco.
+create or replace function public.pagamento_exige_cheque() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from public.formas_pagamento f where f.id = new.forma_pagamento_id and upper(f.nome) = 'CHEQUE')
+     and exists (select 1 from public.titulos_pagar t where t.id = new.titulo_id and t.cheque_numero is null) then
+    raise exception 'Pagamento em cheque: anote o número do cheque na conta'; end if;
+  return new;
+end $$;
+revoke execute on function public.pagamento_exige_cheque() from public, anon, authenticated;
+create or replace trigger exige_cheque before insert on public.pagamentos
+  for each row when (new.forma_pagamento_id is not null and not new.conciliado and not new.estornado) execute function public.pagamento_exige_cheque();
