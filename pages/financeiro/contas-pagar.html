@@ -236,7 +236,7 @@ function ratear(rat, valor) {
 async function salvarParcelas(dados, rat) {
   const grupo = crypto.randomUUID(), fixa = emissaoFixa(), n = PARC.length;
   const titulos = PARC.map((p, i) => ({ ...dados, id: null, valor: p.valor, data_vencimento: p.venc, data_emissao: fixa ? dados.data_emissao : p.venc,
-    parcela: i + 1, parcelas: n, grupo_parcelas: grupo, data_programada: null }));
+    parcela: i + 1, parcelas: n, grupo_parcelas: grupo, data_programada: null, cheque_numero: i ? null : dados.cheque_numero || null }));
   const rateios = rat.length ? PARC.map(p => ratear(rat, p.valor)) : null;
   const { data, error } = await db.rpc('salvar_parcelas_pagar', { p_titulos: titulos, p_rateios: rateios });
   if (!error) { aviso(`${n} parcelas lançadas`); return data; }
@@ -1109,6 +1109,7 @@ const cfg = {
     { id: 'projecao', label: 'Projeção', tipo: 'bool', textoBool: 'Valor estimado', ajuda: 'Valor ainda estimado (ex.: conta de luz antes de chegar). Desmarque quando chegar a conta/boleto real. Na luz e no gás, basta trocar o valor.' },
     { id: 'vencimento_estimado', label: 'Vencimento', tipo: 'bool', textoBool: 'Data estimada', ajuda: 'Desmarque depois de confirmar a data no boleto.', oculto: r => !r.vencimento_estimado },
     { id: 'codigo_barras', label: 'Código de barras / linha digitável', col: 4, ajuda: 'Com o código do boleto, o vencimento se acerta sozinho ao salvar (se o valor for o mesmo).' },
+    { id: 'cheque_numero', label: 'Número do cheque', ajuda: 'Pagou com cheque? Anote o número: a conta baixa sozinha quando ele cair no banco. A empresa da conta tem que ser a mesma do cheque. No parcelado, vai só para a 1ª parcela: anote os outros números em cada uma.' },
     { id: 'pix', label: 'Pix (chave ou copia e cola)', col: 2, ajuda: 'Compra do Mercado Livre: o código chega sozinho e vale só 24 h (a hora aparece na lista, em "Pix vence").' },
     { id: 'link_pagamento', label: 'Link de pagamento', col: 2 },
     { id: 'urgente', label: 'Urgência', tipo: 'bool', textoBool: 'URGENTE (aparece primeiro na lista)' },
@@ -1297,6 +1298,10 @@ const cfg = {
   antesSalvar: d => {
     ['empresa_id', 'fornecedor_id', 'categoria_financeira_id', 'conta_bancaria_id', 'forma_pagamento_id'].forEach(k => { if (d[k]) d[k] = Number(d[k]); });
     if (d.codigo_barras) d.codigo_barras = soDigitos(d.codigo_barras) || d.codigo_barras;
+    if (d.cheque_numero) {   // no extrato vem com zeros na frente (000044): guarda só 44
+      d.cheque_numero = soDigitos(d.cheque_numero).replace(/^0+/, '') || null;
+      if (d.cheque_numero && !d.forma_pagamento_id) d.forma_pagamento_id = FORMAS.find(f => /^cheque$/i.test(f.nome))?.id || null;
+    }
     d.origem ||= 'manual';
   },
   validar: (d, r) => {
@@ -1600,13 +1605,13 @@ function montarTituloAberto(m, r, ctx, podeGravar) {
   const rt = extraAtual.rateio?.[r.id] || [], [pc, pcs] = parcelaDe(r), dado = (n, v) => v ? `<tr><th scope="row">${n}</th><td>${esc(v)}</td></tr>` : '';
   const cartoes = document.createElement('div'); cartoes.className = 'tit-cartoes';
   cartoes.innerHTML = `<section><h3>${rt.length > 1 ? `Dividido em ${rt.length} categorias` : 'Categoria'}</h3><table><tbody>${rt.length ? rt.map(x => `<tr><th scope="row">${esc(cat(x.categoria_financeira_id)?.nome || 'Sem nome')}</th><td>${reais(x.valor)}</td></tr>`).join('') : `<tr><th scope="row">${esc(cat(r.categoria_financeira_id)?.nome || 'Falta escolher a categoria')}</th><td>${reais(r.valor)}</td></tr>`}</tbody></table></section>
-    <section><h3>Dados do título</h3><table><tbody>${dado('Documento', r.documento)}${dado('Emissão', dataCurta(r.data_emissao))}${dado('Vencimento', dataCurta(r.data_vencimento))}${dado('Parcela', pcs > 1 ? `${pc} de ${pcs}` : '')}${dado('Conta', conta(pg?.conta_bancaria_id || r.conta_bancaria_id)?.descricao)}${dado('Forma', forma(pg?.forma_pagamento_id || r.forma_pagamento_id)?.nome)}${dado('Motivo do cancelamento', r.situacao === 'cancelado' ? r.motivo_cancelamento : '')}${dado('Observações', r.observacoes)}</tbody></table></section>`;
+    <section><h3>Dados do título</h3><table><tbody>${dado('Documento', r.documento)}${dado('Emissão', dataCurta(r.data_emissao))}${dado('Vencimento', dataCurta(r.data_vencimento))}${dado('Parcela', pcs > 1 ? `${pc} de ${pcs}` : '')}${dado('Conta', conta(pg?.conta_bancaria_id || r.conta_bancaria_id)?.descricao)}${dado('Forma', forma(pg?.forma_pagamento_id || r.forma_pagamento_id)?.nome)}${dado('Cheque', r.cheque_numero ? 'nº ' + r.cheque_numero : '')}${dado('Motivo do cancelamento', r.situacao === 'cancelado' ? r.motivo_cancelamento : '')}${dado('Observações', r.observacoes)}</tbody></table></section>`;
   // Partes: cada bloco de hoje vai para dentro de uma parte fechada
   const anx = extraAtual.anexos?.[r.id] || [], PARTES = [
     ['parcelas', 'Parcelas desta compra', pcs > 1 ? `${irmasDe(r).length} títulos` : ''],
     ['pagamentos', 'Pagamentos', pgs.length ? plural(pgs.length, 'pagamento', 'pagamentos') : aberto ? 'Pagamento em parte, juros ou desconto' : 'Nenhum'],
     ['anexos', 'Anexos', anx.length ? plural(anx.length, 'arquivo', 'arquivos') : 'Nenhum arquivo ainda'],
-    ['editar', podeGravar ? 'Editar os dados' : 'Todos os dados', 'Fornecedor, datas, categoria, código do boleto e observações'],
+    ['editar', podeGravar ? 'Editar os dados' : 'Todos os dados', 'Fornecedor, datas, categoria, código do boleto, nº do cheque e observações'],
     ['historico', 'Histórico', 'De onde veio, quem lançou e quem alterou']];
   const D = {}; PARTES.forEach(([k, n, s]) => { const d = document.createElement('details'); d.className = 'tit-parte'; d.dataset.parte = k; d.innerHTML = `<summary><b>${n}</b><span>${esc(s)}</span></summary><div class="corpo"></div>`; D[k] = d; });
   const fim = caixa.querySelector(':scope > .acoes'); let atual = null; const soltos = [];

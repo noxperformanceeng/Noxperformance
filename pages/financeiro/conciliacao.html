@@ -292,7 +292,7 @@ async function baixasSugeridas() {
   const tab = (cab, linhas) => `<table class="lista-mini" style="width:100%"><thead><tr>${cab}</tr></thead><tbody>${linhas}</tbody></table>`, dir = 'style="text-align:right;white-space:nowrap"';
   const quando = x => `${dataCurta(x.data)}<br><small class="sub">${esc(x.conta)}</small>`;
   const linha = (x, i) => `<tr><td><input type="checkbox" data-i="${i}" ${x.recebedor_novo ? '' : 'checked'}></td><td>${quando(x)}</td>
-    <td><b>${esc(x.recebedor)}</b>${x.recebedor_novo ? '<br><small class="tg alerta">recebedor novo: confira</small>' : ''}</td>
+    <td><b>${esc(x.recebedor)}</b>${x.recebedor_novo ? `<br><small class="tg alerta">${/^CHEQUE Nº/.test(x.recebedor) ? 'sem o número anotado na conta: confira' : 'recebedor novo: confira'}</small>` : ''}</td>
     <td>${x.detalhe.map(t => `${esc(t.fornecedor || t.descricao || '')} <small class="sub">${esc(t.documento || '#' + t.id)} · vence ${dataCurta(t.vencimento)}${x.detalhe.length > 1 ? ' · ' + reais(t.valor) : ''}</small>`).join('<br>')}${x.tipo === 'giro' ? '<br><small class="sub">principal + juros da parcela do empréstimo</small>' : ''}</td>
     <td ${dir}>${reais(x.valor)}</td></tr>`;
   const m = abrirModal(`<h2>Baixas pelo extrato</h2>
