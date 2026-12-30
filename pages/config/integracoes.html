@@ -6,7 +6,7 @@
 <title>Integrações · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612291311">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612292115">
 <style>
   .integ { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; margin-bottom: 20px; }
   .integ .cartao { padding: 14px 16px; }
@@ -33,10 +33,10 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612291311"></script>
-<script src="../../assets/js/ui.js?v=202612291311"></script>
-<script src="../../assets/js/auth.js?v=202612291311"></script>
-<script src="../../assets/js/layout.js?v=202612291311"></script>
+<script src="../../assets/js/supabase.js?v=202612292115"></script>
+<script src="../../assets/js/ui.js?v=202612292115"></script>
+<script src="../../assets/js/auth.js?v=202612292115"></script>
+<script src="../../assets/js/layout.js?v=202612292115"></script>
 <script>
 const RECURSOS = { contas_pagar: 'Contas a pagar', contas_receber: 'Contas a receber', pedidos: 'Pedidos', notas_entrada: 'NF de entrada', notas_saida: 'NF de saída', contatos: 'Contatos' };
 const SIT = { fila: 'Na fila', rodando: 'Lendo…', ok: 'Concluído', erro: 'Erro', parado: 'Parado' };
@@ -420,7 +420,7 @@ async function cartaoBoletosEmail() {
       ${ms?.length ? `<tr><td colspan="2"><b>PDF com senha, não lido:</b> ${ms.map(y => `${esc(y.assunto || '')} (${esc(y.remetente || '')}, ${dataHoraBR(y.recebido_em)})`).join('; ')}</td></tr>` : ''}</table>
     ${ctx.admin ? `<div class="acoes-integ"><button class="btn fino${x.situacao === 'ativo' ? '' : ' primario'}" type="button" id="boletosScript">Gerar script do e-mail…</button><button class="btn fino" type="button" id="boletosCpf">${x.cpf_guardado_em ? 'Trocar CPF das faturas…' : 'CPF para abrir faturas…'}</button></div>` : ''}</div>
   <div class="cartao"><h3>Pedido de boleto ao fornecedor ${seloEnvio}</h3>
-    <p class="sub">Quando um fornecedor da lista manda a nota com o boleto só por link, o sistema pede o PDF. O e-mail sai da conta do financeiro, por um script que só envia.</p>
+    <p class="sub">Quando um fornecedor da lista manda a nota com o boleto só por link, o sistema pede o PDF. Por aqui também saem os pedidos de cancelamento de boleto já pago por Pix. O e-mail sai da conta do financeiro, por um script que só envia.</p>
     <table>${x.envio_status ? `<tr><td colspan="2" style="${/^Erro/.test(x.envio_status) || envioParado ? 'color:var(--erro)' : ''}">${x.envio_ultima_conexao ? dataHoraBR(x.envio_ultima_conexao) + ' · ' : ''}${esc(x.envio_status)}</td></tr>` : ''}
       ${(pd || []).map(p => `<tr><td>${esc(p.fornecedor?.nome_fantasia || p.fornecedor?.nome || '')}<br><small class="sub2">${esc(p.assunto)}</small></td><td class="n">${p.situacao === 'enviado' ? 'Enviado em ' + dataHoraBR(p.enviado_em) : p.situacao === 'pendente' ? 'Na fila' : p.situacao === 'cancelado' ? 'Cancelado' : `<span style="color:var(--erro)">${p.situacao === 'erro' ? 'Não saiu: ' + esc(p.erro || '') : 'Sem confirmação de envio'}</span>`}</td></tr>`).join('')}</table>
     ${ctx.admin ? `<div class="acoes-integ"><button class="btn fino${x.envio_situacao === 'ativo' ? '' : ' primario'}" type="button" id="envioScript">Gerar script de envio…</button></div>` : ''}</div>`;

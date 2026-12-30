@@ -6,7 +6,7 @@
 <title>Contas a pagar · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612291311">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612292115">
 <style>
   .aviso-box { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 6px 0; }
   .modal-fundo:is(#mPrazo, #mNfp, #mFila) > .modal { max-width: 1040px; max-height: calc(100vh - 32px); overflow: auto; }   /* listas largas */
@@ -111,13 +111,13 @@
 <body data-modulo="pagar" data-titulo="Contas a pagar" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612291311"></script>
-<script src="../../assets/js/ui.js?v=202612291311"></script>
-<script src="../../assets/js/auth.js?v=202612291311"></script>
-<script src="../../assets/js/layout.js?v=202612291311"></script>
-<script src="../../assets/js/cadastro.js?v=202612291311"></script>
-<script src="../../assets/js/comprovante.js?v=202612291311"></script>
-<script src="../../assets/js/nf-vinculo.js?v=202612291311"></script>
+<script src="../../assets/js/supabase.js?v=202612292115"></script>
+<script src="../../assets/js/ui.js?v=202612292115"></script>
+<script src="../../assets/js/auth.js?v=202612292115"></script>
+<script src="../../assets/js/layout.js?v=202612292115"></script>
+<script src="../../assets/js/cadastro.js?v=202612292115"></script>
+<script src="../../assets/js/comprovante.js?v=202612292115"></script>
+<script src="../../assets/js/nf-vinculo.js?v=202612292115"></script>
 <script>
 /* =====================================================================
    Contas a pagar
@@ -905,6 +905,73 @@ function abrirBoletos() {
     cfg.recarregar();
   });
 }
+/* ---------- Boleto pago por Pix: falta o fornecedor cancelar · SQL 279 ---------- */
+let CANCELAR = [], CANC_LIGADO = false, abrirCancelarAoCarregar = new URLSearchParams(location.search).has('cancelar');
+const situacaoCancelar = x => x.situacao === 'pago_dobro' ? ['erro', 'Possível pagamento em dobro: saiu também um boleto. Confira e peça a devolução']
+  : !x.para ? ['erro', 'Fornecedor sem e-mail: complete o cadastro ou mande a mensagem por WhatsApp']
+  : x.pedido?.situacao === 'erro' ? ['erro', 'O e-mail não saiu: confira o endereço no cadastro']
+  : x.cobrancas >= 5 ? ['erro', `Já pedimos ${x.cobrancas} vezes por e-mail: ligue para o fornecedor`]
+  : x.cobrancas ? ['alerta', `Pedido ${x.cobrancas === 1 ? 'enviado' : x.cobrancas + ' vezes, o último'} em ${dataCurta(x.ultima_cobranca)} · próximo em ${dataCurta(x.proxima)}`]
+  : ['neutro', CANC_LIGADO ? 'O pedido sai no próximo horário' : 'Pedido ainda não enviado'];
+function desenharCancelar() {
+  let box = document.getElementById('filaCancelar');
+  if (!CANCELAR.length) { box?.remove(); document.getElementById('mCancelar')?.remove(); return; }
+  if (!box) { box = document.createElement('div'); box.id = 'filaCancelar'; box.className = 'cp-aviso'; porAviso(box); }
+  const dobro = CANCELAR.filter(x => x.situacao === 'pago_dobro').length;
+  box.innerHTML = `<span>Falta o fornecedor cancelar ${plural(CANCELAR.length, 'boleto já pago por Pix', 'boletos já pagos por Pix')}${dobro ? `, ${dobro} com possível pagamento em dobro` : ''}.</span> <button type="button" class="cp-link" id="btnCancelar">Ver</button>`;
+  box.querySelector('#btnCancelar').onclick = abrirCancelar;
+  if (document.getElementById('mCancelar')) abrirCancelar();
+}
+function abrirCancelar() {
+  const ctx = window.__ctxNox, pode = ctx?.pode('pagar', 'alterar'), grupos = new Map();
+  CANCELAR.forEach(x => { if (!grupos.has(x.fornecedor_id)) grupos.set(x.fornecedor_id, []); grupos.get(x.fornecedor_id).push(x); });
+  let m = document.getElementById('mCancelar');
+  const marcados = new Set([...(m?.querySelectorAll('[data-can]:checked') || [])].map(c => c.dataset.can)), rolagem = m?.querySelector('.can-lista')?.scrollTop || 0;
+  const linha = x => { const [cor, t] = situacaoCancelar(x); return `<div style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--linha, #e5e7eb)">
+    ${pode ? `<input type="checkbox" data-can="${x.id}" data-forn="${x.fornecedor_id}" aria-label="Marcar ${esc(x.referencia)}" ${marcados.has(String(x.id)) ? 'checked' : ''} style="margin-top:4px">` : ''}
+    <div style="flex:1;min-width:0"><a href="${RAIZ}pages/financeiro/contas-pagar.html?abrir=${x.titulo_id}" style="color:var(--destaque)">${esc(x.referencia)}</a> <small class="sub2">vencia ${dataCurta(x.vencimento)} · pago em ${dataCurta(x.pago_em)}</small><br>
+      <span class="tg ${cor}" style="white-space:normal">${esc(t)}</span></div><b style="white-space:nowrap">${reais(x.valor)}</b></div>`; };
+  const html = `<h2>Boletos a cancelar</h2>
+    <p class="sub" style="margin:0 0 8px">Foram pagos por Pix, mas o boleto continua valendo no banco até o fornecedor cancelar. ${CANC_LIGADO ? 'O sistema pede por e-mail e cobra a cada 2 dias úteis.' : '<b>Os pedidos por e-mail estão desligados.</b>'} Quando o fornecedor responder, marque aqui.
+      ${ctx?.admin ? `<button type="button" class="btn discreto fino" id="canLiga">${CANC_LIGADO ? 'Desligar os e-mails' : 'Ligar os e-mails'}</button>` : ''}</p>
+    <div class="can-lista" style="max-height:56vh;overflow:auto">${[...grupos.entries()].map(([id, ls]) => `<section style="margin-bottom:14px">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:4px 0"><span><b>${esc(ls[0].fornecedor?.nome_fantasia || ls[0].fornecedor?.nome || '')}</b> <small class="sub2" style="overflow-wrap:anywhere">${ls[0].para ? esc(ls[0].para) : 'sem e-mail'}</small></span>
+        <span style="display:flex;gap:10px">${ls[0].para ? '' : `<a class="cp-link" href="${RAIZ}pages/cadastros/fornecedores.html?abrir=${id}">Completar o cadastro</a>`}<button type="button" class="cp-link" data-can-msg="${id}">Ver a mensagem</button></span></div>
+      ${ls.map(linha).join('')}</section>`).join('')}</div>
+    <div class="acoes"><button class="btn" id="canX">Fechar</button>${pode ? '<button class="btn" id="canNao">Não precisa…</button><button class="btn primario" id="canOk">Fornecedor confirmou</button>' : ''}</div>`;
+  if (m) m.querySelector('.modal').innerHTML = html; else { m = abrirModal(html); m.id = 'mCancelar'; }
+  Object.assign(m.querySelector('.modal').style, { width: 'min(720px, 96vw)', maxWidth: '96vw' });
+  m.querySelector('.can-lista').scrollTop = rolagem;
+  const sel = () => [...m.querySelectorAll('[data-can]:checked')].map(c => Number(c.dataset.can)), ok = m.querySelector('#canOk'), nao = m.querySelector('#canNao');
+  const resumo = () => { if (!ok) return; const n = sel().length; ok.disabled = nao.disabled = !n; ok.textContent = n ? `Fornecedor confirmou (${n})` : 'Fornecedor confirmou'; };
+  m.querySelectorAll('[data-can]').forEach(c => c.onchange = resumo); resumo();
+  m.querySelector('#canX').onclick = () => m.remove();
+  const decidir = async (acao, motivo) => {
+    const ids = sel(), { error } = await db.rpc('boleto_cancelar_decidir', { p_ids: ids, p_acao: acao, p_motivo: motivo || null });
+    if (error) { aviso('Não registrou: ' + error.message, true); return false; }
+    m.querySelectorAll('[data-can]').forEach(c => c.checked = false);
+    aviso(acao === 'cancelado' ? plural(ids.length, 'boleto cancelado', 'boletos cancelados') : 'Tirado da lista'); cfg.recarregar();
+  };
+  if (ok) ok.onclick = () => { ok.disabled = true; decidir('cancelado').then(r => { if (r === false) resumo(); }); };
+  if (nao) nao.onclick = () => janela('Não precisa cancelar', '<label>Motivo *</label><input id="jMotivo" placeholder="ex.: não chegou a ser emitido boleto">', 'Tirar da lista', async j => {
+    const t = j.querySelector('#jMotivo').value.trim(); if (!t) { aviso('Informe o motivo', true); return false; }
+    return decidir('dispensado', t);
+  });
+  m.querySelector('#canLiga')?.addEventListener('click', async () => {
+    if (!confirm(CANC_LIGADO ? 'Desligar os pedidos por e-mail? A lista continua aqui.' : 'Ligar os pedidos por e-mail? Os fornecedores desta lista recebem o pedido no próximo horário.')) return;
+    const { error } = await db.rpc('boletos_cancelar_ligar', { p_ligar: !CANC_LIGADO });
+    if (error) return aviso('Não mudou: ' + error.message, true); aviso(CANC_LIGADO ? 'E-mails desligados' : 'E-mails ligados'); cfg.recarregar();
+  });
+  m.querySelectorAll('[data-can-msg]').forEach(b => b.onclick = async () => {
+    const ls = grupos.get(Number(b.dataset.canMsg)), { data, error } = await db.rpc('boletos_cancelar_mensagem', { p_ids: ls.map(x => x.id) });
+    if (error) return aviso('Não abriu: ' + error.message, true);
+    const zap = soDigitos(ls[0].fornecedor?.whatsapp || ''), tel = zap.length >= 12 ? zap : zap.length >= 10 ? '55' + zap : '';
+    const j = abrirModal(`<div class="mini-modal"><h2>Mensagem ao fornecedor</h2><textarea id="canTxt" rows="14" readonly style="width:100%">${esc(data)}</textarea>
+      <div class="acoes"><button class="btn" id="cmX">Fechar</button>${tel ? `<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${tel}?text=${encodeURIComponent(data)}">Abrir no WhatsApp</a>` : ''}<button class="btn primario" id="cmC">Copiar</button></div></div>`);
+    j.querySelector('#cmX').onclick = () => j.remove();
+    j.querySelector('#cmC').onclick = async () => { try { await navigator.clipboard.writeText(data); aviso('Copiado'); } catch { j.querySelector('#canTxt').select(); aviso('Não copiou sozinho: o texto está selecionado', true); } };
+  });
+}
 function desenharFila() {
   let box = document.getElementById('filaNF');
   const podeLancar = window.__ctxNox?.pode('pagar', 'criar'), ag = FILA.filter(x => x.situacao === 'aguardando'), dev = FILA.filter(x => x.situacao === 'devolvido');
@@ -1156,13 +1223,15 @@ const cfg = {
       carregarApelidos()
     ]);
     APELIDOS = ap;
-    const [fl, pa, nfp, nse, prz, bol] = await Promise.all([ctx.pode('pagar', 'criar') ? db.rpc('cp_fila_nf_recebidas') : { data: [] },
+    const [fl, pa, nfp, nse, prz, bol, can, lig] = await Promise.all([ctx.pode('pagar', 'criar') ? db.rpc('cp_fila_nf_recebidas') : { data: [] },
       ctx.pode('compras') ? db.from('pedidos_compra').select('id, numero, fornecedor_id').in('situacao', ['aprovado', 'enviado', 'recebido_parcial']) : { data: [] },
       ctx.pode('pagar', 'criar') ? db.rpc('cp_fila_nf_pendentes') : { data: [] },
       ctx.pode('pagar', 'criar') ? db.rpc('nfse_sugestoes') : { data: [] },
       db.from('pc_prazo_divergencias').select('*, pedido:pedidos_compra(numero, fornecedor:fornecedores(nome, nome_fantasia))').eq('situacao', 'aberta').order('id'),
-      db.from('boletos_email').select('id, valor, vencimento, remetente, recebido_em, caminho, detalhe, liberavel, titulos, fornecedor:fornecedores(nome, nome_fantasia)').in('resultado', ['conferir', 'sem_conta']).is('resolvido_em', null).order('vencimento')]);
-    BOLETOS = bol.data || [];
+      db.from('boletos_email').select('id, valor, vencimento, remetente, recebido_em, caminho, detalhe, liberavel, titulos, fornecedor:fornecedores(nome, nome_fantasia)').in('resultado', ['conferir', 'sem_conta']).is('resolvido_em', null).order('vencimento'),
+      db.from('boletos_cancelar').select('*, fornecedor:fornecedores(nome, nome_fantasia, whatsapp), pedido:boletos_pedidos(situacao)').in('situacao', ['aberto', 'pago_dobro']).order('pago_em').order('id'),
+      db.rpc('boletos_cancelar_ligar')]);
+    BOLETOS = bol.data || []; CANCELAR = can.data || []; CANC_LIGADO = lig.data === true;
     FILA = fl.data || []; PC_ABERTOS = pa.data || []; NFP = nfp.data || []; PRAZOS = prz.data || []; NFSE = Object.fromEntries((nse.data || []).map(x => [x.chegada_id, x]));
     const ac = await db.rpc('minhas_acoes'); ACOES = new Set(ac.data || []);
     // Para a busca por OC / PC / NF dos títulos criados no ERP: número do pedido, OC do Tiny e NFs ligadas
@@ -1223,7 +1292,8 @@ const cfg = {
   depoisCarregar: () => { desenharFila(); if (abrirFilaAoCarregar && FILA.length) { abrirFilaAoCarregar = false; abrirFila(); }
     desenharNfPendentes(); if (abrirNfpAoCarregar && NFP.length) { abrirNfpAoCarregar = null; abrirNfPendentes(); }
     desenharPrazos(); if (abrirPrazoAoCarregar && PRAZOS.length) { abrirPrazoAoCarregar = false; abrirPrazos(); }
-    desenharBoletos(); if (abrirBoletosAoCarregar && BOLETOS.length) { abrirBoletosAoCarregar = false; abrirBoletos(); } },
+    desenharBoletos(); if (abrirBoletosAoCarregar && BOLETOS.length) { abrirBoletosAoCarregar = false; abrirBoletos(); }
+    desenharCancelar(); if (abrirCancelarAoCarregar && CANCELAR.length) { abrirCancelarAoCarregar = false; abrirCancelar(); } },
   aoAbrir(m, r, ctx) {
     window.__ctxNox = ctx;
     modalAtual = m;
