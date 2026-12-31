@@ -6,7 +6,7 @@
 <title>Pedidos de compra · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612310256">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612310522">
 <style>
   .pc-alertas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
   .pc-alertas button { border: 1px solid var(--linha); background: var(--superficie); border-radius: 8px; padding: 6px 10px; font: 500 12.5px var(--fonte); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
@@ -57,13 +57,13 @@
 <body data-modulo="compras" data-titulo="Pedidos de compra" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612310256"></script>
-<script src="../../assets/js/ui.js?v=202612310256"></script>
-<script src="../../assets/js/auth.js?v=202612310256"></script>
-<script src="../../assets/js/layout.js?v=202612310256"></script>
-<script src="../../assets/js/destino-estoque.js?v=202612310256"></script>
-<script src="../../assets/js/cadastro.js?v=202612310256"></script>
-<script src="../../assets/js/ordem-recebimento.js?v=202612310256"></script>
+<script src="../../assets/js/supabase.js?v=202612310522"></script>
+<script src="../../assets/js/ui.js?v=202612310522"></script>
+<script src="../../assets/js/auth.js?v=202612310522"></script>
+<script src="../../assets/js/layout.js?v=202612310522"></script>
+<script src="../../assets/js/destino-estoque.js?v=202612310522"></script>
+<script src="../../assets/js/cadastro.js?v=202612310522"></script>
+<script src="../../assets/js/ordem-recebimento.js?v=202612310522"></script>
 <script>
 /* =====================================================================
    Pedidos de compra
@@ -188,17 +188,26 @@ function historico(pid, sid, todos = false, exceto = PED_ATUAL) {
 const vigente = x => x && x.preco_tabela != null && x.tabela_aprovada_em && x.tabela_valida_ate >= hojeISO();
 const tabelaDe = (pid, fid) => { const x = PF.find(y => y.produto_id === pid && y.fornecedor_id === fid); return vigente(x) ? x : null; };
 const melhorTabela = pid => PF.filter(y => y.produto_id === pid && vigente(y)).sort((a, b) => a.preco_tabela - b.preco_tabela)[0] || null;
+// preço de pintura da peça na tabela do fornecedor (SQL 285); a peça vem do código na descrição da linha de pintura
+const vigentePint = x => x && x.pintura_tabela != null && x.pintura_aprovada_em && x.pintura_valida_ate >= hojeISO();
+const pinturaDe = (pecaId, fid) => { const x = PF.find(y => y.produto_id === pecaId && y.fornecedor_id === fid); return vigentePint(x) ? x : null; };
+const pecaDoTexto = t => { const c = (String(t || '').toUpperCase().match(/(?:^|[^0-9A-Z-])(DF-\d{3}|\d{7})(?!\d)/) || [])[1]; return c ? PRODS.find(p => (p.codigo || '').toUpperCase() === c) || null : null; };
 const chaveLinha = tr => { const t = tr.dataset.tipo, g = k => Number(tr.querySelector(`[data-k=${k}]`)?.value) || null;
   return { pid: t === 'servico' ? null : g('produto_id'), sid: t ? g('servico_id') : null }; };
 // alerta de preço na linha: compara o unitário digitado com a última compra
 function checarPreco(tr) {
   const el = tr.querySelector('[data-k=preco]'); if (!el) return;
-  const { pid, sid } = chaveLinha(tr), h = historico(pid, sid), u = h[0], vu = lerNumero(tr.querySelector('[data-k=valor_unitario]').value) || 0;
-  const todos = historico(pid, sid, true);
+  const { pid, sid } = chaveLinha(tr), fid = Number(modalAtual?.querySelector('#f_fornecedor_id')?.value);
+  // pintura de uma peça: compara com a pintura DESSA peça (tabela e histórico), não com qualquer pintura
+  const pc = sid && /PINTURA/i.test(serv(sid)?.nome || '') ? pecaDoTexto(tr.querySelector('[data-k=descricao]')?.value) : null;
+  const daPeca = l => !pc || (l.peca_id ? l.peca_id === pc.id : (l.descricao || '').toUpperCase().includes(pc.codigo.toUpperCase()));
+  const h = historico(pid, sid).filter(daPeca), u = h[0], vu = lerNumero(tr.querySelector('[data-k=valor_unitario]').value) || 0;
+  const todos = historico(pid, sid, true).filter(daPeca);
   const link = todos.length ? ` <button type="button" data-hist title="Ver as compras anteriores deste item" style="background:none;border:0;padding:0;color:var(--destaque-texto);cursor:pointer;font:inherit;text-decoration:underline">histórico de preços (${todos.length})</button>` : '';
-  const tb = pid ? tabelaDe(pid, Number(modalAtual?.querySelector('#f_fornecedor_id')?.value)) : null;
-  const tagTab = !tb ? '' : vu && vu > Number(tb.preco_tabela) + 0.005 ? `<span class="tg erro" title="Acima da tabela aprovada: o pedido volta a precisar de cotação">acima da tabela ${reais(tb.preco_tabela)}</span> `
-    : `<span class="tg ok" title="Tabela aprovada pela diretoria, válida até ${dataCurta(tb.tabela_valida_ate)}">✓ preço da tabela ${reais(tb.preco_tabela)}</span> `;
+  const tp = pc ? pinturaDe(pc.id, fid) : null, tbP = !sid && pid ? tabelaDe(pid, fid) : null;
+  const tb = tbP ? { preco: Number(tbP.preco_tabela), ate: tbP.tabela_valida_ate, nome: 'preço da tabela' } : tp ? { preco: Number(tp.pintura_tabela), ate: tp.pintura_valida_ate, nome: 'pintura da tabela' } : null;
+  const tagTab = !tb ? '' : vu && vu > tb.preco + 0.005 ? `<span class="tg erro" title="Acima da tabela aprovada: o pedido volta a precisar de cotação">acima da tabela ${reais(tb.preco)}</span> `
+    : `<span class="tg ok" title="Tabela aprovada pela diretoria, válida até ${dataCurta(tb.ate)}">✓ ${tb.nome} ${reais(tb.preco)}</span> `;
   const pr = !sid && pid ? prod(pid) : null, refTab = pr?.custo_referencia ? ` <span class="sub" title="Preço de referência cadastrado (tabela antiga, só parâmetro)">· referência ${reais(pr.custo_referencia)}/${esc(pr.unidade || 'un')}${pr.custo_referencia_em ? ' (' + dataCurta(pr.custo_referencia_em) + ')' : ''}</span>` : '';
   if (!u) { el.innerHTML = (pid || sid) ? `${tagTab}<span class="sub">sem compra anterior aprovada</span>${refTab}${link}` : ''; return; }
   const ult = Number(u.valor_unitario), pct = vu && ult ? (vu / ult - 1) * 100 : 0, ref = `última ${reais(ult)} · ${esc(u.p.numero)} · ${dataCurta(u.p.data_pedido)} · ${esc(nomeComFantasia(forn(u.p.fornecedor_id)) || '')}`;
@@ -1028,7 +1037,10 @@ async function aplicarOrcamento(m, M) {
         .sort((a, b) => b.n - a.n).find(c => c.n >= 2)?.x, cod = peca ? prod(peca.produto_id)?.codigo : '';
       tb.insertAdjacentHTML('beforeend', linhaServ({ servico_id: sp.id, descricao: `${sp.nome} · ${cod ? cod + ' · ' : ''}${l.descricao}`, unidade: l.unidade, quantidade: l.quantidade || 1,
         valor_unitario: l.valor_unitario, ipi_pct: l.ipi_pct, categoria_financeira_id: sp.categoria_financeira_id, data_entrega_prevista: ent?.value || null }));
-      pint++; if (!l.valor_unitario) semPreco.push(l.descricao); return;
+      pint++; if (!l.valor_unitario) semPreco.push(l.descricao);
+      const tp = peca && fid ? pinturaDe(peca.produto_id, fid) : null;
+      if (tp && l.valor_unitario > Number(tp.pintura_tabela) + 0.005) acima.push(`Pintura ${esc(cod)} ${esc(prod(peca.produto_id)?.descricao || '')}: <b>${reais(l.valor_unitario)}</b> no orçamento × ${reais(tp.pintura_tabela)} na tabela`);
+      return;
     }
     tb.insertAdjacentHTML('beforeend', linhaProduto({ produto_id: l.produto_id, descricao: l.produto_id ? '' : l.descricao, unidade: l.unidade, quantidade: l.quantidade || 1,
       valor_unitario: l.valor_unitario, ipi_pct: l.ipi_pct, data_entrega_prevista: ent?.value || null }));
@@ -1773,7 +1785,7 @@ const cfg = {
       buscarTodos(() => db.from('pedidos_compra_eventos').select('*').order('id')),
       buscarTodos(() => db.from('pedidos_compra_recebimentos').select('*').order('id')),
       ctx.pode('pagar') ? buscarTodos(() => db.from('titulos_pagar').select('id, pedido_compra_id, documento, valor, valor_pago, situacao, data_vencimento, projecao, origem_ref').not('pedido_compra_id', 'is', null).order('data_vencimento')) : [],
-      buscarTodos(() => db.from('produto_fornecedores').select('produto_id, fornecedor_id, codigo_fornecedor, preco, ipi_pct, cotacao_data, unidade_compra, preco_tabela, tabela_valida_ate, tabela_aprovada_em')),
+      buscarTodos(() => db.from('produto_fornecedores').select('produto_id, fornecedor_id, codigo_fornecedor, preco, ipi_pct, cotacao_data, unidade_compra, preco_tabela, tabela_valida_ate, tabela_aprovada_em, pintura_tabela, pintura_valida_ate, pintura_aprovada_em')),
       db.from('empresas').select('id, nome, cnpj'),
       db.rpc('usuarios_nomes'),
       db.rpc('minhas_acoes'),
