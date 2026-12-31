@@ -1,17 +1,19 @@
 -- =====================================================================
 -- 281 · Fornecedor que não emite nota fiscal
---  · Cadastro de fornecedores ganha "Não emite nota fiscal". Ligado agora nos dois cadastros da SBM e no Eduardo Miota.
+--  · Cadastro de fornecedores ganha "Não emite nota fiscal". Ligado agora na SBM (2 cadastros), no Eduardo Miota e na Neo 3D.
 --  · Pedido de compra desse fornecedor já nasce "sem NF". Quando o almoxarifado confere o material, o estoque entra e a
 --    conta fica liberada para pagar na hora: não espera nota, não cobra o fornecedor e não passa pela fila do financeiro.
---  · Vencimento corrigido na previsão não se perde mais na entrada do material (vale para todos os fornecedores): antes, o
---    sistema recalculava pelo prazo do pedido. Os anexos da previsão também passam para a conta de verdade.
+--  · Vencimento, categoria e observação corrigidos na previsão não se perdem mais na entrada do material (vale para todos os fornecedores): antes, o
+--    sistema refazia a conta pelo pedido. Os anexos da previsão também passam para a conta de verdade.
+--  · Entrada sem nota: o prazo conta da conferência do material (antes contava do dia em que alguém fechava a entrada, e o
+--    vencimento ia para a frente).
 --  · Continua valendo: se o pedido cita uma NF ou se aparece NF de serviço com o mesmo valor, não fecha sozinho.
 --  Para voltar atrás: desmarque o fornecedor no cadastro.
 -- =====================================================================
 
 alter table public.fornecedores add column if not exists nao_emite_nf boolean not null default false;
 comment on column public.fornecedores.nao_emite_nf is 'Fornecedor não emite nota fiscal: pedido nasce sem NF e a conta é liberada na conferência do material';
-update public.fornecedores set nao_emite_nf = true where not nao_emite_nf and (nome ~* '^SBM (LASER|PINTURA)' or nome ~* '^EDUARDO MIOTA');
+update public.fornecedores set nao_emite_nf = true where not nao_emite_nf and (nome ~* '^SBM (LASER|PINTURA)' or nome ~* '^EDUARDO MIOTA' or nome ~* '^NEO IMPRESS');
 
 ---------------------------------------------------------------- pedido já nasce sem NF (roda antes de pc_sem_nf_guarda, que exige o motivo)
 create or replace function public.pc_fornecedor_sem_nf() returns trigger language plpgsql security definer set search_path = public as $$
@@ -31,7 +33,10 @@ update public.pedidos_compra p set sem_nf_declarado = true, sem_nf_motivo = 'FOR
 create or replace function public.pc_previsao_corrigida(p_pedido bigint) returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_agg(jsonb_build_object('id', t.id, 'valor', t.valor, 'vencimento', t.data_vencimento,
            'corrigido', exists (select 1 from public.auditoria a where a.tabela = 'titulos_pagar' and a.registro::text = t.id::text and a.acao <> 'incluiu'
-                                  and a.antes->>'data_vencimento' is distinct from a.depois->>'data_vencimento')) order by t.parcela, t.id)
+                                  and a.antes->>'data_vencimento' is distinct from a.depois->>'data_vencimento'),
+           'categoria', case when exists (select 1 from public.auditoria a where a.tabela = 'titulos_pagar' and a.registro::text = t.id::text and a.acao <> 'incluiu'
+                                  and a.antes->>'categoria_financeira_id' is distinct from a.depois->>'categoria_financeira_id') then t.categoria_financeira_id end,
+           'observacoes', case when t.observacoes !~* '^proje' then t.observacoes end) order by t.parcela, t.id)
     from public.titulos_pagar t where t.pedido_compra_id = p_pedido and t.origem = 'pedido_compra' and t.projecao and t.situacao in ('aberto', 'programado') and not t.origem_ref ? 'recebimento_id' $$;
 revoke execute on function public.pc_previsao_corrigida(bigint) from public, anon, authenticated;
 
@@ -42,7 +47,10 @@ begin
   select * into r from public.pedidos_compra_recebimentos where id = p_rec;
   if p_prev is null or r.id is null or r.situacao_financeiro = 'lancado' or jsonb_array_length(p_prev) <> jsonb_array_length(coalesce(r.parcelas, '[]')) then return; end if;
   if exists (select 1 from generate_series(0, jsonb_array_length(p_prev) - 1) i where abs((p_prev->i->>'valor')::numeric - (r.parcelas->i->>'valor')::numeric) > 0.02) then return; end if;
-  select jsonb_agg(case when (p_prev->i->>'corrigido')::boolean then (r.parcelas->i) || jsonb_build_object('vencimento', p_prev->i->>'vencimento', 'confirmado', true) else r.parcelas->i end order by i)
+  select jsonb_agg((r.parcelas->i) || jsonb_strip_nulls(jsonb_build_object('categoria', p_prev->i->'categoria', 'observacoes', p_prev->i->'observacoes'))
+                   || case when (p_prev->i->>'corrigido')::boolean then jsonb_build_object('vencimento', p_prev->i->>'vencimento', 'confirmado', true)
+                           when r.nf_numero = 'SEM NF' then jsonb_build_object('vencimento', p_prev->i->>'vencimento')   -- sem nota, vale o combinado no pedido
+                           else '{}' end order by i)
     into v_novas from generate_series(0, jsonb_array_length(p_prev) - 1) i;
   if v_novas is distinct from r.parcelas then
     update public.pedidos_compra_recebimentos set parcelas = v_novas where id = p_rec;
@@ -62,7 +70,9 @@ begin
   perform set_config('nox.receb_interno', '1', true);$x$);
     d := replace(d, $x$  perform set_config('nox.receb_interno', '', true);$x$, $x$  perform set_config('nox.receb_interno', '', true);
   if p_nfe is null then perform public.pc_entrada_manter_datas(v_rec, v_prev); end if;$x$);
-    if d not like '%pc_entrada_manter_datas%' or d not like '%v_prev jsonb%' or d not like '%pc_previsao_corrigida%' then raise exception 'almox_postar mudou: revisar'; end if;
+    -- sem nota, o prazo conta da conferência do material, e não do dia em que alguém fechou a entrada
+    d := replace(d, $x$jsonb_build_object('numero', null, 'data_recebimento', v_dia,$x$, $x$jsonb_build_object('numero', null, 'data_emissao', v_dia, 'data_recebimento', v_dia,$x$);
+    if d not like '%pc_entrada_manter_datas%' or d not like '%v_prev jsonb%' or d not like '%pc_previsao_corrigida%' or d not like '%''data_emissao'', v_dia,%' then raise exception 'almox_postar mudou: revisar'; end if;
     execute d;
   end if;
 end $$;
@@ -106,16 +116,16 @@ begin
   for x in select * from jsonb_array_elements(v_parc) loop
     v_i := v_i + 1;
     insert into public.titulos_pagar (empresa_id, fornecedor_id, documento, descricao, categoria_financeira_id, valor, data_emissao, data_vencimento,
-      data_programada, conta_bancaria_id, forma_pagamento_id, codigo_barras, parcela, parcelas, origem, origem_ref, projecao, pedido_compra_id, situacao, valor_pago, saldo, vencimento_estimado)
+      data_programada, conta_bancaria_id, forma_pagamento_id, codigo_barras, parcela, parcelas, origem, origem_ref, projecao, pedido_compra_id, situacao, valor_pago, saldo, observacoes, vencimento_estimado)
     values (p.empresa_id, p.fornecedor_id, v_doc, case when v_sem_nf then v_doc || ' · sem NF' else v_doc || ' · ' || p.numero end,
-      coalesce(p_categoria, case when v_ncat = 1 then ((v_cats->0)->>'c')::bigint end), round((x->>'valor')::numeric, 2),
+      coalesce(p_categoria, (x->>'categoria')::bigint, case when v_ncat = 1 then ((v_cats->0)->>'c')::bigint end), round((x->>'valor')::numeric, 2),
       r.nf_data_emissao, (x->>'vencimento')::date, (x->>'vencimento')::date, p.conta_bancaria_id, p.forma_pagamento_id, nullif(x->>'codigo_barras', ''),
-      v_i, v_n, 'pedido_compra', jsonb_build_object('pedido_compra', p.numero, 'recebimento_id', r.id, 'nf', r.nf_numero), false, p.id, 'aberto', 0, round((x->>'valor')::numeric, 2),
+      v_i, v_n, 'pedido_compra', jsonb_build_object('pedido_compra', p.numero, 'recebimento_id', r.id, 'nf', r.nf_numero), false, p.id, 'aberto', 0, round((x->>'valor')::numeric, 2), x->>'observacoes',
       -- SQL 260: boleto sem nota eletrônica (XML) e com a data calculada pelo prazo = vencimento ainda não confirmado
       v_boleto and not coalesce((x->>'confirmado')::boolean, false) and r.nf_chave is null and nullif(x->>'codigo_barras', '') is null and (x->>'vencimento') is not distinct from (r.parcelas->(v_i - 1)->>'vencimento'))
     returning id into v_tid;
     update public.titulos_anexos set titulo_id = v_tid where tipo = 'pagar' and titulo_id = (v_ant->>(v_i::text))::bigint;
-    if p_categoria is null and v_ncat > 1 and v_item_tot > 0 and not exists (select 1 from jsonb_array_elements(v_cats) e where e->>'c' is null) then
+    if p_categoria is null and x->>'categoria' is null and v_ncat > 1 and v_item_tot > 0 and not exists (select 1 from jsonb_array_elements(v_cats) e where e->>'c' is null) then
       v_acum := 0; v_k := 0;
       for v_c in select (e->>'c')::bigint c, (e->>'v')::numeric v from jsonb_array_elements(v_cats) e order by (e->>'v')::numeric loop
         v_k := v_k + 1;
