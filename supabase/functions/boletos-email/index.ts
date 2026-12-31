@@ -4,12 +4,16 @@
 //    que têm boleto e pede ao banco para achar a conta (boleto_email_receber). Sem login do Supabase (verify_jwt
 //    desligado): a chave é a autenticação e só serve para isto. Não paga, não cria conta e não muda valor.
 //  · fila de pedidos de boleto (SQL 276): o script do financeiro (chave própria) pega e confirma os e-mails que ele envia.
+//  · respostas dos fornecedores ao pedido de cancelamento (SQL 283): o mesmo script procura de hora em hora só quem tem
+//    pedido em aberto; a IA classifica e o banco aplica (boleto_resposta_gravar).
 //  · acao "cpf" (administrador): guarda no cofre o CPF que abre faturas com senha.
 //  · acao "aceitar" (quem altera o contas a pagar): a pessoa confirmou quem recebe; tenta anexar de novo.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { encodeBase64 } from 'jsr:@std/encoding@1/base64';
 import { chavePublica, chaveServidor } from '../_shared/chaves.ts';
 import { boletosDoTexto, cpfValido, lerTexto, nfDaChave, senhasPossiveis } from './codigo.ts';
 import { type Achado, lerPdf } from './pdf.ts';
+import { confirmado as doFornecedor, lerResposta, limpar } from './respostas.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const resp = (c: unknown, s = 200) => new Response(JSON.stringify(c), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
@@ -37,7 +41,8 @@ const BUSCA = 'has:attachment filename:pdf newer_than:30d -in:sent -in:drafts {b
 function instalar() {
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('enviar').timeBased().everyDays(1).atHour(6).create();
-  enviar();
+  ScriptApp.newTrigger('respostas').timeBased().everyHours(1).create();
+  enviar(); respostas();
 }
 
 function enviar() {
@@ -55,6 +60,15 @@ function enviar() {
   if (falhas.length) throw new Error(falhas.length + ' e-mail(s) com erro: ' + falhas[0]);
 }
 
+// De hora em hora: resposta dos fornecedores ao pedido de cancelar boleto já pago. O sistema diz quem procurar; sem pedido em aberto, não lê nada
+function respostas() {
+  const busca = mandar({ respostas: true }).busca; if (!busca) return;
+  const ids = (Gmail.Users.Messages.list('me', { q: busca, maxResults: 50 }).messages || []).map(x => x.id);
+  const novas = ids.length ? mandar({ respostas_ids: ids }).novas : [], falhas = [];
+  novas.reverse().forEach(id => { try { mandar({ resposta: lerMensagem(id, true) }); } catch (e) { falhas.push(e.message); } });
+  if (falhas.length) throw new Error(falhas.length + ' resposta(s) com erro: ' + falhas[0]);
+}
+
 // Texto do e-mail, sem formatação: alguns fornecedores escrevem o código do boleto ou o vencimento só nele
 function texto(p) {
   let t = '';
@@ -68,12 +82,12 @@ function texto(p) {
   return t.slice(0, 40000);
 }
 
-function lerMensagem(id) {
+function lerMensagem(id, semPdf) {
   const m = Gmail.Users.Messages.get('me', id, { format: 'full' });
   const cab = n => ((m.payload.headers || []).filter(h => h.name.toLowerCase() === n)[0] || { value: '' }).value;
   const pdfs = []; let total = 0;
   (function andar(p) {
-    if (/\\.pdf$/i.test(p.filename || '') && p.body && pdfs.length < 30) {
+    if (/\\.pdf$/i.test(p.filename || '') && p.body && !semPdf && pdfs.length < 30) {
       const tam = p.body.size || 0;
       if (tam < 5000000 && total + tam < 9000000) {
         total += tam;
@@ -100,7 +114,7 @@ const MANIFESTO = JSON.stringify({ timeZone: 'America/Sao_Paulo', exceptionLoggi
 const situar = (o: Record<string, unknown>) => db.from('leitor_boletos').update({ ...o, atualizado_em: agora() }).eq('id', 1);
 
 // Script da conta do financeiro: só envia. Não tem permissão de ler nem apagar e-mail
-const montarEnvio = (chave: string) => `// ERP NOX · envia pelo e-mail do financeiro os pedidos de boleto que o sistema prepara. Só envia: não lê a caixa de entrada.
+const montarEnvio = (chave: string) => `// ERP NOX · envia pelo e-mail do financeiro os pedidos que o sistema prepara (boleto em PDF, cancelamento e comprovante). Só envia: não lê a caixa de entrada.
 // Esta chave só serve para isto. Não compartilhe este script.
 const NOX_URL = '${Deno.env.get('SUPABASE_URL')}/functions/v1/boletos-email';
 const NOX_CHAVE = '${chave}';
@@ -113,7 +127,8 @@ function instalar() {
 
 function enviar() {
   mandar({ pegar: true }).pedidos.forEach(p => {
-    try { MailApp.sendEmail({ to: p.para, subject: p.assunto, body: p.texto, name: 'NOX Performance Engineering · Financeiro' }); }
+    try { MailApp.sendEmail({ to: p.para, subject: p.assunto, body: p.texto, name: 'NOX Performance Engineering · Financeiro',
+      attachments: (p.anexos || []).map(a => Utilities.newBlob(Utilities.base64Decode(a.dados), a.mime, a.nome)) }); }
     catch (e) { return mandar({ confirmar: p.id, ok: false, erro: String(e.message).slice(0, 200) }); }
     mandar({ confirmar: p.id, ok: true });
   });
@@ -205,6 +220,16 @@ async function lerMensagem(e: any) {
   if (error && error.code !== '23505') throw new Error(error.message);
 }
 
+// Resposta de fornecedor: a IA diz o que ele respondeu sobre cada boleto; quem decide o que muda é o banco
+async function resposta(e: any) {
+  const de = String(e.de ?? '').replace(/["'<>\s]/g, '').toLowerCase(), { data: abertos, error } = await db.rpc('boleto_resposta_contexto', { p_remetente: de });
+  if (error) throw new Error(error.message);
+  const texto = String(e.texto ?? '').slice(0, 40000), r = abertos?.length ? await lerResposta(limpar(texto), curto(e.assunto, 300), abertos) : { decisoes: [], resumo: 'Sem boleto em aberto deste remetente', trecho: '' };
+  const { data, error: e2 } = await db.rpc('boleto_resposta_gravar', { p_mensagem: e.id, p_recebido: new Date(e.recebido).toISOString(), p_remetente: de, p_confirmado: doFornecedor(String(e.assinatura ?? ''), texto, de), p_decisoes: r.decisoes, p_resumo: r.resumo, p_trecho: r.trecho });
+  if (e2) throw new Error(e2.message);
+  return data;
+}
+
 // Fim do dia: tenta de novo os que ficaram sem conta, completa PDF que faltou, avisa e grava a situação
 async function fechar(falhas: number) {
   const { data: ab } = await db.from('boletos_email').select('id').in('resultado', ['conferir', 'sem_conta']).is('resolvido_em', null).gte('vencimento', new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10));
@@ -225,7 +250,14 @@ async function envio(chave: string, req: Request) {
   const body = await req.json().catch(() => ({})), anotar = (s: string) => situar({ envio_situacao: 'ativo', envio_ultima_conexao: agora(), envio_status: s });
   if (body.pegar) {
     const { data, error } = await db.rpc('boletos_pedidos_pegar'); if (error) { console.error(error.message); return resp({ erro: 'Não leu a fila' }, 500); }
-    await anotar('OK · fila conferida'); return resp({ ok: true, pedidos: data });
+    const pedidos = [];
+    for (const { anexos, ...p } of data || []) {   // comprovante que não abrir não segura o e-mail: os dados do Pix vão no texto
+      const arq = [];
+      for (const a of anexos || []) { const d = await db.storage.from('financeiro').download(a.caminho); if (d.error) { console.error('comprovante', d.error.message); continue; }
+        arq.push({ nome: a.nome, mime: a.mime || 'application/octet-stream', dados: encodeBase64(await d.data.arrayBuffer()) }); }
+      pedidos.push({ ...p, texto: arq.length ? p.texto : p.texto.replace(', com o comprovante em anexo', ''), anexos: arq });
+    }
+    await anotar('OK · fila conferida'); return resp({ ok: true, pedidos });
   }
   if (Number.isInteger(body.confirmar)) {
     const { error } = await db.rpc('boleto_pedido_confirmar', { p_id: body.confirmar, p_ok: body.ok === true, p_erro: body.ok === true ? null : curto(body.erro, 200) });
@@ -254,6 +286,15 @@ async function receber(chave: string, req: Request) {
       const e = body.mensagem; if (!ID.test(String(e.id ?? '')) || !Number.isFinite(e.recebido)) return resp({ erro: 'Envio inválido' }, 400);
       await lerMensagem(e); return resp({ ok: true });
     }
+    if (body?.respostas) { const { data, error } = await db.rpc('boletos_respostas_busca'); if (error) throw new Error(error.message); return resp({ ok: true, busca: data || null }); }
+    if (Array.isArray(body?.respostas_ids)) {
+      const ids = body.respostas_ids.filter((x: unknown) => typeof x === 'string' && ID.test(x)).slice(0, 50), { data, error } = await db.from('boletos_respostas').select('mensagem_id').in('mensagem_id', ids);
+      if (error) throw new Error(error.message); return resp({ ok: true, novas: ids.filter((x: string) => !data.some(y => y.mensagem_id === x)) });
+    }
+    if (body?.resposta) {
+      const e = body.resposta; if (!ID.test(String(e.id ?? '')) || !Number.isFinite(e.recebido)) return resp({ erro: 'Envio inválido' }, 400);
+      return resp({ ok: true, ...(await resposta(e)) });
+    }
     if (body?.fim) { await fechar(Math.max(0, Math.min(500, Number(body.falhas) || 0))); return resp({ ok: true }); }
     return resp({ erro: 'Envio inválido' }, 400);
   } catch (x) {
@@ -269,6 +310,13 @@ Deno.serve(async req => {
   try {
     if (Number(req.headers.get('content-length') || 0) > LIMITE) return resp({ erro: 'Envio grande demais' }, 413);
     const chave = req.headers.get('x-leitor-chave'); if (chave) return await receber(chave.trim(), req);
+    const interna = req.headers.get('x-nox-chave');
+    if (interna) {   // chamada do próprio banco: confere como a IA lê uma resposta de exemplo, sem gravar nada
+      const { data: cfg } = await db.from('integracao_config').select('valor').eq('chave', 'chave_interna').maybeSingle(), b = await req.json().catch(() => ({}));
+      if (!cfg?.valor || !igual(interna, String(cfg.valor))) return resp({ erro: 'Chave inválida' }, 401);
+      if (b.acao !== 'testar_resposta' || !Array.isArray(b.casos)) return resp({ erro: 'Ação desconhecida' }, 400);
+      return resp({ ok: true, casos: await Promise.all(b.casos.slice(0, 15).map(async (c: any) => { try { return { n: c.n, ...(await lerResposta(limpar(String(c.texto ?? '')), String(c.assunto ?? ''), b.abertos)) }; } catch (e) { return { n: c.n, erro: curto((e as Error).message) }; } })) });
+    }
     const usuario = createClient(Deno.env.get('SUPABASE_URL')!, chavePublica(), { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } } });
     const { data: quem } = await usuario.auth.getUser(); if (!quem?.user?.id) return resp({ erro: 'Entre no sistema' }, 401);
     const body = await req.json().catch(() => ({}));
