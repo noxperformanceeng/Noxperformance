@@ -310,6 +310,13 @@ Deno.serve(async req => {
   try {
     if (Number(req.headers.get('content-length') || 0) > LIMITE) return resp({ erro: 'Envio grande demais' }, 413);
     const chave = req.headers.get('x-leitor-chave'); if (chave) return await receber(chave.trim(), req);
+    const interna = req.headers.get('x-nox-chave');
+    if (interna) {   // chamada do próprio banco: confere como a IA lê uma resposta de exemplo, sem gravar nada
+      const { data: cfg } = await db.from('integracao_config').select('valor').eq('chave', 'chave_interna').maybeSingle(), b = await req.json().catch(() => ({}));
+      if (!cfg?.valor || !igual(interna, String(cfg.valor))) return resp({ erro: 'Chave inválida' }, 401);
+      if (b.acao !== 'testar_resposta' || !Array.isArray(b.casos)) return resp({ erro: 'Ação desconhecida' }, 400);
+      return resp({ ok: true, casos: await Promise.all(b.casos.slice(0, 15).map(async (c: any) => { try { return { n: c.n, ...(await lerResposta(limpar(String(c.texto ?? '')), String(c.assunto ?? ''), b.abertos)) }; } catch (e) { return { n: c.n, erro: curto((e as Error).message) }; } })) });
+    }
     const usuario = createClient(Deno.env.get('SUPABASE_URL')!, chavePublica(), { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } } });
     const { data: quem } = await usuario.auth.getUser(); if (!quem?.user?.id) return resp({ erro: 'Entre no sistema' }, 401);
     const body = await req.json().catch(() => ({}));
