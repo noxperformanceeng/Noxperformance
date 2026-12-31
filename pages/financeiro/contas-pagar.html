@@ -133,8 +133,11 @@ const ABERTOS = ['aberto', 'programado', 'parcial'];
 const hoje = () => new Date().toLocaleDateString('sv-SE');
 const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
 const reais = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-// Data prevista = programada para pagar, senão o vencimento
-const prevista = r => r.data_programada || r.data_vencimento;
+// Data prevista = programada para pagar, senão o vencimento. Venceu, continua vencida: programar não tira a conta das Vencidas (SQL 280)
+const valeProgramada = r => !!r.data_programada && (!ABERTOS.includes(r.situacao) || (r.data_vencimento >= hoje() && r.data_programada >= hoje()));
+const prevista = r => valeProgramada(r) ? r.data_programada : r.data_vencimento;
+// Vencida que alguém programou para um dia à frente: mostra as duas datas
+const programadaVencida = r => vencido(r) && r.data_programada >= hoje() ? r.data_programada : null;
 const dias = r => Math.round((Date.parse(prevista(r) + 'T12:00:00') - Date.parse(hoje() + 'T12:00:00')) / 864e5);
 // Prazo (aging) — faixas pela data prevista
 const FAIXAS = [
@@ -446,6 +449,9 @@ function programarTitulos(sel, pronto) {
     if (!abertos.length) return aviso('Selecione títulos em aberto', true);
     janela(abertos.length === 1 ? 'Programar o pagamento' : `Programar ${abertos.length} pagamentos`, `<div class="grade"><div><label>Pagar em</label><input type="date" id="jData" value="${abertos[0].data_programada || (abertos[0].data_vencimento > hoje() ? abertos[0].data_vencimento : hoje())}"></div></div>`, 'Programar', async m => {
       const data = m.querySelector('#jData').value; if (!data) { aviso('Informe a data', true); return false; }
+      const depois = abertos.filter(r => data > r.data_vencimento).length;
+      if (depois && !confirm(abertos.length === 1 ? `Esta conta vence em ${dataCurta(abertos[0].data_vencimento)}, antes da data escolhida. Depois do vencimento ela continua em Vencidas até ser paga. Programar assim mesmo?`
+        : `${depois} de ${abertos.length} contas vencem antes da data escolhida. Depois do vencimento elas continuam em Vencidas até o pagamento. Programar assim mesmo?`)) return false;
       const { error } = await db.from('titulos_pagar').update({ data_programada: data }).in('id', abertos.map(r => r.id));
       if (error) { aviso('Não salvou: ' + error.message, true); return false; }
       aviso('Programado'); pronto();
@@ -1126,9 +1132,9 @@ const cfg = {
     { id: 'data_competencia', label: 'Competência', tipo: 'data', somenteLeitura: true, oculto: r => !r.id, ajuda: 'Automática: igual à data de emissão.' },
     { id: 'saldo', label: 'Saldo (R$)', tipo: 'moeda', somenteLeitura: true, lista: true, oculto: r => !r.id },
     { id: 'situacao', label: 'Situação', tipo: 'select', opcoes: SIT, somenteLeitura: true, lista: true, padrao: 'aberto', oculto: r => !r.id,
-      listaHtml: r => { const c = { aberto: vencido(r) ? 'erro' : 'neutro', programado: 'alerta', parcial: 'alerta', pago: 'ok', cancelado: 'neutro' }[r.situacao] || 'neutro';
-        const t = r.situacao === 'pago' ? 'Pago ' + dataCurta(r.data_pagamento) : r.situacao === 'programado' ? 'Programado ' + dataCurta(r.data_programada)
-          : r.situacao === 'aberto' && vencido(r) ? 'Vencido' : SIT.find(x => x.v === r.situacao)?.n || r.situacao;
+      listaHtml: r => { const c = { aberto: vencido(r) ? 'erro' : 'neutro', programado: vencido(r) ? 'erro' : 'alerta', parcial: 'alerta', pago: 'ok', cancelado: 'neutro' }[r.situacao] || 'neutro';
+        const t = r.situacao === 'pago' ? 'Pago ' + dataCurta(r.data_pagamento) : r.situacao === 'programado' && !vencido(r) ? 'Programado ' + dataCurta(r.data_programada)
+          : ['aberto', 'programado'].includes(r.situacao) && vencido(r) ? 'Vencido' : SIT.find(x => x.v === r.situacao)?.n || r.situacao;
         return `<span class="tg ${c}">${esc(t)}</span>`; } },
     { id: 'data_programada', label: 'Programado para', tipo: 'data', secao: 'Como vai ser pago', ajuda: 'Dia em que o financeiro vai pagar (entra na previsão de caixa).' },
     { id: 'conta_bancaria_id', label: 'Conta prevista', tipo: 'select', filtro: true, opcoes: () => CONTAS.map(c => ({ v: c.id, n: c.descricao })) },
@@ -1415,7 +1421,7 @@ function situacaoLista(r) {
   if (r.situacao === 'cancelado') return ['neutro', 'Cancelada'];
   const d = dias(r), quando = d < 0 ? `Há ${-d} dia${d === -1 ? '' : 's'}` : d === 0 ? 'Vence hoje' : d === 1 ? 'Amanhã' : `Em ${d} dias`;
   if (r.projecao) return [d < 0 ? 'erro' : 'previsao', d < 0 ? `Previsão, ${quando.toLowerCase()}` : 'Previsão'];
-  if (d < 0) return ['erro', quando];
+  if (d < 0) return ['erro', quando + (programadaVencida(r) ? `, pagar em ${dataCurta(r.data_programada).slice(0, 5)}` : '')];
   if (r.situacao === 'programado') return ['prog', d === 0 ? 'Programada para hoje' : 'Programada'];
   if (r.situacao === 'parcial') return ['hoje', 'Paga em parte'];
   return [d === 0 ? 'hoje' : '', quando];
@@ -1451,7 +1457,7 @@ function linhaTitulo(r, api, filha) {
   const det = detalheDe(r), tags = etiquetas(r), emp = api.ctx.empresa ? '' : etiquetaEmpresa(r.empresa_id, api.ctx.empresas.find(e => e.id === r.empresa_id)?.nome) + ' ';
   return `<tr data-id="${r.id}" class="tit${filha ? ' filha' : ''}${r.situacao === 'cancelado' ? ' cancelada' : ''}">
     <td class="c-sel nao-imprimir">${api.podeEditar ? `<input type="checkbox" class="sel" data-id="${r.id}" aria-label="Marcar título ${r.id}" ${api.selecionados.has(r.id) ? 'checked' : ''}>` : ''}</td>
-    <td class="c-data" data-col="data_vencimento" title="${pago ? 'Pago em ' : r.data_programada ? 'Programado para ' : 'Vence em '}${dataCurta(data)}${data !== r.data_vencimento ? ' · vencimento ' + dataCurta(r.data_vencimento) : ''}">${dataLista(data)}</td>
+    <td class="c-data" data-col="data_vencimento" title="${pago ? 'Pago em ' : valeProgramada(r) ? 'Programado para ' : 'Vencimento '}${dataCurta(data)}${data !== r.data_vencimento ? ' · vencimento ' + dataCurta(r.data_vencimento) : ''}">${dataLista(data)}</td>
     <td class="c-quem" data-col="fornecedor_id"><span class="texto-curto nome" title="${esc(nomeDe(r))}">${esc(nomeDe(r))}</span>${emp || tags ? `<span class="tags">${emp}${tags}</span>` : ''}<small class="sub2 texto-curto" title="${esc(det)}">${esc(det)}</small></td>
     <td class="c-sit" data-col="situacao"><span class="st ${cor}">${sit}</span></td>
     <td class="c-valor" data-col="valor">${reais(pago ? r.valor : r.situacao === 'cancelado' ? r.valor : r.saldo)}${r.situacao === 'parcial' ? `<small class="sub2">de ${reais(r.valor)}</small>` : ''}</td>
@@ -1599,7 +1605,7 @@ function montarTituloAberto(m, r, ctx, podeGravar) {
   caixa.classList.add('tit-aberto');
   const emp = ctx.empresas.find(e => e.id === r.empresa_id)?.nome?.split('·')[0].trim() || '';
   const texto = r.ml_itens || ITENS_PC[r.pedido_compra_id] || (r.descricao && r.descricao !== nomeDe(r) ? r.descricao : '') || categoriasDe(r);
-  const pilula = r.situacao === 'pago' ? 'Paga em ' + dataCurta(r.data_pagamento) : r.situacao === 'cancelado' ? 'Cancelada' : `${sit} · ${r.data_programada ? 'programada para' : dias(r) < 0 ? 'venceu em' : 'vence em'} ${dataCurta(prevista(r))}`;
+  const pilula = r.situacao === 'pago' ? 'Paga em ' + dataCurta(r.data_pagamento) : r.situacao === 'cancelado' ? 'Cancelada' : `${sit} · ${valeProgramada(r) ? 'programada para' : dias(r) < 0 ? 'venceu em' : 'vence em'} ${dataCurta(prevista(r))}${programadaVencida(r) ? ' · pagar em ' + dataCurta(r.data_programada) : ''}`;
   const topo = document.createElement('div'); topo.className = 'tit-topo';
   topo.innerHTML = `<div class="tit-quem"><small>Título #${r.id} · ${esc(emp)}</small><h1>${esc(nomeDe(r))}</h1>${texto ? `<p>${esc(texto)}</p>` : ''}${etiquetas(r) ? `<div>${etiquetas(r)}</div>` : ''}</div>
     <div class="tit-valor"><b>${reais(aberto ? r.saldo : r.valor)}</b>${r.situacao === 'parcial' ? `<small>de ${reais(r.valor)} · já pago ${reais(r.valor_pago)}</small>` : ''}<span class="pilula ${cor}">${esc(pilula)}</span></div>`;
