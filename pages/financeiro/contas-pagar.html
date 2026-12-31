@@ -139,6 +139,9 @@ const valeProgramada = r => !!r.data_programada && (!ABERTOS.includes(r.situacao
 const prevista = r => valeProgramada(r) ? r.data_programada : r.data_vencimento;
 // Alguém escolheu pagar depois do vencimento: sai de Vencidas, mas leva a tarja com a data original (SQL 280)
 const reprogramada = r => ABERTOS.includes(r.situacao) && !r.projecao && r.data_programada > r.data_vencimento;
+// Material já conferido: a conta pode ser paga e baixada mesmo sem a nota, que continua sendo cobrada à parte (SQL 282)
+const faltaSoNota = r => !!r.projecao && r.origem === 'pedido_compra' && (!!r.origem_ref?.recebimento_id || NFP.some(n => n.pedido_id === r.pedido_compra_id));
+const daParaPagar = r => ABERTOS.includes(r.situacao) && (!r.projecao || faltaSoNota(r));
 const dias = r => Math.round((Date.parse(prevista(r) + 'T12:00:00') - Date.parse(hoje() + 'T12:00:00')) / 864e5);
 // Prazo (aging) — faixas pela data prevista
 const FAIXAS = [
@@ -441,7 +444,7 @@ function htmlRastreio(r) {
     : `<span class="ok">${esc(ORIGENS.find(o => o.v === r.origem)?.n || 'Manual')}</span><i>›</i>`}
     ${etapa(true, 'Título')}<i>›</i>${etapa(pgs.length, pgs.length ? `Pago ${dataCurta(pgs.at(-1).data_pagamento)}` : 'Pagamento')}<i>›</i>${etapa(pgs.length && pgs.every(p => p.conciliado), 'Conciliado')}</div>
     ${r.id ? `<p style="margin:6px 0 0"><button type="button" class="btn fino" onclick="abrirRastreio('pagar', ${r.id})">Ver rastreio completo · quem lançou, aprovações, pedido, pagamento, conciliação</button></p>` : ''}
-    ${r.origem === 'pedido_compra' && r.projecao ? '<p class="sub" style="margin:6px 0 0;font-size:12px"><span class="tg pc">Projeção</span> Pedido aprovado aguardando a NF. Este título é ajustado pelo pedido (recebimento da NF, reabrir ou cancelar) O pagamento fica bloqueado até a NF ser registrada.</p>' : ''}`;
+    ${r.origem === 'pedido_compra' && r.projecao && !faltaSoNota(r) ? '<p class="sub" style="margin:6px 0 0;font-size:12px"><span class="tg pc">Projeção</span> Pedido aprovado, esperando o material. A conta é liberada para pagar quando o almoxarifado conferir o material, mesmo sem a nota.</p>' : ''}`;
 }
 
 /* ---------- Programar e pagar (lista, linha juntada e título aberto usam as mesmas janelas) ---------- */
@@ -460,7 +463,7 @@ function programarTitulos(sel, pronto) {
 }
 // emParte: o que fazer em "Informar os valores" (no título já aberto, abre a parte Pagamentos)
 function pagarTitulos(sel, pronto, emParte) {
-    const abertos = sel.filter(r => ABERTOS.includes(r.situacao) && !r.projecao);
+    const abertos = sel.filter(daParaPagar);
     if (!abertos.length) return aviso('Selecione títulos em aberto (previsão não se paga: espere a conta chegar)', true);
     const semCat = abertos.filter(r => !r.categoria_financeira_id && !(extraAtual.rateio[r.id] || []).length);
     if (semCat.length) return aviso(`${semCat.length} título(s) sem categoria financeira (${semCat.slice(0, 3).map(r => r.documento || '#' + r.id).join(', ')}…): informe a categoria antes de pagar`, true);
@@ -1362,7 +1365,7 @@ const cfg = {
   },
   acoesLote: [
     { nome: 'Programar pagamento', serve: sel => sel.some(r => ABERTOS.includes(r.situacao)), executar: (sel, pronto) => programarTitulos(sel, pronto) },
-    { nome: 'Registrar pagamento à mão', serve: sel => sel.some(r => ABERTOS.includes(r.situacao) && !r.projecao), executar: (sel, pronto) => pagarTitulos(sel, pronto) },
+    { nome: 'Registrar pagamento à mão', serve: sel => sel.some(daParaPagar), executar: (sel, pronto) => pagarTitulos(sel, pronto) },
     { nome: 'Vincular fornecedor', serve: sel => sel.some(r => !r.fornecedor_id && r.origem !== 'rh' && r.situacao !== 'cancelado'), executar: (sel, pronto) => {
         const ok = sel.filter(r => !r.fornecedor_id && r.origem !== 'rh' && (!Number(r.valor_pago) || ACOES.has('pagar.editar_pago')));
         if (!ok.length) return aviso('Selecione títulos sem fornecedor cadastrado (os já pagos precisam de permissão do gestor)', true);
@@ -1422,7 +1425,7 @@ function situacaoLista(r) {
   if (r.situacao === 'pago') return ['ok', 'Paga'];
   if (r.situacao === 'cancelado') return ['neutro', 'Cancelada'];
   const d = dias(r), quando = d < 0 ? `Há ${-d} dia${d === -1 ? '' : 's'}` : d === 0 ? 'Vence hoje' : d === 1 ? 'Amanhã' : `Em ${d} dias`;
-  if (r.projecao) return [d < 0 ? 'erro' : 'previsao', d < 0 ? `Previsão, ${quando.toLowerCase()}` : 'Previsão'];
+  if (r.projecao && !faltaSoNota(r)) return [d < 0 ? 'erro' : 'previsao', d < 0 ? `Previsão, ${quando.toLowerCase()}` : 'Previsão'];
   if (d < 0) return ['erro', quando];
   if (r.situacao === 'programado') return ['prog', d === 0 ? 'Programada para hoje' : 'Programada'];
   if (r.situacao === 'parcial') return ['hoje', 'Paga em parte'];
@@ -1430,7 +1433,7 @@ function situacaoLista(r) {
 }
 // A próxima coisa a fazer com o título. Previsão só abre: a conta de verdade ainda não chegou.
 function acaoDe(r) {
-  if (ABERTOS.includes(r.situacao) && !r.projecao && ctxPode('editar')) {
+  if (daParaPagar(r) && ctxPode('editar')) {
     if (!temCategoria(r)) return ['categoria', 'Escolher categoria'];
     if (r.ml_pagamento === 'pago') return ['pagar', 'Dar baixa', true];
     if (!r.ml_pagamento && r.situacao !== 'programado') return ['programar', 'Programar', dias(r) <= 0];   // a baixa entra sozinha pelo extrato
@@ -1445,7 +1448,9 @@ const etiquetas = r => (ehCartao(r) && r.situacao !== 'cancelado' ? `<span class
   + (reprogramada(r) ? `<span class="tg reprog" title="O pagamento foi reprogramado para ${dataCurta(r.data_programada)}">Reprogramada · ${r.data_vencimento < hoje() ? 'venceu' : 'vence'} em ${dataCurta(r.data_vencimento).slice(0, 5)}</span> ` : '')
   + (r.origem_ref?.antecipado && ABERTOS.includes(r.situacao) ? '<span class="tg alerta" title="Pedido de compra com pagamento antecipado: pagar antes da mercadoria chegar">pagar antes da entrega</span> ' : '')
   + tagPixML(r)
-  + (r.origem === 'pedido_compra' && r.projecao ? '<span class="tg pc" title="Pedido de compra aprovado: previsão até chegar a NF">aguardando NF</span> ' : '')
+  + (faltaSoNota(r) ? '<span class="tg alerta" title="Material conferido: pode pagar. A nota ainda não chegou">falta a nota</span> '
+    : r.origem_ref?.pago_antes_nf && !r.origem_ref.lancado_rec ? '<span class="tg alerta" title="Paga antes de a nota chegar. Quando ela entrar, liga nesta conta e não nasce outra">paga, falta a nota</span> '
+    : r.origem === 'pedido_compra' && r.projecao ? '<span class="tg pc" title="Pedido de compra aprovado: previsão até o material chegar">aguardando material</span> ' : '')
   + (r.vencimento_estimado && ABERTOS.includes(r.situacao) ? '<span class="tg alerta" title="Data calculada pelo prazo do pedido, sem boleto nem nota eletrônica">data estimada</span> ' : '')
   + (semForn(r) && ABERTOS.includes(r.situacao) ? '<span class="tg alerta" title="Nome que veio do Tiny, sem cadastro de fornecedor">sem cadastro</span> ' : '')
   + ((extraAtual.anexos?.[r.id] || []).some(divergente) ? '<span class="tg erro">comprovante divergente</span> ' : '');
@@ -1615,7 +1620,7 @@ function montarTituloAberto(m, r, ctx, podeGravar) {
   h2.before(topo); h2.classList.add('so-leitor');
   if (reprogramada(r)) topo.insertAdjacentHTML('afterend', `<p class="tit-reprog" role="note"><b>Pagamento reprogramado.</b> Vencimento original: <b>${dataCurta(r.data_vencimento)}</b>. Programado para: <b>${dataCurta(r.data_programada)}</b>, ${plural(Math.round((Date.parse(r.data_programada) - Date.parse(r.data_vencimento)) / 864e5), 'dia', 'dias')} depois. Confira se o fornecedor vai cobrar juros.</p>`);
   // Ações: só as que servem para este título
-  const pagavel = aberto && !r.projecao && ctxPode('editar'), acoes = [];
+  const pagavel = daParaPagar(r) && ctxPode('editar'), acoes = [];
   if (pagavel && !temCategoria(r)) acoes.push(['pagar', 'Escolher categoria', 'forte']);
   if (aberto && ctxPode('editar')) acoes.push(['programar', r.data_programada ? 'Mudar a programação' : 'Programar']);
   if (ctxPode('criar') && r.situacao !== 'cancelado') acoes.push(['anexar', aberto ? 'Anexar boleto' : temComprovante(r) ? 'Anexos' : 'Anexar comprovante']);
@@ -1637,7 +1642,7 @@ function montarTituloAberto(m, r, ctx, podeGravar) {
   const passos = document.createElement('div'); passos.className = 'tit-passos'; passos.hidden = r.situacao === 'cancelado';
   passos.innerHTML = passo(true, r.projecao ? 'Previsão' : 'Lançado', `${dataCurta(r.origem === 'importacao' ? r.data_emissao : String(r.criado_em || '').slice(0, 10))}, ${(ORIGENS.find(o => o.v === r.origem)?.n || 'Manual').toLowerCase().replace('tiny', 'Tiny').replace(/^nf/, 'NF').replace(/^rh/, 'RH')}`, r.projecao ? 'Valor esperado: a conta de verdade ainda não chegou.' : 'A conta entrou no sistema.')
     + passo(r.situacao === 'pago', r.situacao === 'pago' ? 'Pago' : r.situacao === 'parcial' ? 'Pago em parte' : 'Falta pagar', pg ? `${dataCurta(pg.data_pagamento)}${conta(pg.conta_bancaria_id) ? ', ' + conta(pg.conta_bancaria_id).descricao : ''}` : `${r.data_programada ? 'Programado para' : dias(r) < 0 ? 'Venceu em' : 'Vence em'} ${dataCurta(prevista(r))}`,
-      r.situacao === 'pago' ? 'O pagamento está registrado.' : r.situacao === 'parcial' ? 'Ainda falta uma parte do valor.' : r.projecao ? 'Só pode ser paga depois que a conta chegar.' : 'Ainda não há pagamento. Pague no banco: a baixa entra sozinha pelo extrato.')
+      r.situacao === 'pago' ? 'O pagamento está registrado.' : r.situacao === 'parcial' ? 'Ainda falta uma parte do valor.' : r.projecao && !faltaSoNota(r) ? 'É liberada quando o material for conferido.' : 'Ainda não há pagamento. Pague no banco: a baixa entra sozinha pelo extrato.')
     + passo(conc, conc ? 'Confere com o banco' : 'Falta conferir com o banco', conc ? (pg.conciliado_em ? 'Conciliado em ' + dataCurta(pg.conciliado_em) : 'Conciliado') : pgs.length ? 'Pago, sem conciliar' : 'Depois do pagamento',
       conc ? 'A saída foi achada no extrato e ligada a esta conta.' : pgs.length ? 'O pagamento ainda não foi ligado à saída no extrato.' : 'O sistema procura a saída no extrato e liga a esta conta.');
   const rt = extraAtual.rateio?.[r.id] || [], [pc, pcs] = parcelaDe(r), dado = (n, v) => v ? `<tr><th scope="row">${n}</th><td>${esc(v)}</td></tr>` : '';
