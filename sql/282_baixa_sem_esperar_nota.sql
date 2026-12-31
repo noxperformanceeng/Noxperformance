@@ -1,26 +1,29 @@
 -- =====================================================================
--- 282 · Conta paga baixa sem esperar a nota fiscal
---  · Regra do Paulo (31/12/2026): a baixa não depende da nota. Material conferido + saída no banco = conta baixada.
---    Também libera "Registrar pagamento" à mão nesses casos.
---  · A nota continua sendo cobrada à parte (NF pendentes) e o estoque continua entrando só com a nota.
---  · Quando a nota chega, ela se liga à parcela já paga: não nasce outra conta igual. Se os valores não baterem, o sistema
---    não deixa lançar e explica o que ajustar (evita pagar em dobro).
---  · Pedido com material ainda não conferido continua como previsão.
+-- 282 · Conta paga baixa na hora; material e nota são cobrados por fora
+--  · Regra do Paulo (31/12/2026): se o pagamento saiu, a conta baixa. Não espera a nota nem a conferência do material.
+--    Vale para conta de pedido de compra aprovado, na baixa pelo extrato e em "Registrar pagamento à mão".
+--  · Quando o material e a nota chegam, eles se ligam à parcela já paga: não nasce outra conta igual. Se os valores não
+--    baterem, o sistema não deixa lançar e explica o que ajustar (evita pagar em dobro).
+--  · Nada fica esquecido: todo pedido pago sem material, sem conferência ou sem nota entra em "Compras pagas com pendência"
+--    (Contas a pagar) e vira recado para o responsável, que só fecha quando a pendência acaba:
+--      material não chegou até a data de entrega → compras;  chegou e não foi conferido em 1 dia → almoxarifado;
+--      conferido e sem nota há 1 dia → financeiro (cobrança que já existia).  Com 3 dias de atraso, o Paulo é avisado.
 --  · Parcelas iguais do mesmo pedido: o pagamento mais antigo baixa a parcela que vence primeiro. Contas iguais de
 --    pedidos diferentes continuam pedindo que alguém escolha.
---  Para voltar atrás: reaplicar pagamento_projecao_pc e baixas_sugeridas dos SQL 271 e 278.
+--  · Extrato: mais duas buscas por noite (22h25 e 0h25), porque boa parte dos pagamentos é feita depois das 20h25.
+--  Para voltar atrás: reaplicar pagamento_projecao_pc e baixas_sugeridas dos SQL 271 e 278 e desligar 'nox-compras-pagas'.
 -- =====================================================================
 
-create or replace function public.titulo_falta_so_nota(p_titulo bigint) returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.titulos_pagar t where t.id = p_titulo and t.origem = 'pedido_compra' and t.projecao and (t.origem_ref ? 'recebimento_id'
-     or exists (select 1 from public.almox_chegadas c where c.pedido_id = t.pedido_compra_id and c.conferencia_em is not null and c.conferido_em is null))) $$;
-revoke execute on function public.titulo_falta_so_nota(bigint) from public, anon, authenticated;
+create or replace function public.titulo_previsao_compra(p_titulo bigint) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.titulos_pagar t join public.pedidos_compra p on p.id = t.pedido_compra_id
+                  where t.id = p_titulo and t.origem = 'pedido_compra' and t.projecao and p.situacao in ('aprovado', 'enviado', 'recebido_parcial', 'recebido')) $$;
+revoke execute on function public.titulo_previsao_compra(bigint) from public, anon, authenticated;
 
 create or replace function public.pagamento_projecao_pc() returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if exists (select 1 from public.titulos_pagar t where t.id = new.titulo_id and t.origem = 'pedido_compra' and t.projecao) then
-    if new.estornado or not public.titulo_falta_so_nota(new.titulo_id) then
-      raise exception 'Esta conta ainda é previsão: o material do pedido não foi conferido pelo almoxarifado. Assim que conferir, ela é liberada, mesmo sem a nota';
+    if new.estornado or not public.titulo_previsao_compra(new.titulo_id) then
+      raise exception 'Esta conta é a previsão de um pedido de compra que não está aprovado: aprove o pedido antes de registrar o pagamento';
     end if;
     update public.titulos_pagar set projecao = false, origem_ref = coalesce(origem_ref, '{}') || jsonb_build_object('pago_antes_nf', true) where id = new.titulo_id;
   end if;
@@ -63,10 +66,10 @@ begin
     execute d;
   end if;
 
-  -- baixa pelo extrato: aceita a conta que só espera a nota e casa parcelas iguais do mesmo pedido na ordem do vencimento
+  -- baixa pelo extrato: aceita a conta de pedido aprovado que ainda espera material ou nota e casa parcelas iguais do mesmo pedido na ordem do vencimento
   d := pg_get_functiondef('public.baixas_sugeridas(date)'::regprocedure);
-  if d not like '%titulo_falta_so_nota%' then
-    d := replace(d, 'and not coalesce(t.projecao, false)', 'and (not coalesce(t.projecao, false) or public.titulo_falta_so_nota(t.id))');
+  if d not like '%titulo_previsao_compra%' then
+    d := replace(d, 'and not coalesce(t.projecao, false)', 'and (not coalesce(t.projecao, false) or public.titulo_previsao_compra(t.id))');
     d := replace(d, E'  giro as (select l.id,', $x$  -- parcelas iguais do mesmo pedido: o pagamento mais antigo é da parcela que vence primeiro (SQL 282)
   cp as (select c.id, c.tid, t.pedido_compra_id pc, t.saldo, t.data_vencimento venc from c join public.titulos_pagar t on t.id = c.tid where c.conhecido),
   gl as (select cp.id, min(cp.pc) pc, min(cp.saldo) saldo from cp where not exists (select 1 from par where par.id = cp.id) group by cp.id having bool_and(cp.pc is not null) and count(distinct cp.pc) = 1),
@@ -77,14 +80,89 @@ begin
            select rl.id, rt.tid, true from rl join rt on rt.pc = rl.pc and rt.saldo = rl.saldo and rt.n = rl.n where exists (select 1 from cp where cp.id = rl.id and cp.tid = rt.tid)),
   giro as (select l.id,$x$);
     d := replace(d, 'left join par on par.id = l.id', 'left join par2 par on par.id = l.id');
-    if d not like '%par2 par on%' or d not like '%titulo_falta_so_nota%' or d not like '%rt.n = rl.n%' then raise exception 'baixas_sugeridas mudou: revisar'; end if;
-    execute d;
-  end if;
-
-  d := pg_get_functiondef('public.extrato_estranhos(date)'::regprocedure);
-  if d not like '%ainda não foi conferido%' then
-    d := replace(d, $x$'A conta ainda é previsão: falta lançar a nota ou a guia para dar baixa.'$x$, $x$case when bool_or(exists (select 1 from public.titulos_pagar q where q.id = t.tid and q.origem = 'pedido_compra')) then 'O material deste pedido ainda não foi conferido no almoxarifado. Quando conferir, a conta baixa sozinha.' else 'A conta ainda é previsão: falta lançar a guia ou a conta para dar baixa.' end$x$);
-    if d not like '%ainda não foi conferido%' then raise exception 'extrato_estranhos mudou: revisar'; end if;
+    if d not like '%par2 par on%' or d not like '%titulo_previsao_compra%' or d not like '%rt.n = rl.n%' then raise exception 'baixas_sugeridas mudou: revisar'; end if;
     execute d;
   end if;
 end $$;
+
+---------------------------------------------------------------- compras pagas com pendência: quem cobra
+alter table public.compras_config add column if not exists material_resp uuid references public.usuarios(id);
+alter table public.compras_config add column if not exists conferencia_resp uuid references public.usuarios(id);
+comment on column public.compras_config.material_resp is 'Quem cobra o material já pago que não chegou (SQL 282)';
+comment on column public.compras_config.conferencia_resp is 'Quem confere o material já pago que chegou (SQL 282)';
+update public.compras_config set
+  material_resp = coalesce(material_resp, (select id from public.usuarios where ativo and perfil_id = 'rh' order by criado_em limit 1)),
+  conferencia_resp = coalesce(conferencia_resp, (select id from public.usuarios where ativo and perfil_id = 'estoque' order by criado_em limit 1))
+ where id = 1;
+
+-- Uma linha por pedido pago que ainda espera algo. O que já foi pago e ligado a uma entrada (recebimento) não conta.
+create or replace function public.compras_pagas_pendentes()
+returns table (pedido_id bigint, numero text, empresa_id bigint, fornecedor text, pago numeric, pago_em date, etapa text, desde date, limite date, atrasada boolean, resp uuid)
+language sql stable security definer set search_path = public as $$
+  with hoje as (select (now() at time zone 'America/Sao_Paulo')::date d),
+  pg as (select t.pedido_compra_id pid, sum(t.valor_pago) pago, min(t.data_pagamento) em from public.titulos_pagar t
+          where t.origem = 'pedido_compra' and t.valor_pago > 0 and t.situacao <> 'cancelado' and not t.projecao and not coalesce(t.origem_ref, '{}') ? 'recebimento_id' group by 1),
+  b as (select p.id, p.numero, p.empresa_id, coalesce(nullif(f.nome_fantasia, ''), f.nome) forn, pg.pago, pg.em, c.conferencia_em, c.chegou_em, c.nf_prometida_ate, c.id ch,
+               (select max((m.envio->'status_history'->>'date_delivered')::timestamptz) from public.ml_compras m where m.pedido_compra_id = p.id and m.envio->>'status' = 'delivered') ml_em,
+               coalesce((select min(coalesce(i.data_entrega_prevista, p.data_entrega_prevista)) from public.pedidos_compra_itens i
+                          where i.pedido_id = p.id and i.quantidade > coalesce(i.quantidade_recebida, 0) + coalesce(i.quantidade_cancelada, 0)), p.data_entrega_prevista, pg.em + 3) entrega
+          from pg join public.pedidos_compra p on p.id = pg.pid left join public.fornecedores f on f.id = p.fornecedor_id
+          left join lateral (select * from public.almox_chegadas a where a.pedido_id = p.id and a.conferido_em is null order by (a.conferencia_em is null) desc, a.id limit 1) c on true
+         where p.situacao in ('aprovado', 'enviado', 'recebido_parcial') and coalesce(p.origem, '') <> 'tiny' and not public.pc_eh_transporte(p.id)),
+  e as (select b.*, case when b.ch is not null and b.conferencia_em is not null then 'nota' when b.ch is not null or b.ml_em is not null then 'conferencia' else 'material' end et from b),
+  l as (select e.*, case e.et when 'nota' then (e.conferencia_em at time zone 'America/Sao_Paulo')::date
+                              when 'conferencia' then coalesce((e.chegou_em at time zone 'America/Sao_Paulo')::date, (e.ml_em at time zone 'America/Sao_Paulo')::date) else e.em end ini from e)
+  select l.id, l.numero, l.empresa_id, l.forn, l.pago, l.em, l.et, l.ini,
+         case l.et when 'material' then l.entrega when 'conferencia' then l.ini + 1 else coalesce(l.nf_prometida_ate, l.ini + coalesce(k.nf_pendente_dias, 1)) end,
+         (select d from hoje) > case l.et when 'material' then l.entrega when 'conferencia' then l.ini + 1 else coalesce(l.nf_prometida_ate, l.ini + coalesce(k.nf_pendente_dias, 1)) end,
+         case l.et when 'material' then k.material_resp when 'conferencia' then k.conferencia_resp else k.nf_pendente_resp end
+    from l left join public.compras_config k on k.id = 1;
+$$;
+revoke execute on function public.compras_pagas_pendentes() from public, anon, authenticated;
+
+create or replace function public.cp_compras_pagas() returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(to_jsonb(x) - 'resp' || jsonb_build_object('responsavel', u.nome) order by x.atrasada desc, x.limite), '[]')
+    from public.compras_pagas_pendentes() x left join public.usuarios u on u.id = x.resp where (select public.pode('pagar'));
+$$;
+revoke execute on function public.cp_compras_pagas() from public, anon;
+grant execute on function public.cp_compras_pagas() to authenticated;
+
+-- Recados: um por pedido e etapa. Sem valores, porque o almoxarifado não vê preço. Fecha sozinho quando a etapa anda.
+create or replace function public.compras_pagas_avisar() returns integer language plpgsql security definer set search_path = public as $$
+declare v_de uuid; r record; v_n int := 0; v_hoje date := (now() at time zone 'America/Sao_Paulo')::date;
+begin
+  select id into v_de from public.usuarios where ativo and perfil_id = 'admin' order by criado_em limit 1;
+  if v_de is null then return 0; end if;
+  update public.recados x set feito_em = now(), resposta = coalesce(x.resposta, 'Resolvido no sistema.')
+   where x.feito_em is null and x.link like 'pages/compras/pedidos.html?abrir=%&pago=%'
+     and not exists (select 1 from public.compras_pagas_pendentes() c where c.atrasada and x.link = 'pages/compras/pedidos.html?abrir=' || c.pedido_id || '&pago=' || c.etapa);
+  for r in select c.* from public.compras_pagas_pendentes() c where c.atrasada and c.etapa <> 'nota' and c.resp is not null
+              and not exists (select 1 from public.recados x where x.feito_em is null and x.link = 'pages/compras/pedidos.html?abrir=' || c.pedido_id || '&pago=' || c.etapa) loop
+    insert into public.recados (de_id, para_id, texto, link, prazo) values (v_de, r.resp,
+      case r.etapa when 'material' then 'JÁ PAGO E NÃO CHEGOU · ' || r.numero || ' · ' || coalesce(r.fornecedor, '') || ' · entrega prevista para ' || to_char(r.limite, 'DD/MM')
+             || '. Cobre o fornecedor e coloque a nova data em "Entrega prevista" no pedido; se já chegou, peça ao almoxarifado para registrar a chegada. Este recado fecha sozinho.'
+           else 'JÁ PAGO E SEM CONFERÊNCIA · ' || r.numero || ' · ' || coalesce(r.fornecedor, '') || ' · chegou em ' || to_char(r.desde, 'DD/MM')
+             || '. Confira o material em Estoque › Recebimento. Este recado fecha sozinho quando a conferência for feita.' end,
+      'pages/compras/pedidos.html?abrir=' || r.pedido_id || '&pago=' || r.etapa, v_hoje);
+    v_n := v_n + 1;
+  end loop;
+  return v_n;
+end $$;
+revoke execute on function public.compras_pagas_avisar() from public, anon, authenticated;
+
+create or replace function public.compra_paga_recado_protege() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.link is null or new.link not like 'pages/compras/pedidos.html?abrir=%&pago=%' or old.feito_em is not null or new.feito_em is null then return new; end if;
+  if auth.uid() is null or (select public.eh_admin()) then return new; end if;
+  if exists (select 1 from public.compras_pagas_pendentes() c where c.atrasada and new.link = 'pages/compras/pedidos.html?abrir=' || c.pedido_id || '&pago=' || c.etapa) then
+    raise exception 'Este recado se fecha sozinho: atualize a entrega prevista no pedido, registre a chegada ou confira o material.';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.compra_paga_recado_protege() from public, anon, authenticated;
+create or replace trigger compra_paga_recado_protege before update on public.recados for each row execute function public.compra_paga_recado_protege();
+
+select cron.schedule('nox-compras-pagas', '10 11-21 * * 1-5', 'select public.compras_pagas_avisar()');
+select cron.schedule('nox-itau-extrato', '25 1,3,11-23/2 * * *', $c$select public.integracao_disparar('itau-extrato', '{"acao":"buscar"}'::jsonb)$c$);
+select cron.schedule('nox-inter-extrato', '35 1,3,11-23/2 * * *', $c$select public.integracao_disparar('inter-extrato', '{"acao":"buscar"}'::jsonb)$c$);
+select cron.schedule('nox-baixa-extrato', '45 1,3,11-23/2 * * *', 'select public.baixa_extrato_automatica()');
