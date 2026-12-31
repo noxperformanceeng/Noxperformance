@@ -854,6 +854,7 @@ function abrirComprasPagas() {
     <div class="acoes"><button class="btn" id="cpgX">Fechar</button></div>`;
   let m = document.getElementById('mCpg');
   if (m) m.querySelector('.modal').innerHTML = html; else { m = abrirModal(html); m.id = 'mCpg'; }
+  m.querySelector('.modal').style.maxWidth = '860px'; m.querySelector('.modal').style.width = '94vw';
   m.querySelector('#cpgX').onclick = () => m.remove();
 }
 /* ---------- Prazo combinado × boleto (SQL 260) ----------
