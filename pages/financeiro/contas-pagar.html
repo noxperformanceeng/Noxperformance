@@ -6,7 +6,7 @@
 <title>Contas a pagar · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612310146">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612310157">
 <style>
   .aviso-box { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 6px 0; }
   .modal-fundo:is(#mPrazo, #mNfp, #mFila) > .modal { max-width: 1040px; max-height: calc(100vh - 32px); overflow: auto; }   /* listas largas */
@@ -38,6 +38,7 @@
   .cp-abas button { border: 0; background: none; border-radius: 7px; height: 36px; padding: 0 14px; font: 600 13.5px var(--fonte); color: #4b5563; cursor: pointer; } .cp-abas button[aria-pressed=true] { background: var(--superficie); color: var(--texto); }
   .cp-data { position: relative; } .cp-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 290px; background: var(--superficie); border: 1px solid var(--linha); border-radius: 12px; box-shadow: 0 10px 30px rgba(16,24,40,.14); padding: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
   .cp-pop[hidden] { display: none; } .cp-pop > div, .cp-pop > label { width: 100%; } .cp-mes, .cp-dias { display: flex; gap: 6px; } .cp-dias label { flex: 1; min-width: 0; } .cp-mes .chip:nth-child(2) { flex: 1; }
+  .tit-material { margin: 12px 0 0; padding: 10px 12px; border-left: 4px solid #dc2626; border-radius: 6px; background: #fee2e2; color: #7f1d1d; font-size: 13.5px; } .tit-material p { margin: 0 0 8px; } .tit-material a { color: inherit; } .tit-material small { font-weight: 600; }
   .tg.reprog { background: #fde68a; color: #713f12; font-weight: 600; white-space: normal; } .tit-reprog { margin: 12px 0 0; padding: 10px 12px; border-left: 4px solid #d97706; border-radius: 6px; background: #fef3c7; color: #713f12; font-size: 14px; }
   .cp-aviso { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 13px; color: #8a3f07; padding: 2px 0; } #pgAvisos:not(:empty) { margin: 0 0 8px; }
   .cp-link { border: 0; background: none; padding: 4px 0; font: 600 13px var(--fonte); color: var(--destaque-texto); text-decoration: underline; cursor: pointer; } .cp-aviso .cp-link { color: #8a3f07; }
@@ -112,13 +113,13 @@
 <body data-modulo="pagar" data-titulo="Contas a pagar" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612310146"></script>
-<script src="../../assets/js/ui.js?v=202612310146"></script>
-<script src="../../assets/js/auth.js?v=202612310146"></script>
-<script src="../../assets/js/layout.js?v=202612310146"></script>
-<script src="../../assets/js/cadastro.js?v=202612310146"></script>
-<script src="../../assets/js/comprovante.js?v=202612310146"></script>
-<script src="../../assets/js/nf-vinculo.js?v=202612310146"></script>
+<script src="../../assets/js/supabase.js?v=202612310157"></script>
+<script src="../../assets/js/ui.js?v=202612310157"></script>
+<script src="../../assets/js/auth.js?v=202612310157"></script>
+<script src="../../assets/js/layout.js?v=202612310157"></script>
+<script src="../../assets/js/cadastro.js?v=202612310157"></script>
+<script src="../../assets/js/comprovante.js?v=202612310157"></script>
+<script src="../../assets/js/nf-vinculo.js?v=202612310157"></script>
 <script>
 /* =====================================================================
    Contas a pagar
@@ -144,9 +145,21 @@ const faltaSoNota = r => !!r.projecao && r.origem === 'pedido_compra' && (!!r.or
 const daParaPagar = r => ABERTOS.includes(r.situacao) && (!r.projecao || r.origem === 'pedido_compra');   // pagou, baixou: material e nota são cobrados por fora
 const contaReal = r => ABERTOS.includes(r.situacao) && (!r.projecao || faltaSoNota(r));
 // Pedidos já pagos que ainda esperam o material, a conferência ou a nota (SQL 282)
-let CPG = [];
+let CPG = [], CPX = [];   // CPX = também as que ainda não foram pagas
 const FALTA_PAGA = { material: 'falta o material', conferencia: 'falta conferir o material', nota: 'falta a nota' };
 const pendPaga = r => r.origem === 'pedido_compra' && Number(r.valor_pago) > 0 && !r.origem_ref?.recebimento_id ? CPG.find(x => x.pedido_id === r.pedido_compra_id) : null;
+// Conta em aberto e o material não chegou ou não foi conferido: avisa antes de pagar (pedido do Paulo, 31/12)
+const semMaterial = r => { if (!ABERTOS.includes(r.situacao) || r.origem !== 'pedido_compra' || r.origem_ref?.recebimento_id) return null;
+  const x = CPX.find(c => c.pedido_id === r.pedido_compra_id); return x && x.etapa !== 'nota' && (x.atrasada || !r.origem_ref?.antecipado) ? x : null; };   // antecipado: pagar antes é o combinado, só avisa se atrasar
+const textoMaterial = x => x.etapa === 'conferencia' ? 'material não conferido' : 'material não chegou';
+function avisoMaterial(r) {
+  const x = semMaterial(r); if (!x) return '';
+  const quem = esc(String(x.responsavel || '').split(' ')[0]), nome = quem.charAt(0) + quem.slice(1).toLowerCase();
+  return `<div class="tit-material" role="alert"><p><b>${x.etapa === 'conferencia' ? 'O material chegou, mas ainda não foi conferido.' : 'O material ainda não chegou.'}</b>
+    ${x.etapa === 'conferencia' ? `Chegou em ${dataCurta(x.desde)}.` : `Entrega prevista: ${dataCurta(x.limite)}${x.atrasada ? ', atrasada' : ''}.`} Pedido <a href="${RAIZ}pages/compras/pedidos.html?abrir=${x.pedido_id}">${esc(x.numero)}</a>.
+    Antes de pagar, confirme com o responsável ou peça ao fornecedor para adiar o pagamento.</p>
+    ${x.cobrado_em ? `<small>${nome} foi cobrado(a) em ${dataCurta(x.cobrado_em)} e ainda não resolveu.</small>` : nome && ctxPode('editar') ? `<button type="button" class="btn-acao" data-cobrar="${x.pedido_id}">Cobrar ${nome}</button>` : ''}</div>`;
+}
 const dias = r => Math.round((Date.parse(prevista(r) + 'T12:00:00') - Date.parse(hoje() + 'T12:00:00')) / 864e5);
 // Prazo (aging) — faixas pela data prevista
 const FAIXAS = [
@@ -453,10 +466,11 @@ function htmlRastreio(r) {
 }
 
 /* ---------- Programar e pagar (lista, linha juntada e título aberto usam as mesmas janelas) ---------- */
+const avisoLote = rs => { const l = rs.filter(semMaterial); return l.length ? `<p class="tit-material" role="alert" style="margin:10px 0 0">${l.map(r => `<b>${esc(nomeDe(r))}</b> (${esc(semMaterial(r).numero)}): ${textoMaterial(semMaterial(r))}`).join('<br>')}</p>` : ''; };
 function programarTitulos(sel, pronto) {
     const abertos = sel.filter(r => ABERTOS.includes(r.situacao));
     if (!abertos.length) return aviso('Selecione títulos em aberto', true);
-    janela(abertos.length === 1 ? 'Programar o pagamento' : `Programar ${abertos.length} pagamentos`, `<div class="grade"><div><label>Pagar em</label><input type="date" id="jData" value="${abertos[0].data_programada || (abertos[0].data_vencimento > hoje() ? abertos[0].data_vencimento : hoje())}"></div></div>`, 'Programar', async m => {
+    janela(abertos.length === 1 ? 'Programar o pagamento' : `Programar ${abertos.length} pagamentos`, `<div class="grade"><div><label>Pagar em</label><input type="date" id="jData" value="${abertos[0].data_programada || (abertos[0].data_vencimento > hoje() ? abertos[0].data_vencimento : hoje())}"></div></div>${avisoLote(abertos)}`, 'Programar', async m => {
       const data = m.querySelector('#jData').value; if (!data) { aviso('Informe a data', true); return false; }
       const depois = abertos.filter(r => data > r.data_vencimento).length;
       if (depois && !confirm(abertos.length === 1 ? `Esta conta vence em ${dataCurta(abertos[0].data_vencimento)}, antes da data escolhida. Ela vai aparecer como reprogramada, com o vencimento original. Pode ter juros. Programar assim mesmo?`
@@ -478,7 +492,7 @@ function pagarTitulos(sel, pronto, emParte) {
     const um = abertos.length === 1 ? abertos[0] : null, quem = [...new Set(abertos.map(nomeDe))], cts = [...new Set(abertos.map(r => r.conta_bancaria_id))], fms = [...new Set(abertos.map(r => r.forma_pagamento_id))];
   const cod = um && (um.codigo_barras ? ['código do boleto', um.codigo_barras] : um.pix ? ['Pix', um.pix] : null);
   const jan = janela(`Registrar pagamento · ${reais(total)}`, `<p class="sub" style="margin:0">${esc(quem.length === 1 ? quem[0] : quem.length + ' fornecedores')}${um ? '' : ` · ${abertos.length} títulos`}</p>
-        <p class="sub" style="margin:4px 0 0">Aqui você registra o que foi pago. O dinheiro sai pelo banco.</p>
+        <p class="sub" style="margin:4px 0 0">Aqui você registra o que foi pago. O dinheiro sai pelo banco.</p>${avisoLote(abertos)}
         ${cod ? `<p style="margin:8px 0 0"><button type="button" class="btn fino" id="jCopiar">Copiar o ${cod[0]}</button></p>` : ''}<div class="grade">
         <div><label>Data do pagamento</label><input type="date" id="jData" value="${hoje()}"></div>
         <div><label>Conta *</label><select id="jConta"><option value="">— escolha a conta —</option>${CONTAS.filter(c => c.empresa_id === emp[0] && c.situacao === 'ativo' && c.tipo !== 'historico').map(c => `<option value="${c.id}"${cts.length === 1 && cts[0] === c.id ? ' selected' : ''}>${esc(c.descricao)}</option>`).join('')}</select></div>
@@ -1201,8 +1215,8 @@ const cfg = {
       ctx.pode('pagar', 'criar') ? db.rpc('nfse_sugestoes') : { data: [] },
       db.from('pc_prazo_divergencias').select('*, pedido:pedidos_compra(numero, fornecedor:fornecedores(nome, nome_fantasia))').eq('situacao', 'aberta').order('id'),
       db.from('boletos_email').select('id, valor, vencimento, remetente, recebido_em, caminho, detalhe, liberavel, titulos, fornecedor:fornecedores(nome, nome_fantasia)').in('resultado', ['conferir', 'sem_conta']).is('resolvido_em', null).order('vencimento'),
-      db.rpc('cp_compras_pagas')]);
-    CPG = cpg.data || [];
+      db.rpc('cp_compras_pendentes')]);
+    CPX = cpg.data || []; CPG = CPX.filter(x => Number(x.pago) > 0);
     BOLETOS = bol.data || [];
     FILA = fl.data || []; PC_ABERTOS = pa.data || []; NFP = nfp.data || []; PRAZOS = prz.data || []; NFSE = Object.fromEntries((nse.data || []).map(x => [x.chegada_id, x]));
     const ac = await db.rpc('minhas_acoes'); ACOES = new Set(ac.data || []);
@@ -1482,6 +1496,7 @@ const etiquetas = r => (ehCartao(r) && r.situacao !== 'cancelado' ? `<span class
   + tagPixML(r)
   + (faltaSoNota(r) ? '<span class="tg alerta" title="Material conferido: pode pagar. A nota ainda não chegou">falta a nota</span> '
     : pendPaga(r) ? `<span class="tg ${pendPaga(r).atrasada ? 'erro' : 'alerta'}" title="A conta já foi baixada. Quando o material e a nota entrarem, eles se ligam a ela e não nasce outra">paga, ${FALTA_PAGA[pendPaga(r).etapa]}</span> `
+    : semMaterial(r) ? `<span class="tg ${semMaterial(r).atrasada || dias(r) <= 3 ? 'erro' : 'alerta'}" title="Confirme antes de pagar. Abra a conta para cobrar o responsável">${textoMaterial(semMaterial(r))}</span> `
     : r.origem === 'pedido_compra' && r.projecao ? '<span class="tg pc" title="Pedido de compra aprovado: previsão até o material chegar">aguardando material</span> ' : '')
   + (r.vencimento_estimado && ABERTOS.includes(r.situacao) ? '<span class="tg alerta" title="Data calculada pelo prazo do pedido, sem boleto nem nota eletrônica">data estimada</span> ' : '')
   + (semForn(r) && ABERTOS.includes(r.situacao) ? '<span class="tg alerta" title="Nome que veio do Tiny, sem cadastro de fornecedor">sem cadastro</span> ' : '')
@@ -1650,6 +1665,14 @@ function montarTituloAberto(m, r, ctx, podeGravar) {
   topo.innerHTML = `<div class="tit-quem"><small>Título #${r.id} · ${esc(emp)}</small><h1>${esc(nomeDe(r))}</h1>${texto ? `<p>${esc(texto)}</p>` : ''}${etiquetas(r) ? `<div>${etiquetas(r)}</div>` : ''}</div>
     <div class="tit-valor"><b>${reais(aberto ? r.saldo : r.valor)}</b>${r.situacao === 'parcial' ? `<small>de ${reais(r.valor)} · já pago ${reais(r.valor_pago)}</small>` : ''}<span class="pilula ${cor}">${esc(pilula)}</span></div>`;
   h2.before(topo); h2.classList.add('so-leitor');
+  topo.insertAdjacentHTML('afterend', avisoMaterial(r));
+  const bCob = topo.parentElement.querySelector('[data-cobrar]');
+  if (bCob) bCob.onclick = async () => {
+    bCob.disabled = true;
+    const { data, error } = await db.rpc('compra_cobrar', { p_pedido: Number(bCob.dataset.cobrar) });
+    if (error) { bCob.disabled = false; return aviso('Não enviou: ' + error.message, true); }
+    aviso('Recado enviado'); bCob.outerHTML = `<small>Recado enviado agora para ${esc(data)}.</small>`;
+  };
   if (reprogramada(r)) topo.insertAdjacentHTML('afterend', `<p class="tit-reprog" role="note"><b>Pagamento reprogramado.</b> Vencimento original: <b>${dataCurta(r.data_vencimento)}</b>. Programado para: <b>${dataCurta(r.data_programada)}</b>, ${plural(Math.round((Date.parse(r.data_programada) - Date.parse(r.data_vencimento)) / 864e5), 'dia', 'dias')} depois. Confira se o fornecedor vai cobrar juros.</p>`);
   // Ações: só as que servem para este título
   const pagavel = daParaPagar(r) && ctxPode('editar'), acoes = [];
