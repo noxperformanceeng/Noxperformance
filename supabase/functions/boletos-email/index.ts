@@ -9,6 +9,7 @@
 //  · acao "cpf" (administrador): guarda no cofre o CPF que abre faturas com senha.
 //  · acao "aceitar" (quem altera o contas a pagar): a pessoa confirmou quem recebe; tenta anexar de novo.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { encodeBase64 } from 'jsr:@std/encoding@1/base64';
 import { chavePublica, chaveServidor } from '../_shared/chaves.ts';
 import { boletosDoTexto, cpfValido, lerTexto, nfDaChave, senhasPossiveis } from './codigo.ts';
 import { type Achado, lerPdf } from './pdf.ts';
@@ -113,7 +114,7 @@ const MANIFESTO = JSON.stringify({ timeZone: 'America/Sao_Paulo', exceptionLoggi
 const situar = (o: Record<string, unknown>) => db.from('leitor_boletos').update({ ...o, atualizado_em: agora() }).eq('id', 1);
 
 // Script da conta do financeiro: só envia. Não tem permissão de ler nem apagar e-mail
-const montarEnvio = (chave: string) => `// ERP NOX · envia pelo e-mail do financeiro os pedidos de boleto que o sistema prepara. Só envia: não lê a caixa de entrada.
+const montarEnvio = (chave: string) => `// ERP NOX · envia pelo e-mail do financeiro os pedidos que o sistema prepara (boleto em PDF, cancelamento e comprovante). Só envia: não lê a caixa de entrada.
 // Esta chave só serve para isto. Não compartilhe este script.
 const NOX_URL = '${Deno.env.get('SUPABASE_URL')}/functions/v1/boletos-email';
 const NOX_CHAVE = '${chave}';
@@ -126,7 +127,8 @@ function instalar() {
 
 function enviar() {
   mandar({ pegar: true }).pedidos.forEach(p => {
-    try { MailApp.sendEmail({ to: p.para, subject: p.assunto, body: p.texto, name: 'NOX Performance Engineering · Financeiro' }); }
+    try { MailApp.sendEmail({ to: p.para, subject: p.assunto, body: p.texto, name: 'NOX Performance Engineering · Financeiro',
+      attachments: (p.anexos || []).map(a => Utilities.newBlob(Utilities.base64Decode(a.dados), a.mime, a.nome)) }); }
     catch (e) { return mandar({ confirmar: p.id, ok: false, erro: String(e.message).slice(0, 200) }); }
     mandar({ confirmar: p.id, ok: true });
   });
@@ -248,7 +250,14 @@ async function envio(chave: string, req: Request) {
   const body = await req.json().catch(() => ({})), anotar = (s: string) => situar({ envio_situacao: 'ativo', envio_ultima_conexao: agora(), envio_status: s });
   if (body.pegar) {
     const { data, error } = await db.rpc('boletos_pedidos_pegar'); if (error) { console.error(error.message); return resp({ erro: 'Não leu a fila' }, 500); }
-    await anotar('OK · fila conferida'); return resp({ ok: true, pedidos: data });
+    const pedidos = [];
+    for (const { anexos, ...p } of data || []) {   // comprovante que não abrir não segura o e-mail: os dados do Pix vão no texto
+      const arq = [];
+      for (const a of anexos || []) { const d = await db.storage.from('financeiro').download(a.caminho); if (d.error) { console.error('comprovante', d.error.message); continue; }
+        arq.push({ nome: a.nome, mime: a.mime || 'application/octet-stream', dados: encodeBase64(await d.data.arrayBuffer()) }); }
+      pedidos.push({ ...p, texto: arq.length ? p.texto : p.texto.replace(', com o comprovante em anexo', ''), anexos: arq });
+    }
+    await anotar('OK · fila conferida'); return resp({ ok: true, pedidos });
   }
   if (Number.isInteger(body.confirmar)) {
     const { error } = await db.rpc('boleto_pedido_confirmar', { p_id: body.confirmar, p_ok: body.ok === true, p_erro: body.ok === true ? null : curto(body.erro, 200) });

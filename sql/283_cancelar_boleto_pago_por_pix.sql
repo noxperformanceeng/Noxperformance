@@ -5,7 +5,8 @@
 --  · O sistema pede o cancelamento por e-mail (conta do financeiro, fila do SQL 276). Um e-mail por fornecedor, com todos
 --    os boletos dele, e cobra de novo a cada 2 dias úteis, até 5 vezes.
 --  · A resposta é lida de hora em hora pela IA (função boletos-email): cancelou → sai da lista; vai cancelar → espera 3 dias
---    úteis; pediu comprovante → responde sozinho com os dados do Pix; contestou → recado com o resumo, só nesse caso.
+--    úteis; pediu comprovante → responde sozinho com os dados do Pix e o comprovante
+--    do banco em anexo, quando ele estiver na conta e o sistema já tiver conferido o valor; contestou → recado com o resumo, só nesse caso.
 --  · Só fecha com resposta de e-mail confirmado como do fornecedor e com o trecho que prova guardado.
 --  · Se o boleto for pago mesmo assim, inclusive depois de cancelado, avisa: possível pagamento em dobro.
 --  · Pix pelo QR Code do próprio boleto fica de fora: esse já quita o boleto.
@@ -295,9 +296,26 @@ create or replace function public.boleto_resposta_contexto(p_remetente text) ret
     from public.boletos_cancelar b where b.situacao = 'aberto' and b.cobrancas > 0 and public.email_do_fornecedor(p_remetente, b.para) $$;
 revoke execute on function public.boleto_resposta_contexto(text) from public, anon, authenticated;
 
+-- Comprovantes que vão em anexo: só os que o sistema leu e conferiu com o pagamento
+alter table public.boletos_pedidos add column if not exists anexos jsonb not null default '[]';
+create or replace function public.boletos_comprovante_anexos(p_ids bigint[]) returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('caminho', x.caminho, 'mime', x.mime,
+           'nome', 'Comprovante ' || regexp_replace(public.reais_txt(x.valor), '^R\$\s*', '') || ' ' || to_char(x.pago_em, 'DD-MM-YYYY') || coalesce(substring(lower(x.nome) from '\.[a-z0-9]{2,5}$'), '')) order by x.id), '[]')
+    from (select distinct on (b.id) b.id, b.valor, b.pago_em, a.caminho, a.nome, a.mime from public.boletos_cancelar b
+            join public.titulos_anexos a on a.tipo = 'pagar' and a.titulo_id = b.titulo_id and a.categoria = 'comprovante' and a.conferencia->>'ok' = 'true'
+             and (a.pagamento_id is null or a.pagamento_id = b.pagamento_id) and a.tamanho < 5000000
+           where b.id = any (p_ids) order by b.id, a.id desc limit 10) x $$;
+revoke execute on function public.boletos_comprovante_anexos(bigint[]) from public, anon, authenticated;
+
+create or replace function public.boletos_pedidos_pegar() returns jsonb language sql security definer set search_path = public as $$
+  with p as (update public.boletos_pedidos set situacao = 'enviando', tentado_em = now()
+     where id in (select id from public.boletos_pedidos where situacao = 'pendente' order by id limit 10 for update skip locked) returning id, para, assunto, texto, anexos)
+  select coalesce(jsonb_agg(to_jsonb(p) order by id), '[]') from p $$;
+revoke execute on function public.boletos_pedidos_pegar() from public, anon, authenticated;
+
 -- Dados do pagamento, para o fornecedor que pede o comprovante ou diz que não achou
 create or replace function public.boletos_comprovante_texto(p_ids bigint[]) returns text language sql stable security definer set search_path = public as $$
-  select E'Prezados,\n\nSeguem os dados do pagamento para localização:\n\n'
+  select E'Prezados,\n\nSeguem os dados do pagamento para localização' || case when public.boletos_comprovante_anexos(p_ids) <> '[]' then ', com o comprovante em anexo' else '' end || E':\n\n'
     || string_agg('• ' || b.referencia || ' · ' || public.reais_txt(-e.valor) || ' · pago em ' || to_char(b.pago_em, 'DD/MM/YYYY')
         || coalesce(' às ' || to_char(e.data_hora at time zone 'America/Sao_Paulo', 'HH24:MI'), '')
         || coalesce(' · recebedor ' || nullif(public.extrato_recebedor_nome(e.descricao, e.linha_original), ''), '')
@@ -332,8 +350,8 @@ begin
       from jsonb_to_recordset(v_dec) d(id bigint, decisao text) where b.id = d.id and d.decisao = 'vai_cancelar';
     for g in select b.fornecedor_id, array_agg(b.id order by b.id) ids from public.boletos_cancelar b join jsonb_to_recordset(v_dec) d(id bigint, decisao text) on d.id = b.id
               where d.decisao = 'pede_comprovante' and b.comprovantes = 0 group by 1 loop
-      insert into public.boletos_pedidos (fornecedor_id, chave, para, assunto, texto)
-      values (g.fornecedor_id, 'cancelar comprovante ' || v_resp, lower(p_remetente), 'Dados do pagamento · NOX PEÇAS', public.boletos_comprovante_texto(g.ids)) on conflict (fornecedor_id, chave) do nothing;
+      insert into public.boletos_pedidos (fornecedor_id, chave, para, assunto, texto, anexos)
+      values (g.fornecedor_id, 'cancelar comprovante ' || v_resp, lower(p_remetente), 'Dados do pagamento · NOX PEÇAS', public.boletos_comprovante_texto(g.ids), public.boletos_comprovante_anexos(g.ids)) on conflict (fornecedor_id, chave) do nothing;
       update public.boletos_cancelar set comprovantes = 1, ultima_cobranca = now(), proxima = public.dias_uteis_depois(v_hoje, 2), atualizado_em = now() where id = any (g.ids);
       v_env := v_env + 1; v_dec := (select jsonb_agg(x) from jsonb_array_elements(v_dec) x where (x->>'id')::bigint <> all (g.ids));
     end loop;
