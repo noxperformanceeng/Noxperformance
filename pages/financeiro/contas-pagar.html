@@ -6,7 +6,7 @@
 <title>Contas a pagar · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612310236">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612310256">
 <style>
   .aviso-box { background: #fff4e5; color: #92400e; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 6px 0; }
   .modal-fundo:is(#mPrazo, #mNfp, #mFila) > .modal { max-width: 1040px; max-height: calc(100vh - 32px); overflow: auto; }   /* listas largas */
@@ -113,13 +113,13 @@
 <body data-modulo="pagar" data-titulo="Contas a pagar" data-empresa="sim">
 <main id="conteudo"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612310236"></script>
-<script src="../../assets/js/ui.js?v=202612310236"></script>
-<script src="../../assets/js/auth.js?v=202612310236"></script>
-<script src="../../assets/js/layout.js?v=202612310236"></script>
-<script src="../../assets/js/cadastro.js?v=202612310236"></script>
-<script src="../../assets/js/comprovante.js?v=202612310236"></script>
-<script src="../../assets/js/nf-vinculo.js?v=202612310236"></script>
+<script src="../../assets/js/supabase.js?v=202612310256"></script>
+<script src="../../assets/js/ui.js?v=202612310256"></script>
+<script src="../../assets/js/auth.js?v=202612310256"></script>
+<script src="../../assets/js/layout.js?v=202612310256"></script>
+<script src="../../assets/js/cadastro.js?v=202612310256"></script>
+<script src="../../assets/js/comprovante.js?v=202612310256"></script>
+<script src="../../assets/js/nf-vinculo.js?v=202612310256"></script>
 <script>
 /* =====================================================================
    Contas a pagar
@@ -605,7 +605,7 @@ function htmlAnexos(r) {
   const ls = extraAtual.anexos[r.id] || [];
   return `<div class="secao">Anexos${ls.length ? ' · ' + ls.length : ''}</div>
     ${ls.length ? `<table class="lista-mini"><tbody>${ls.map(a => `<tr><td><a href="#" data-anexo="${a.id}" style="color:var(--destaque)">${esc(a.nome)}</a></td>
-      <td><span class="tg neutro">${esc(CAT_ANEXO[a.categoria] || a.categoria)}</span>${a.pagamento_id ? ' <small class="sub">do pagamento de ' + dataCurta((extraAtual.pagamentos[r.id] || []).find(p => p.id === a.pagamento_id)?.data_pagamento) + '</small>' : ''}</td>
+      <td><span class="tg neutro">${a.conferencia?.demonstrativo ? 'Demonstrativo' : esc(CAT_ANEXO[a.categoria] || a.categoria)}</span>${a.pagamento_id ? ' <small class="sub">do pagamento de ' + dataCurta((extraAtual.pagamentos[r.id] || []).find(p => p.id === a.pagamento_id)?.data_pagamento) + '</small>' : ''}</td>
       <td class="sub">${dataHoraBR(a.criado_em)}${a.conferencia?.substituido_por ? ' <span class="tg neutro">substituído</span>' : divergente(a) ? ' <span class="tg erro">divergente</span>' : ''}</td>${podeExcluirAnexo(a) ? `<td><button type="button" class="btn discreto fino" data-anexo-rm="${a.id}">Excluir</button></td>` : '<td></td>'}</tr>
       ${divergente(a) ? `<tr><td colspan="4" style="background:#fdeceb;padding:6px 8px"><small><b>Não bateu:</b> ${(a.conferencia.itens || []).filter(i => !i.ok).map(i => esc(i.item + ': ' + i.detalhe)).join(' · ')}
         ${a.conferencia.justificativa ? '<br><b>Justificativa:</b> ' + esc(a.conferencia.justificativa) : ''}<br>Se o comprovante estiver errado (trocado, de outro pagamento, sem o valor), troque pelo certo. Se estiver certo, o master dá ciente.</small>

@@ -42,7 +42,8 @@ function instalar() {
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('enviar').timeBased().everyDays(1).atHour(6).create();
   ScriptApp.newTrigger('respostas').timeBased().everyHours(1).create();
-  enviar(); respostas();
+  ScriptApp.newTrigger('comprovantes').timeBased().everyHours(1).create();
+  enviar(); respostas(); comprovantes();
 }
 
 function enviar() {
@@ -67,6 +68,15 @@ function respostas() {
   const novas = ids.length ? mandar({ respostas_ids: ids }).novas : [], falhas = [];
   novas.reverse().forEach(id => { try { mandar({ resposta: lerMensagem(id, true) }); } catch (e) { falhas.push(e.message); } });
   if (falhas.length) throw new Error(falhas.length + ' resposta(s) com erro: ' + falhas[0]);
+}
+
+// De hora em hora: comprovantes de pagamento em PDF que a equipe manda do aplicativo do banco. O sistema diz de quem procurar
+function comprovantes() {
+  const url = NOX_URL.replace('boletos-email', 'comprovantes'), falhas = [];
+  const ids = (Gmail.Users.Messages.list('me', { q: mandar({ busca: true }, url).busca, maxResults: 100 }).messages || []).map(x => x.id);
+  const novas = ids.length ? mandar({ ids: ids }, url).novas : [];
+  novas.reverse().forEach(id => { try { mandar({ mensagem: lerMensagem(id) }, url); } catch (e) { falhas.push(e.message); } });
+  if (falhas.length) throw new Error(falhas.length + ' comprovante(s) com erro: ' + falhas[0]);
 }
 
 // Texto do e-mail, sem formatação: alguns fornecedores escrevem o código do boleto ou o vencimento só nele
@@ -100,8 +110,8 @@ function lerMensagem(id, semPdf) {
   return { id: id, recebido: Number(m.internalDate), de: (cab('from').match(/[^<\\s]+@[^>\\s]+/) || [''])[0].toLowerCase(), assunto: cab('subject').slice(0, 300), assinatura: cab('authentication-results').slice(0, 2000), texto: texto(m.payload), pdfs: pdfs };
 }
 
-function mandar(o) {
-  const r = UrlFetchApp.fetch(NOX_URL, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-leitor-chave': NOX_CHAVE }, payload: JSON.stringify(o) });
+function mandar(o, url) {
+  const r = UrlFetchApp.fetch(url || NOX_URL, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-leitor-chave': NOX_CHAVE }, payload: JSON.stringify(o) });
   if (r.getResponseCode() !== 200) throw new Error('Sistema recusou (' + r.getResponseCode() + '): ' + r.getContentText().slice(0, 300));
   return JSON.parse(r.getContentText());
 }
@@ -255,7 +265,7 @@ async function envio(chave: string, req: Request) {
       const arq = [];
       for (const a of anexos || []) { const d = await db.storage.from('financeiro').download(a.caminho); if (d.error) { console.error('comprovante', d.error.message); continue; }
         arq.push({ nome: a.nome, mime: a.mime || 'application/octet-stream', dados: encodeBase64(await d.data.arrayBuffer()) }); }
-      pedidos.push({ ...p, texto: arq.length ? p.texto : p.texto.replace(', com o comprovante em anexo', ''), anexos: arq });
+      pedidos.push({ ...p, texto: arq.length ? p.texto : p.texto.replace(/, com o (comprovante|demonstrativo do pagamento) em anexo/, ''), anexos: arq });
     }
     await anotar('OK · fila conferida'); return resp({ ok: true, pedidos });
   }
