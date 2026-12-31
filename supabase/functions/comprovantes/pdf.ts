@@ -2,6 +2,8 @@
 import { PDFDocument, StandardFonts, rgb } from 'npm:pdf-lib@1.17.1';
 import { mascarar } from './leitura.ts';
 
+// Razão social como está na conta do banco (o nome no sistema traz o regime de imposto, que não interessa ao fornecedor)
+const RAZAO: Record<string, string> = { '31921290000130': 'NOX PEÇAS E ACESSÓRIOS LTDA', '37360527000137': 'NOX PEÇAS INDÚSTRIA E COMÉRCIOS LTDA' };
 const reais = (v: number) => 'R$ ' + Number(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const dia = (d: string) => d.split('-').reverse().join('/');
 const fuso = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', ...o });
@@ -29,7 +31,7 @@ export async function demonstrativo(x: any): Promise<Uint8Array> {
   if (quando) campo('Realizado em', `${fuso({ day: '2-digit', month: '2-digit', year: 'numeric' }).format(quando)} às ${fuso({ hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(quando)} (horário de Brasília)`);
   if (/^E[0-9A-Za-z]{31}$/.test(o.identifier || '')) campo('Código da transação Pix', o.identifier);
   secao('Quem pagou');
-  campo('Empresa', x.pagador); campo('CNPJ', mascarar(x.pagador_doc)); campo('Conta', `Banco Itaú, agência ${x.agencia}, conta ${x.conta}`);
+  campo('Empresa', RAZAO[String(x.pagador_doc).replace(/\D/g, '')] || 'NOX Performance Engineering'); campo('CNPJ', mascarar(x.pagador_doc)); campo('Conta', `Banco Itaú, agência ${x.agencia}, conta ${x.conta}`);
   secao('Quem recebeu');
   campo('Nome', rec.name); campo('CPF ou CNPJ', mascarar(rec.document)); if (rec.institution) campo('Instituição', rec.institution);
   secao('Referente a');
