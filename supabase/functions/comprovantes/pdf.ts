@@ -20,7 +20,7 @@ export async function demonstrativo(x: any): Promise<Uint8Array> {
 
   texto('NOX Performance Engineering', n, 11, cinza); y -= 8;
   texto('Demonstrativo de pagamento', n, 20, escuro, 26);
-  texto('Documento emitido pela NOX com os dados do extrato do Banco Itaú. Não é o comprovante emitido pelo banco.', f, 10, cinza); y -= 10;
+  texto('Documento emitido pela NOX com os dados do extrato do Banco Itaú. Não é o comprovante emitido pelo banco.', f, 10, cinza); y -= 26;
   texto(reais(x.valor_banco), n, 26, escuro, 30);
   const o = x.origem || {}, rec = x.recebedor || {}, quando = x.data_hora ? new Date(x.data_hora) : null, pix = /pix/i.test(o.type || '') || /\bPIX\b/i.test(x.descricao || ''), boleto = /BOLETO/i.test(x.descricao || '');
   secao('Pagamento');
