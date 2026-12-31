@@ -1,6 +1,6 @@
 -- =====================================================================
 -- 285 · Comprovante de pagamento anexado sozinho
---  · Conta baixada pelo extrato do Itaú ganha um demonstrativo em PDF (valor, data, hora, quem recebeu, código do Pix), feito pela
+--  · Conta baixada pelo extrato do Itaú, do Inter ou do BTG ganha um demonstrativo em PDF (valor, data, hora, quem recebeu, código do Pix), feito pela
 --    função "comprovantes" e identificado como documento da NOX, não do banco. Vale de 23/10/2026 em diante.
 --  · Comprovante oficial do Itaú que chega por e-mail (PDF compartilhado do aplicativo): o sistema lê o código da transação ou, no
 --    boleto, valor, data e CNPJ, e anexa na conta certa. Se o pagamento ainda não apareceu no extrato, espera até 10 dias.
@@ -46,12 +46,16 @@ create or replace function public.demonstrativos_fila(p_limite int default 25) r
            coalesce(nullif(f.nome_fantasia, ''), f.nome) fornecedor, coalesce(nullif(btrim(t.documento), ''), 'Conta #' || t.id) referencia, t.parcela, t.parcelas,
            -l.valor valor_banco, p.valor + coalesce(p.juros, 0) + coalesce(p.multa, 0) - coalesce(p.desconto, 0) valor_conta,
            (select count(*) from public.pagamentos q where q.identificador = l.id_operacao and q.conta_bancaria_id = l.conta_bancaria_id and not q.estornado) contas_juntas,
-           l.data, l.data_hora, l.descricao, l.linha_original->'counterpart' recebedor, l.linha_original->'origin' origem, l.id_operacao, l.id linha_id
+           l.data, l.data_hora, l.descricao,
+           case when l.hash like 'itau:%' then l.linha_original->'counterpart' else jsonb_build_object('name', public.extrato_recebedor_nome(l.descricao, l.linha_original),
+             'document', public.extrato_recebedor_doc(l.descricao, l.linha_original)) end recebedor,
+           case when l.hash like 'itau:%' then l.linha_original->'origin' else jsonb_build_object('identifier', l.linha_original->'detalhes'->>'endToEndId') end origem, l.id_operacao, l.id linha_id
       from public.extrato_lancamentos l
       join public.pagamentos p on not p.estornado and p.conciliado and (p.id = l.pagamento_id or (p.identificador = l.id_operacao and p.conta_bancaria_id = l.conta_bancaria_id))
       join public.titulos_pagar t on t.id = p.titulo_id join public.empresas em on em.id = t.empresa_id join public.contas_bancarias c on c.id = l.conta_bancaria_id
       left join public.fornecedores f on f.id = t.fornecedor_id
-     where l.hash like 'itau:%' and l.valor < 0 and l.data >= '2026-10-23' and l.linha_original->>'type' = 'lancamento' and coalesce(l.linha_original->'counterpart'->>'name', '') <> ''
+     where l.valor < 0 and l.data >= '2026-10-23' and c.tipo = 'corrente'
+       and ((l.hash like 'itau:%' and l.linha_original->>'type' = 'lancamento' and coalesce(l.linha_original->'counterpart'->>'name', '') <> '') or c.banco ~* '(inter|btg)')
        and not exists (select 1 from public.titulos_anexos a where a.tipo = 'pagar' and a.titulo_id = t.id and a.categoria = 'comprovante' and (a.pagamento_id = p.id or a.pagamento_id is null))
      order by l.data desc, p.id desc limit least(p_limite, 50)) x $$;
 revoke execute on function public.demonstrativos_fila(int) from public, anon, authenticated;

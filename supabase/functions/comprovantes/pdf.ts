@@ -22,18 +22,19 @@ export async function demonstrativo(x: any): Promise<Uint8Array> {
 
   texto('NOX Performance Engineering', n, 11, cinza); y -= 8;
   texto('Demonstrativo de pagamento', n, 20, escuro, 26);
-  texto('Documento emitido pela NOX com os dados do extrato do Banco Itaú. Não é o comprovante emitido pelo banco.', f, 10, cinza); y -= 26;
+  const banco = /ita[uú]/i.test(x.banco) ? 'Banco Itaú' : /inter/i.test(x.banco) ? 'Banco Inter' : limpo(x.banco);
+  texto(`Documento emitido pela NOX com os dados do extrato do ${banco}. Não é o comprovante emitido pelo banco.`, f, 10, cinza); y -= 26;
   texto(reais(x.valor_banco), n, 26, escuro, 30);
   const o = x.origem || {}, rec = x.recebedor || {}, quando = x.data_hora ? new Date(x.data_hora) : null, pix = /pix/i.test(o.type || '') || /\bPIX\b/i.test(x.descricao || ''), boleto = /BOLETO/i.test(x.descricao || '');
   secao('Pagamento');
-  campo('Forma', boleto ? 'Boleto' : pix ? 'Pix' : 'Transferência ou débito em conta');
+  campo('Forma', boleto ? 'Boleto' : pix ? 'Pix' : /fatura/i.test(x.descricao || '') ? 'Pagamento de fatura' : 'Transferência ou débito em conta');
   campo('Data no extrato', dia(x.data));
   if (quando) campo('Realizado em', `${fuso({ day: '2-digit', month: '2-digit', year: 'numeric' }).format(quando)} às ${fuso({ hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(quando)} (horário de Brasília)`);
   if (/^E[0-9A-Za-z]{31}$/.test(o.identifier || '')) campo('Código da transação Pix', o.identifier);
   secao('Quem pagou');
-  campo('Empresa', RAZAO[String(x.pagador_doc).replace(/\D/g, '')] || 'NOX Performance Engineering'); campo('CNPJ', mascarar(x.pagador_doc)); campo('Conta', `Banco Itaú, agência ${x.agencia}, conta ${x.conta}`);
+  campo('Empresa', RAZAO[String(x.pagador_doc).replace(/\D/g, '')] || 'NOX Performance Engineering'); campo('CNPJ', mascarar(x.pagador_doc)); campo('Conta', [banco, x.agencia && `agência ${x.agencia}`, x.conta && `conta ${x.conta}`].filter(Boolean).join(', '));
   secao('Quem recebeu');
-  campo('Nome', rec.name); campo('CPF ou CNPJ', mascarar(rec.document)); if (rec.institution) campo('Instituição', rec.institution);
+  campo('Nome', rec.name); if (!rec.name) campo('Descrição no extrato', x.descricao); campo('CPF ou CNPJ', mascarar(rec.document)); if (rec.institution) campo('Instituição', rec.institution);
   secao('Referente a');
   if (x.fornecedor) campo('Fornecedor', x.fornecedor);
   campo('Documento', x.referencia + (x.parcelas > 1 && x.parcela ? `, parcela ${x.parcela} de ${x.parcelas}` : ''));

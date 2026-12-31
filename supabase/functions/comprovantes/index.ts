@@ -1,5 +1,5 @@
 // ERP NOX · comprovantes — comprovante de pagamento anexado sozinho na conta (SQL 285).
-//  · acao "rodar" (agendamento, cabeçalho x-nox-chave): faz o demonstrativo em PDF das contas baixadas pelo extrato do Itaú que não têm
+//  · acao "rodar" (agendamento, cabeçalho x-nox-chave): faz o demonstrativo em PDF das contas baixadas pelo extrato (Itaú, Inter e BTG) que não têm
 //    comprovante e tenta de novo os comprovantes oficiais que esperavam o extrato.
 //  · chamada do script do e-mail (cabeçalho x-leitor-chave, a mesma chave dos boletos, de hora em hora): recebe os PDFs de comprovante,
 //    guarda e anexa na conta certa. Só aceita remetente da casa ou do Itaú. Sem login (verify_jwt desligado): a chave é a autenticação.
