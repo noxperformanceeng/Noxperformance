@@ -1762,7 +1762,7 @@ const cfg = {
     CTX = ctx;
     try { SEM_ALMOX = new Set((((await db.rpc('pc_ids_sem_almoxarifado')).data) || []).map(Number)); } catch (e) { SEM_ALMOX = new Set(); }
     const [f, p, c, co, fo, cb, al, it, ev, rc, ti, pf, em, us, ac, fi, sv, es] = await Promise.all([
-      buscarTodos(() => db.from('fornecedores').select('id, nome, nome_fantasia, cnpj, contato, telefone, whatsapp, email, situacao, prazo_pagamento_dias, endereco, numero, complemento, bairro, cidade, uf, cep').order('nome')),
+      buscarTodos(() => db.from('fornecedores').select('id, nome, nome_fantasia, cnpj, contato, telefone, whatsapp, email, situacao, nao_emite_nf, prazo_pagamento_dias, endereco, numero, complemento, bairro, cidade, uf, cep').order('nome')),
       buscarTodos(() => db.from('produtos').select('id, codigo, descricao, unidade, unidade_compra, categoria_financeira_id, situacao, tipo, aprovacao, custo_referencia, custo_referencia_em').order('descricao')),
       buscarTodos(() => db.from('categorias_financeiras').select('id, codigo, nome, situacao, aceita_lancamento').eq('aprovacao', 'aprovado').order('codigo')),
       buscarTodos(() => db.from('condicoes_pagamento').select('id, nome, dias, situacao').eq('situacao', 'ativo').order('nome')),
@@ -1870,7 +1870,10 @@ const cfg = {
       ['frete', 'outras_despesas', 'desconto'].forEach(id => m.querySelector('#f_' + id)?.addEventListener('input', recalcular));
       // fornecedor → contato, e-mail e WhatsApp do cadastro
       m.querySelector('#f_fornecedor_id')?.addEventListener('change', e => { const f = forn(Number(e.target.value)); if (!f) return;
-        [['contato_fornecedor', f.contato], ['email_fornecedor', f.email], ['whatsapp_fornecedor', f.whatsapp || f.telefone]].forEach(([k, v]) => { const el = m.querySelector('#f_' + k); if (el && !el.value && v) el.value = v; }); });
+        [['contato_fornecedor', f.contato], ['email_fornecedor', f.email], ['whatsapp_fornecedor', f.whatsapp || f.telefone]].forEach(([k, v]) => { const el = m.querySelector('#f_' + k); if (el && !el.value && v) el.value = v; });
+        // fornecedor marcado no cadastro como "não emite nota": o pedido já fica sem NF (o banco garante, SQL 281)
+        const sn = m.querySelector('#f_sem_nf_declarado'), mo = m.querySelector('#f_sem_nf_motivo'), auto = 'FORNECEDOR NÃO EMITE NOTA (CADASTRO)';
+        if (sn && f.nao_emite_nf) { sn.checked = true; if (mo && !mo.value) mo.value = auto; } else if (sn && mo?.value === auto) { sn.checked = false; mo.value = ''; } });
     } else {
       box.querySelectorAll('input, select, button.rm').forEach(i => i.disabled = true);
       // depois de aprovado só contato, entrega e observações internas mudam

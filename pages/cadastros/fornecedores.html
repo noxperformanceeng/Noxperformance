@@ -101,6 +101,8 @@ montarCadastro({
     { id: 'prazo_pagamento_dias', label: 'Prazo médio de pagamento (dias)', tipo: 'numero' },
     { id: 'prazo_entrega_dias', label: 'Prazo médio de entrega (dias)', tipo: 'numero' },
     { id: 'compra_sem_cotacao', label: 'Loja / marketplace?', tipo: 'bool', textoBool: 'Sim, preço público (Mercado Livre, Shopee…): compra sem cotação', col: 2 },
+    { id: 'nao_emite_nf', label: 'Nota fiscal', tipo: 'bool', textoBool: 'Não emite nota fiscal', col: 2,
+      ajuda: 'Marcado: o pedido de compra já nasce sem NF e, quando o almoxarifado confere o material, a conta fica liberada para pagar. O sistema não cobra a nota.' },
     { id: 'observacoes', label: 'Observações', tipo: 'textarea', col: 4, secao: 'Observações' }
   ],
   async carregarExtra(linhas, ctx) {
