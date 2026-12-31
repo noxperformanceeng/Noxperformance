@@ -45,7 +45,7 @@ create or replace function public.demonstrativos_fila(p_limite int default 25) r
     select p.id pagamento_id, t.id titulo_id, t.empresa_id, em.nome pagador, em.cnpj pagador_doc, c.banco, c.agencia, c.conta,
            coalesce(nullif(f.nome_fantasia, ''), f.nome) fornecedor, coalesce(nullif(btrim(t.documento), ''), 'Conta #' || t.id) referencia, t.parcela, t.parcelas,
            -l.valor valor_banco, p.valor + coalesce(p.juros, 0) + coalesce(p.multa, 0) - coalesce(p.desconto, 0) valor_conta,
-           (select count(*) from public.pagamentos q where q.identificador = l.id_operacao and q.conta_bancaria_id = l.conta_bancaria_id and not q.estornado) contas_juntas,
+           (select count(*) from public.pagamentos q where not q.estornado and q.conciliado and (q.id = l.pagamento_id or (q.identificador = l.id_operacao and q.conta_bancaria_id = l.conta_bancaria_id))) contas_juntas,
            l.data, l.data_hora, l.descricao,
            case when l.hash like 'itau:%' then l.linha_original->'counterpart' else jsonb_build_object('name', coalesce(nullif(btrim(l.linha_original->>'Nome Pagador/Recebedor'), ''),
              btrim(substring(l.descricao from '(?i)pix enviado (?:para )?([^·:]+)')))) end recebedor,
