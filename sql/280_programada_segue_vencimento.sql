@@ -1,8 +1,9 @@
 -- =====================================================================
--- 280 · Conta vencida continua vencida: a data programada acompanha o vencimento
+-- 280 · A data programada acompanha o vencimento, e só fica diferente quando alguém reprograma
 --  · Ao lançar uma compra, o sistema já preenchia "programado para" com o vencimento calculado. Quando alguém acertava o
 --    vencimento pelo boleto, essa data ficava parada, e a conta aparecia em janeiro mesmo vencendo em dezembro.
---  · Agora, se ninguém escolheu outra data, a programada muda junto com o vencimento. Data escolhida por uma pessoa não muda.
+--  · Agora, se ninguém escolheu outra data, a programada muda junto com o vencimento. Data escolhida por uma pessoa não muda:
+--    na tela ela sai de Vencidas e leva a tarja "Reprogramada", com o vencimento original.
 --  · Acerta as contas em aberto que já estavam assim (só as que ninguém programou: confere na auditoria).
 --  · Não altera vencimento, valor nem pagamento.
 --  Para voltar atrás: as datas antigas ficam na auditoria de titulos_pagar.

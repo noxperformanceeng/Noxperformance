@@ -38,6 +38,7 @@
   .cp-abas button { border: 0; background: none; border-radius: 7px; height: 36px; padding: 0 14px; font: 600 13.5px var(--fonte); color: #4b5563; cursor: pointer; } .cp-abas button[aria-pressed=true] { background: var(--superficie); color: var(--texto); }
   .cp-data { position: relative; } .cp-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 290px; background: var(--superficie); border: 1px solid var(--linha); border-radius: 12px; box-shadow: 0 10px 30px rgba(16,24,40,.14); padding: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
   .cp-pop[hidden] { display: none; } .cp-pop > div, .cp-pop > label { width: 100%; } .cp-mes, .cp-dias { display: flex; gap: 6px; } .cp-dias label { flex: 1; min-width: 0; } .cp-mes .chip:nth-child(2) { flex: 1; }
+  .tg.reprog { background: #fde68a; color: #713f12; font-weight: 600; white-space: normal; } .tit-reprog { margin: 12px 0 0; padding: 10px 12px; border-left: 4px solid #d97706; border-radius: 6px; background: #fef3c7; color: #713f12; font-size: 14px; }
   .cp-aviso { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 13px; color: #8a3f07; padding: 2px 0; } #pgAvisos:not(:empty) { margin: 0 0 8px; }
   .cp-link { border: 0; background: none; padding: 4px 0; font: 600 13px var(--fonte); color: var(--destaque-texto); text-decoration: underline; cursor: pointer; } .cp-aviso .cp-link { color: #8a3f07; }
   .cp-nova .barra-lista { flex-wrap: wrap; font-size: 13px; } .cp-dir { margin-left: auto; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; } .cp-dir .relatorio-acoes { margin: 0; }
@@ -133,11 +134,11 @@ const ABERTOS = ['aberto', 'programado', 'parcial'];
 const hoje = () => new Date().toLocaleDateString('sv-SE');
 const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
 const reais = v => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-// Data prevista = programada para pagar, senão o vencimento. Venceu, continua vencida: programar não tira a conta das Vencidas (SQL 280)
-const valeProgramada = r => !!r.data_programada && (!ABERTOS.includes(r.situacao) || (r.data_vencimento >= hoje() && r.data_programada >= hoje()));
+// Data prevista = dia programado para pagar, senão o vencimento. Passou o dia programado sem pagar, volta a valer o vencimento original
+const valeProgramada = r => !!r.data_programada && (!ABERTOS.includes(r.situacao) || r.data_programada >= hoje());
 const prevista = r => valeProgramada(r) ? r.data_programada : r.data_vencimento;
-// Vencida que alguém programou para um dia à frente: mostra as duas datas
-const programadaVencida = r => vencido(r) && r.data_programada >= hoje() ? r.data_programada : null;
+// Alguém escolheu pagar depois do vencimento: sai de Vencidas, mas leva a tarja com a data original (SQL 280)
+const reprogramada = r => ABERTOS.includes(r.situacao) && !r.projecao && r.data_programada > r.data_vencimento;
 const dias = r => Math.round((Date.parse(prevista(r) + 'T12:00:00') - Date.parse(hoje() + 'T12:00:00')) / 864e5);
 // Prazo (aging) — faixas pela data prevista
 const FAIXAS = [
@@ -450,8 +451,8 @@ function programarTitulos(sel, pronto) {
     janela(abertos.length === 1 ? 'Programar o pagamento' : `Programar ${abertos.length} pagamentos`, `<div class="grade"><div><label>Pagar em</label><input type="date" id="jData" value="${abertos[0].data_programada || (abertos[0].data_vencimento > hoje() ? abertos[0].data_vencimento : hoje())}"></div></div>`, 'Programar', async m => {
       const data = m.querySelector('#jData').value; if (!data) { aviso('Informe a data', true); return false; }
       const depois = abertos.filter(r => data > r.data_vencimento).length;
-      if (depois && !confirm(abertos.length === 1 ? `Esta conta vence em ${dataCurta(abertos[0].data_vencimento)}, antes da data escolhida. Depois do vencimento ela continua em Vencidas até ser paga. Programar assim mesmo?`
-        : `${depois} de ${abertos.length} contas vencem antes da data escolhida. Depois do vencimento elas continuam em Vencidas até o pagamento. Programar assim mesmo?`)) return false;
+      if (depois && !confirm(abertos.length === 1 ? `Esta conta vence em ${dataCurta(abertos[0].data_vencimento)}, antes da data escolhida. Ela vai aparecer como reprogramada, com o vencimento original. Pode ter juros. Programar assim mesmo?`
+        : `${depois} de ${abertos.length} contas vencem antes da data escolhida. Elas vão aparecer como reprogramadas, com o vencimento original. Pode ter juros. Programar assim mesmo?`)) return false;
       const { error } = await db.from('titulos_pagar').update({ data_programada: data }).in('id', abertos.map(r => r.id));
       if (error) { aviso('Não salvou: ' + error.message, true); return false; }
       aviso('Programado'); pronto();
@@ -1219,6 +1220,7 @@ const cfg = {
       teste: (r, e) => ['manual', 'recorrente'].includes(r.origem) && !r.origem_ref?.despesa_direta && [r.categoria_financeira_id, ...(e.rateio[r.id] || []).map(x => x.categoria_financeira_id)].some(id => cat(id)?.aplica_produtos) },
     { id: 'venc_estimado', nome: 'Vencimento estimado', cor: 'alerta', teste: r => ABERTOS.includes(r.situacao) && r.vencimento_estimado },
     { id: 'sem_codigo', nome: 'Boleto sem código de barras', cor: 'neutro', teste: r => ABERTOS.includes(r.situacao) && forma(r.forma_pagamento_id)?.exige_codigo && !r.codigo_barras },
+    { id: 'reprogramada', nome: 'Reprogramadas', cor: 'alerta', teste: reprogramada },
     { id: 'cheque_sem_numero', nome: 'Cheque sem número', cor: 'erro', teste: r => ABERTOS.includes(r.situacao) && formaCheque(r.forma_pagamento_id) && !r.cheque_numero },
     { id: 'comp_divergente', nome: 'Comprovante divergente', cor: 'erro', teste: (r, e) => (e.anexos[r.id] || []).some(divergente) },
     { id: 'sem_comprovante', nome: 'Pago sem comprovante', cor: 'neutro', teste: (r, e) => r.situacao === 'pago' && r.data_pagamento >= '2026-10-23' && !(e.anexos[r.id] || []).some(a => a.categoria === 'comprovante') },
@@ -1421,7 +1423,7 @@ function situacaoLista(r) {
   if (r.situacao === 'cancelado') return ['neutro', 'Cancelada'];
   const d = dias(r), quando = d < 0 ? `Há ${-d} dia${d === -1 ? '' : 's'}` : d === 0 ? 'Vence hoje' : d === 1 ? 'Amanhã' : `Em ${d} dias`;
   if (r.projecao) return [d < 0 ? 'erro' : 'previsao', d < 0 ? `Previsão, ${quando.toLowerCase()}` : 'Previsão'];
-  if (d < 0) return ['erro', quando + (programadaVencida(r) ? `, pagar em ${dataCurta(r.data_programada).slice(0, 5)}` : '')];
+  if (d < 0) return ['erro', quando];
   if (r.situacao === 'programado') return ['prog', d === 0 ? 'Programada para hoje' : 'Programada'];
   if (r.situacao === 'parcial') return ['hoje', 'Paga em parte'];
   return [d === 0 ? 'hoje' : '', quando];
@@ -1440,6 +1442,7 @@ const botaoAcao = r => { const [a, n, forte] = acaoDe(r); return `<button type="
 // Etiquetas que mudam a decisão de pagar (urgente, Pix com hora, cartão, aguardando NF)
 const etiquetas = r => (ehCartao(r) && r.situacao !== 'cancelado' ? `<span class="tg pc" title="${esc(textoCartao(r))}">${esc(nomeCartao(r).replace(/^./, c => c.toUpperCase()))}</span> ` : '')
   + (r.urgente && ABERTOS.includes(r.situacao) ? '<span class="tg erro pisca" title="Marcado como urgente pelo comprador">URGENTE</span> ' : '')
+  + (reprogramada(r) ? `<span class="tg reprog" title="O pagamento foi reprogramado para ${dataCurta(r.data_programada)}">Reprogramada · ${r.data_vencimento < hoje() ? 'venceu' : 'vence'} em ${dataCurta(r.data_vencimento).slice(0, 5)}</span> ` : '')
   + (r.origem_ref?.antecipado && ABERTOS.includes(r.situacao) ? '<span class="tg alerta" title="Pedido de compra com pagamento antecipado: pagar antes da mercadoria chegar">pagar antes da entrega</span> ' : '')
   + tagPixML(r)
   + (r.origem === 'pedido_compra' && r.projecao ? '<span class="tg pc" title="Pedido de compra aprovado: previsão até chegar a NF">aguardando NF</span> ' : '')
@@ -1465,7 +1468,7 @@ function linhaTitulo(r, api, filha) {
 }
 // Mesmo fornecedor, mesma empresa e mesmo dia: uma linha só. O que tem prazo próprio (urgente, Pix do ML) fica separado.
 const chaveJuntos = r => ABERTOS.includes(r.situacao) && !r.projecao && r.origem !== 'rh' && !r.urgente && !r.pix_expira && !r.ml_pagamento && (r.fornecedor_id || r.origem_ref?.fornecedor_tiny)
-  ? [r.empresa_id, r.fornecedor_id || r.origem_ref.fornecedor_tiny, prevista(r), ehCartao(r)].join('|') : null;
+  ? [r.empresa_id, r.fornecedor_id || r.origem_ref.fornecedor_tiny, prevista(r), ehCartao(r), reprogramada(r) ? r.id : '']   /* reprogramada fica em linha própria, para a tarja aparecer */ .join('|') : null;
 function linhaJuntos(rs, chave, api) {
   const r = rs[0], aberta = LISTA.juntos.has(chave), [cor] = situacaoLista(r), sit = dias(r) < 0 || dias(r) === 0 ? situacaoLista({ ...r, situacao: 'aberto' })[1] : rs.every(x => x.situacao === 'programado') ? 'Programada' : situacaoLista({ ...r, situacao: 'aberto' })[1];
   const cats = [...new Set(rs.map(categoriasDe).filter(Boolean))], n = rs.length, emp = api.ctx.empresa ? '' : etiquetaEmpresa(r.empresa_id, api.ctx.empresas.find(e => e.id === r.empresa_id)?.nome);
@@ -1605,11 +1608,12 @@ function montarTituloAberto(m, r, ctx, podeGravar) {
   caixa.classList.add('tit-aberto');
   const emp = ctx.empresas.find(e => e.id === r.empresa_id)?.nome?.split('·')[0].trim() || '';
   const texto = r.ml_itens || ITENS_PC[r.pedido_compra_id] || (r.descricao && r.descricao !== nomeDe(r) ? r.descricao : '') || categoriasDe(r);
-  const pilula = r.situacao === 'pago' ? 'Paga em ' + dataCurta(r.data_pagamento) : r.situacao === 'cancelado' ? 'Cancelada' : `${sit} · ${valeProgramada(r) ? 'programada para' : dias(r) < 0 ? 'venceu em' : 'vence em'} ${dataCurta(prevista(r))}${programadaVencida(r) ? ' · pagar em ' + dataCurta(r.data_programada) : ''}`;
+  const pilula = r.situacao === 'pago' ? 'Paga em ' + dataCurta(r.data_pagamento) : r.situacao === 'cancelado' ? 'Cancelada' : `${sit} · ${valeProgramada(r) ? 'programada para' : dias(r) < 0 ? 'venceu em' : 'vence em'} ${dataCurta(prevista(r))}`;
   const topo = document.createElement('div'); topo.className = 'tit-topo';
   topo.innerHTML = `<div class="tit-quem"><small>Título #${r.id} · ${esc(emp)}</small><h1>${esc(nomeDe(r))}</h1>${texto ? `<p>${esc(texto)}</p>` : ''}${etiquetas(r) ? `<div>${etiquetas(r)}</div>` : ''}</div>
     <div class="tit-valor"><b>${reais(aberto ? r.saldo : r.valor)}</b>${r.situacao === 'parcial' ? `<small>de ${reais(r.valor)} · já pago ${reais(r.valor_pago)}</small>` : ''}<span class="pilula ${cor}">${esc(pilula)}</span></div>`;
   h2.before(topo); h2.classList.add('so-leitor');
+  if (reprogramada(r)) topo.insertAdjacentHTML('afterend', `<p class="tit-reprog" role="note"><b>Pagamento reprogramado.</b> Vencimento original: <b>${dataCurta(r.data_vencimento)}</b>. Programado para: <b>${dataCurta(r.data_programada)}</b>, ${plural(Math.round((Date.parse(r.data_programada) - Date.parse(r.data_vencimento)) / 864e5), 'dia', 'dias')} depois. Confira se o fornecedor vai cobrar juros.</p>`);
   // Ações: só as que servem para este título
   const pagavel = aberto && !r.projecao && ctxPode('editar'), acoes = [];
   if (pagavel && !temCategoria(r)) acoes.push(['pagar', 'Escolher categoria', 'forte']);
