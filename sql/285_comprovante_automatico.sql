@@ -47,8 +47,8 @@ create or replace function public.demonstrativos_fila(p_limite int default 25) r
            -l.valor valor_banco, p.valor + coalesce(p.juros, 0) + coalesce(p.multa, 0) - coalesce(p.desconto, 0) valor_conta,
            (select count(*) from public.pagamentos q where q.identificador = l.id_operacao and q.conta_bancaria_id = l.conta_bancaria_id and not q.estornado) contas_juntas,
            l.data, l.data_hora, l.descricao,
-           case when l.hash like 'itau:%' then l.linha_original->'counterpart' else jsonb_build_object('name', public.extrato_recebedor_nome(l.descricao, l.linha_original),
-             'document', public.extrato_recebedor_doc(l.descricao, l.linha_original)) end recebedor,
+           case when l.hash like 'itau:%' then l.linha_original->'counterpart' else jsonb_build_object('name', coalesce(nullif(btrim(l.linha_original->>'Nome Pagador/Recebedor'), ''),
+             btrim(substring(l.descricao from '(?i)pix enviado (?:para )?([^·:]+)')))) end recebedor,
            case when l.hash like 'itau:%' then l.linha_original->'origin' else jsonb_build_object('identifier', l.linha_original->'detalhes'->>'endToEndId') end origem, l.id_operacao, l.id linha_id
       from public.extrato_lancamentos l
       join public.pagamentos p on not p.estornado and p.conciliado and (p.id = l.pagamento_id or (p.identificador = l.id_operacao and p.conta_bancaria_id = l.conta_bancaria_id))
