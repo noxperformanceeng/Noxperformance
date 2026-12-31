@@ -6,7 +6,7 @@
 <title>Tabelas de preço · NOX ERP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../../assets/css/style.css?v=202612310236">
+<link rel="stylesheet" href="../../assets/css/style.css?v=202612310500">
 <style>
   .tp-topo { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 0 0 12px; }
   .tp-topo .campo { margin: 0; } .tp-topo label { font-size: 11px; color: var(--texto-suave); display: block; }
@@ -37,10 +37,10 @@
   <div id="lista"><div class="tp-vazio">Carregando…</div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="../../assets/js/supabase.js?v=202612310236"></script>
-<script src="../../assets/js/ui.js?v=202612310236"></script>
-<script src="../../assets/js/auth.js?v=202612310236"></script>
-<script src="../../assets/js/layout.js?v=202612310236"></script>
+<script src="../../assets/js/supabase.js?v=202612310500"></script>
+<script src="../../assets/js/ui.js?v=202612310500"></script>
+<script src="../../assets/js/auth.js?v=202612310500"></script>
+<script src="../../assets/js/layout.js?v=202612310500"></script>
 <script>
 /* Tabela de preço aprovada por fornecedor (SQL 239)
    - Diretoria (administrador): edita preço e validade direto, renova validade, tira item, aprova/recusa propostas.
@@ -53,15 +53,16 @@ let CTX = null, LIN = [], PRODS = [], FORN = [], USU = {}, ADMIN = false;
 const forn = id => FORN.find(f => f.id === id), prod = id => PRODS.find(p => p.id === id);
 const nomeF = f => f ? (f.nome_fantasia || f.nome) : '';
 function situacao(r) {
-  if (r.preco_tabela == null) return { k: 'sem', n: 'Só proposta', cor: 'neutro' };
-  if (!r.tabela_valida_ate || r.tabela_valida_ate < hoje()) return { k: 'vencida', n: 'Vencida', cor: 'erro' };
-  const dias = (new Date(r.tabela_valida_ate) - new Date(hoje())) / 864e5;
+  if (r.preco_tabela == null && r.pintura_tabela == null) return { k: 'sem', n: 'Só proposta', cor: 'neutro' };
+  const ate = r.preco_tabela != null ? r.tabela_valida_ate : r.pintura_valida_ate;   // item só com pintura na tabela: vale a validade da pintura
+  if (!ate || ate < hoje()) return { k: 'vencida', n: 'Vencida', cor: 'erro' };
+  const dias = (new Date(ate) - new Date(hoje())) / 864e5;
   return dias <= 30 ? { k: 'vence', n: `Vence em ${Math.round(dias)} dia(s)`, cor: 'alerta' } : { k: 'vigente', n: 'Vigente', cor: 'ok' };
 }
 async function carregar() {
   const [pf, pr, fo, us] = await Promise.all([
-    buscarTodos(() => db.from('produto_fornecedores').select('id, produto_id, fornecedor_id, codigo_fornecedor, preco_tabela, tabela_valida_ate, tabela_aprovada_em, tabela_aprovada_por, tabela_proposta, tabela_proposta_validade, tabela_proposta_por, tabela_proposta_em, tabela_proposta_motivo')
-      .or('preco_tabela.not.is.null,tabela_proposta.not.is.null')),
+    buscarTodos(() => db.from('produto_fornecedores').select('id, produto_id, fornecedor_id, codigo_fornecedor, preco_tabela, tabela_valida_ate, tabela_aprovada_em, tabela_aprovada_por, tabela_proposta, tabela_proposta_validade, tabela_proposta_por, tabela_proposta_em, tabela_proposta_motivo, pintura_tabela, pintura_valida_ate, pintura_aprovada_em, pintura_origem')
+      .or('preco_tabela.not.is.null,tabela_proposta.not.is.null,pintura_tabela.not.is.null')),
     PRODS.length ? PRODS : buscarTodos(() => db.from('produtos').select('id, codigo, descricao, unidade, situacao').order('codigo')),
     FORN.length ? FORN : buscarTodos(() => db.from('fornecedores').select('id, nome, nome_fantasia, situacao').order('nome')),
     Object.keys(USU).length ? null : db.from('usuarios').select('id, nome')]);
@@ -88,15 +89,17 @@ function desenhar() {
     return `<div class="tp-grupo"><header><h3>${esc(nomeF(forn(+fid)) || 'Fornecedor')} <span class="tg neutro">${rs.length}</span></h3>
         ${nProp ? `<span class="tg alerta">${nProp} proposta(s) pendente(s)</span>` : ''}
         ${ADMIN ? `<span class="bts"><button class="btn fino" data-renovar="${fid}" title="Renova por 6 meses todos os itens deste fornecedor que estão na tabela, sem mudar o preço">Renovar validade (6 meses)</button></span>` : ''}</header>
-      <table class="tp-tab"><thead><tr><th>Código</th><th>Descrição</th><th>Un</th><th class="num">Preço da tabela</th><th>Validade</th><th>Aprovado</th><th>Proposta</th><th></th></tr></thead><tbody>
+      <table class="tp-tab"><thead><tr><th>Código</th><th>Descrição</th><th>Un</th><th class="num">Preço da tabela</th><th class="num" title="Pintura eletrostática da peça neste fornecedor (só para peças que vão pintadas)">Pintura</th><th>Validade</th><th>Aprovado</th><th>Proposta</th><th></th></tr></thead><tbody>
       ${rs.map(r => { const p = prod(r.produto_id), s = situacao(r); return `<tr class="${r.tabela_proposta != null ? 'tp-prop' : ''}" data-id="${r.id}">
         <td><b>${esc(p?.codigo || '')}</b></td><td>${esc(p?.descricao || '')}${p?.situacao === 'inativo' ? ' <span class="tg neutro">inativo</span>' : ''}</td><td class="sub2">${esc(p?.unidade || '')}</td>
         <td class="num">${ADMIN && r.preco_tabela != null ? `<input class="ed" data-preco inputmode="decimal" value="${Number(r.preco_tabela).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}">` : `<b>${reais(r.preco_tabela)}</b>`}</td>
+        <td class="num">${ADMIN && (r.preco_tabela != null || r.pintura_tabela != null) ? `<input class="ed" data-pint inputmode="decimal" placeholder="—" title="${esc(r.pintura_origem || 'Preço da pintura desta peça (vazio = sem pintura na tabela)')}" value="${r.pintura_tabela != null ? Number(r.pintura_tabela).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) : ''}">`
+          : r.pintura_tabela != null ? `<span title="${esc(r.pintura_origem || '')}">${reais(r.pintura_tabela)}</span>` : '<span class="sub2">—</span>'}</td>
         <td>${ADMIN && r.preco_tabela != null ? `<input class="edd" type="date" data-val value="${r.tabela_valida_ate || ''}">` : dia(r.tabela_valida_ate)} <span class="tg ${s.cor}">${esc(s.n)}</span></td>
         <td class="sub2">${r.tabela_aprovada_em ? `${dia(r.tabela_aprovada_em)}${r.tabela_aprovada_por ? ' · ' + esc(USU[r.tabela_aprovada_por] || '') : ' · carga inicial'}` : ''}</td>
         <td>${r.tabela_proposta != null ? `<b>${reais(r.tabela_proposta)}</b> <span class="sub2">por ${esc(USU[r.tabela_proposta_por] || '')} em ${dia(r.tabela_proposta_em)}${r.tabela_proposta_validade ? ' · até ' + dia(r.tabela_proposta_validade) : ''}${r.tabela_proposta_motivo ? ' · ' + esc(r.tabela_proposta_motivo) : ''}</span>` : ''}</td>
         <td class="bts">${ADMIN ? `${r.tabela_proposta != null ? `<button class="btn fino primario" data-aprovar="${r.id}">Aprovar proposta</button><button class="btn fino" data-recusar="${r.id}">Recusar…</button>` : ''}
-            ${r.preco_tabela != null ? `<button class="btn fino" data-salvar="${r.id}">Salvar</button><button class="btn fino discreto" data-tirar="${r.id}" title="Tira o item da tabela (volta a exigir cotação)">Tirar</button>` : ''}`
+            ${r.preco_tabela != null || r.pintura_tabela != null ? `<button class="btn fino" data-salvar="${r.id}">Salvar</button><button class="btn fino discreto" data-tirar="${r.id}" title="Tira o item da tabela (volta a exigir cotação)">Tirar</button>` : ''}`
           : `<button class="btn fino" data-propor="${r.id}">Propor preço…</button>`}</td></tr>`; }).join('')}
       </tbody></table></div>`; }).join('');
   ligar();
@@ -104,10 +107,19 @@ function desenhar() {
 function ligar() {
   const L = document.getElementById('lista'), linha = id => LIN.find(r => r.id === Number(id));
   L.querySelectorAll('[data-salvar]').forEach(b => b.onclick = async () => {
-    const tr = b.closest('tr'), r = linha(b.dataset.salvar), preco = lerNumero(tr.querySelector('[data-preco]').value), val = tr.querySelector('[data-val]').value;
-    if (preco == null || preco < 0) return aviso('Informe o preço', true);
+    const tr = b.closest('tr'), r = linha(b.dataset.salvar), temPreco = !!tr.querySelector('[data-preco]');
+    const preco = temPreco ? lerNumero(tr.querySelector('[data-preco]').value) : null, val = tr.querySelector('[data-val]')?.value || r.pintura_valida_ate || mais6m();
+    const ptxt = tr.querySelector('[data-pint]')?.value.trim() || '', pint = ptxt ? lerNumero(ptxt) : null;
+    if (temPreco && (preco == null || preco < 0)) return aviso('Informe o preço', true);
+    if (ptxt && (pint == null || pint < 0)) return aviso('Preço de pintura inválido', true);
     if (!val || val < hoje()) return aviso('A validade não pode ser no passado', true);
-    await definir([{ produto_id: r.produto_id, fornecedor_id: r.fornecedor_id, preco, valido_ate: val }], 'Preço da tabela salvo');
+    if (temPreco) { const { error } = await db.rpc('tabela_preco_definir', { p_itens: [{ produto_id: r.produto_id, fornecedor_id: r.fornecedor_id, preco, valido_ate: val }] }); if (error) return aviso('Não salvou: ' + error.message, true); }
+    // pintura: grava se mudou o valor (ou a validade, para acompanhar a da peça)
+    if (pint !== (r.pintura_tabela == null ? null : Number(r.pintura_tabela)) || (pint != null && val !== r.pintura_valida_ate)) {
+      const { error } = await db.rpc('tabela_pintura_definir', { p_itens: [{ produto_id: r.produto_id, fornecedor_id: r.fornecedor_id, preco: pint, valido_ate: val, origem: pint != null && pint !== Number(r.pintura_tabela) ? 'ajustado na tela em ' + dia(hoje()) : null }] });
+      if (error) return aviso('Não salvou a pintura: ' + error.message, true);
+    }
+    aviso('Preço da tabela salvo'); carregar();
   });
   L.querySelectorAll('[data-tirar]').forEach(b => b.onclick = async () => { const r = linha(b.dataset.tirar), p = prod(r.produto_id);
     if (!confirm(`Tirar ${p?.codigo || ''} da tabela de ${nomeF(forn(r.fornecedor_id))}? Compras desse item voltam a exigir cotação.`)) return;
@@ -163,8 +175,8 @@ function abrirItem(pid = null, fid = null, atual = null) {
   document.getElementById('btnNovo').onclick = () => abrirItem();
   ['fForn', 'fSit'].forEach(id => document.getElementById(id).addEventListener('change', desenhar));
   ligarBusca('fBusca', desenhar);
-  document.getElementById('btnExp').onclick = () => exportarExcel('tabelas_de_preco', ['Fornecedor', 'Código', 'Descrição', 'Un', 'Preço da tabela', 'Válido até', 'Situação', 'Aprovado em', 'Proposta', 'Motivo da proposta'],
-    filtradas().map(r => { const p = prod(r.produto_id); return [nomeF(forn(r.fornecedor_id)), p?.codigo || '', p?.descricao || '', p?.unidade || '', r.preco_tabela ?? '', dia(r.tabela_valida_ate), situacao(r).n, dia(r.tabela_aprovada_em), r.tabela_proposta ?? '', r.tabela_proposta_motivo || '']; }));
+  document.getElementById('btnExp').onclick = () => exportarExcel('tabelas_de_preco', ['Fornecedor', 'Código', 'Descrição', 'Un', 'Preço da tabela', 'Pintura', 'Válido até', 'Situação', 'Aprovado em', 'Proposta', 'Motivo da proposta'],
+    filtradas().map(r => { const p = prod(r.produto_id); return [nomeF(forn(r.fornecedor_id)), p?.codigo || '', p?.descricao || '', p?.unidade || '', r.preco_tabela ?? '', r.pintura_tabela ?? '', dia(r.tabela_valida_ate || r.pintura_valida_ate), situacao(r).n, dia(r.tabela_aprovada_em), r.tabela_proposta ?? '', r.tabela_proposta_motivo || '']; }));
   window.addEventListener('aba-ativa', carregar);
   carregar();
 })();
