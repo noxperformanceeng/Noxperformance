@@ -76,6 +76,7 @@ const tempoReal = (() => {
     integracao_status: ['integracao_jobs'],
     cp_fila_nf_recebidas: ['pedidos_compra_recebimentos', 'nfe_entrada', 'pedidos_compra', 'fornecedores'],
     pc_recebimento_duplicados: ['titulos_pagar', 'pedidos_compra_recebimentos', 'pedidos_compra'],
+    cp_compras_pendentes: ['titulos_pagar', 'pedidos_compra', 'pedidos_compra_itens', 'almox_chegadas', 'compras_config', 'recados'],
     cp_fila_nf_pendentes: ['almox_chegadas', 'pedidos_compra', 'pedidos_compra_itens', 'nfe_entrada', 'fornecedores'],
     nfse_sugestoes: ['nfse_entrada', 'almox_chegadas', 'pedidos_compra', 'fornecedores'],
     boleto_ler: [],
